@@ -14926,6 +14926,99 @@ fn home_typing_tracks_other_users_across_private_channels() {
 }
 
 #[test]
+fn pin_dms_groups_private_channels_and_keeps_category_changes_per_user() {
+    use crate::api::state;
+    use crate::plugin_api::member_list_decorators::{Row, for_row};
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "READY",
+        &json!({
+            "user":{"id":"100","username":"me"},
+            "users":[{"id":"200","username":"Ada"}],
+            "private_channels":[
+                {"id":"20","type":1,"recipient_ids":["200"],"last_message_id":"999999999999999999"},
+                {"id":"21","type":3,"name":"Group","last_message_id":"1000000000000000000"}
+            ]
+        })
+        .to_string(),
+    );
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"22","type":0,"guild_id":"50","name":"Public"}"#,
+    );
+    let key = "plugins.PinDMs.userBasedCategoryList";
+    settings_model::put(
+        key,
+        json!({
+            "100":[{"id":"one","name":"Friends","channels":["20","21","22","23"]},{"id":"two","name":"Work","channels":[]}],
+            "300":[{"id":"one","name":"Other","channels":[]}]
+        }),
+    );
+    rig.builtin("PinDMs");
+    rig.pump();
+    let row = Row::Dm { channel: 20 };
+    for_row(row);
+    rig.after(
+        "equicord:member-decorators",
+        r#"{"rows":[{"type":"dm","channelId":"20"}]}"#,
+    );
+    let pins = for_row(row);
+    assert!(pins.iter().any(|pin| pin.tooltip.as_deref() == Some("Friends")));
+    let panel = || {
+        crate::plugin_api::extensions::all_entries()
+            .into_iter()
+            .find(|entry| entry.owner == "PinDMs" && entry.slot == "header_bar")
+            .unwrap()
+            .meta["popout"]
+            .clone()
+    };
+    let click = |rig: &mut Rig, action: &str| {
+        rig.click("header_bar", "PinDMs", "pin-dms", json!({"action":action}));
+    };
+    click(&mut rig, "");
+    assert_eq!(panel()["type"], "stack");
+    let rows = panel()["children"].clone();
+    assert_eq!(rows[1]["label"], "Group", "{rows}");
+    assert_eq!(rows[2]["label"], "Ada");
+    assert_eq!(rows.as_array().unwrap().len(), 5);
+    settings_model::put("plugins.PinDMs.pinOrder", json!(1));
+    click(&mut rig, "");
+    click(&mut rig, "");
+    assert_eq!(panel()["children"][1]["label"], "Ada");
+    settings_model::remove("plugins.PinDMs.pinOrder");
+    click(&mut rig, "");
+    click(&mut rig, "");
+    assert_eq!(panel()["children"][1]["label"], "Group");
+    rig.after("MESSAGE_CREATE", r#"{"channel_id":"20","id":"1000000000000000001"}"#);
+    assert_eq!(panel()["children"][1]["label"], "Ada");
+    click(&mut rig, "toggle:one");
+    assert_eq!(panel()["children"].as_array().unwrap().len(), 3);
+    click(&mut rig, "down:one");
+    let saved = settings_model::value(key).unwrap();
+    assert_eq!(saved["100"][1]["collapsed"], true);
+    assert_eq!(saved["100"][1]["channels"], json!(["20", "21", "22", "23"]));
+    state::ingest("READY", r#"{"user":{"id":"300","username":"other"}}"#);
+    click(&mut rig, "toggle:one");
+    assert!(panel().is_null());
+    assert_eq!(settings_model::value(key).unwrap(), saved);
+    let many: Vec<_> = (0..10)
+        .map(|i| json!({"id":i.to_string(),"name":format!("Set {i}"),"channels":[]}))
+        .collect();
+    settings_model::put(key, json!({"300":many}));
+    click(&mut rig, "");
+    assert_eq!(panel()["children"][0]["children"][1]["label"], "Set 0");
+    click(&mut rig, "next");
+    assert_eq!(panel()["children"][0]["children"][1]["label"], "Set 8");
+    click(&mut rig, "previous");
+    assert_eq!(panel()["children"][0]["children"][1]["label"], "Set 0");
+    rig.disable("PinDMs");
+    settings_model::remove(key);
+    state::reset();
+}
+
+#[test]
 fn hide_messages_skips_dms_pinned_by_the_current_user() {
     use crate::api::state;
 
