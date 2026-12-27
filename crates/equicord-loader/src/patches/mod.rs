@@ -70,6 +70,7 @@ pub mod no_pending_count;
 pub mod no_role_headers;
 pub mod no_rpc;
 pub mod no_typing_animation;
+pub mod no_unblock_to_jump;
 pub mod normalize_message_links;
 pub mod open_channel;
 pub mod picture_in_picture;

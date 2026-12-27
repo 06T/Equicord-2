@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 239 are partial, 21 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 240 are partial, 20 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -194,6 +194,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noReplyMention | checks listed users and roles from member events, merged members and cached messages at send time. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
 | noServerEmojis | strips all guild emojis from gateway payloads, which removes them everywhere (picker, rendering) not only autocomplete; currentServer option does nothing |
 | noSystemBadge | only the macOS Dock badge is suppressed; Windows taskbar overlay and tray icon badge and Linux badge not handled |
+| noUnblockToJump | Native hook on Phoenix's jump guard monomorphizations bypasses the unblock, unignore and spammer confirmation modal across Windows, Linux and macOS. Live jump checks remain open. |
 | normalizeMessageLinks | Native hook on Phoenix's URL join helper rewrites canary.discord.com and ptb.discord.com to discord.com for channel and message links across Windows, Linux and macOS. Live Canary and PTB copy checks remain open. |
 | notificationTitle | skips focused, silent, muted and disabled guild alerts. Adds a separate notification after a Phoenix alert, so duplicates remain possible. Reply titles are English only |
 | onePingPerDM | reads existing unread DMs on startup and reconnect, including lazy group DMs. The silent flag also suppresses desktop notifications and alwaysPlaySound can duplicate Phoenix audio |
@@ -296,7 +297,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | instantScreenshare | Voice join uses native mute and deafen controls. A configurable in-app shortcut requests a stream or stops the current user's stream. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
 | noOnboardingDelay | only web class CSS that zeroes animations, unclear it has any effect on Phoenix; the onboarding delay itself is not skipped |
-| noUnblockToJump | no implementation, jumping to blocked or ignored users' messages is not unblocked (unclear whether Phoenix gates it) |
 | openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |
 | permissionFreeWill | settings only; permission lockout and onboarding checks not bypassed, lockout and onboarding not read |
 | petpet | Windows Stable 2.0.102170 shows User, URL and Image in chat. Settings offer 64, 128 or 256 px, 20, 50 or 100 ms per frame and a server avatar preference. Typed flags override these defaults. Enter after /petpet dismisses slash suggestions, User uses native mentions and a pasted HTTPS URL works directly. Both generated GIFs and the tester manually sent them. Check smaller composer widths. Hand frames require network access. |
