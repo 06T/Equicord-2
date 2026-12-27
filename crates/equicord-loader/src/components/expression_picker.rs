@@ -22,7 +22,7 @@ use crate::{
     utils::{
         arguments,
         hook::{Hook, replace_direct_call},
-        image::Image,
+        image::{Image, Slots},
     },
 };
 
@@ -139,8 +139,49 @@ fn one<T>(mut matches: impl Iterator<Item = T>, reason: &'static str) -> Result<
     Ok(first)
 }
 
-fn call(ins: &Instruction) -> Option<(usize, usize)> {
-    (ins.code() == Code::Call_rel32_64).then(|| (ins.ip() as usize, ins.near_branch_target() as usize))
+/// A call straight to its target, or through a GOT slot as Linux builds call their own functions.
+fn call(image: &Image, ins: &Instruction) -> Option<(usize, usize)> {
+    let direct = ins.code() == Code::Call_rel32_64;
+    let slot = ins.code() == Code::Call_rm64 && ins.is_ip_rel_memory_operand();
+    if !direct && !slot {
+        return None;
+    }
+    Some((ins.ip() as usize, image.branch_target(ins, Slots::InCode)?))
+}
+
+/// The first argument registers, 64 and 32 bit, for the image's calling convention.
+#[derive(Clone, Copy)]
+struct Regs([Register; 3], [Register; 3]);
+
+impl Regs {
+    fn of(image: &Image) -> Self {
+        use Register::*;
+        match arguments::abi(image) {
+            Ok(arguments::Abi::Win64) => Self([RCX, RDX, R8], [ECX, EDX, R8D]),
+            _ => Self([RDI, RSI, RDX], [EDI, ESI, EDX]),
+        }
+    }
+}
+
+/// Windows builds address locals off rbp, Linux builds off rsp.
+fn frame(base: Register) -> bool {
+    matches!(base, Register::RBP | Register::RSP)
+}
+
+/// Follows a chain of functions that only jump on, as Linux slot thunks do.
+fn through_jumps(image: &Image, mut at: usize) -> usize {
+    for _ in 0..4 {
+        let Some(bytes) = image.read(at, 16) else { break };
+        let jump = Decoder::with_ip(64, bytes, at as u64, DecoderOptions::NONE).decode();
+        if jump.mnemonic() != Mnemonic::Jmp {
+            break;
+        }
+        let Some(next) = image.branch_target(&jump, Slots::InCode) else {
+            break;
+        };
+        at = next;
+    }
+    at
 }
 
 fn copies_div(instructions: &[Instruction], register: Register) -> bool {
@@ -182,17 +223,24 @@ fn locate_stock_click(image: &Image, builders: impl IntoIterator<Item = usize>) 
                     let (Ok(once), Ok(handler)) = (code(image, once as usize), code(image, callback)) else {
                         return false;
                     };
-                    let Some((_, handler_call)) =
-                        one(handler.iter().filter_map(call), "stock tab dispatcher not unique").ok()
-                    else {
+                    let Some((_, handler_call)) = one(
+                        handler.iter().filter_map(|ins| call(image, ins)),
+                        "stock tab dispatcher not unique",
+                    )
+                    .ok() else {
                         return false;
                     };
                     let literal = |instruction: &Instruction| {
                         (instruction.mnemonic() == Mnemonic::Lea && instruction.is_ip_rel_memory_operand())
                             .then(|| instruction.ip_rel_memory_address())
                     };
-                    once.iter().filter_map(call).any(|(_, target)| target == callback)
-                        || once.iter().filter_map(call).any(|(_, target)| target == handler_call)
+                    once.iter()
+                        .filter_map(|ins| call(image, ins))
+                        .any(|(_, target)| target == callback)
+                        || once
+                            .iter()
+                            .filter_map(|ins| call(image, ins))
+                            .any(|(_, target)| target == handler_call)
                             && handler
                                 .iter()
                                 .filter_map(literal)
@@ -212,18 +260,19 @@ fn locate_panel_child(
     anchor: usize,
     handle: usize,
 ) -> Result<(usize, usize), String> {
+    let regs = Regs::of(image);
     let basics = gpui::locate::basics(image)?;
     one(
         panel.iter().enumerate().filter_map(|(at, ins)| {
-            let site = call(ins)?;
+            let site = call(image, ins)?;
             if !(anchor..handle).contains(&site.0) {
                 return None;
             }
             let wrapper = code(image, site.1).ok()?;
-            if !copies_div(&wrapper, Register::R8D) {
+            if !copies_div(&wrapper, regs.1[2]) {
                 return None;
             }
-            let calls: Vec<_> = wrapper.iter().filter_map(call).collect();
+            let calls: Vec<_> = wrapper.iter().filter_map(|ins| call(image, ins)).collect();
             let [(_, copy), (_, child_push), ..] = calls.as_slice() else {
                 return None;
             };
@@ -236,7 +285,7 @@ fn locate_panel_child(
             let offset = child.decode();
             let tail = child.decode();
             if offset.mnemonic() != Mnemonic::Add
-                || offset.op0_register() != Register::RCX
+                || offset.op0_register() != regs.0[0]
                 || offset.immediate(1) as usize != basics.children
                 || tail.mnemonic() != Mnemonic::Jmp
                 || tail.near_branch_target() as usize != basics.push
@@ -248,32 +297,28 @@ fn locate_panel_child(
                 .take_while(|ins| ins.mnemonic() != Mnemonic::Ret)
                 .collect();
             let consumes_child = wrapper.iter().take(14).any(|ins| {
-                ins.mnemonic() == Mnemonic::Mov
-                    && ins.op0_register() == Register::RDX
-                    && ins.op1_register() == Register::R8
+                ins.mnemonic() == Mnemonic::Mov && ins.op0_register() == regs.0[1] && ins.op1_register() == regs.0[2]
             }) && [0, 16].into_iter().all(|offset| {
                 copy.iter().any(|ins| {
                     ins.mnemonic() == Mnemonic::Movups
                         && ins.op1_kind() == iced_x86::OpKind::Memory
-                        && ins.memory_base() == Register::RDX
+                        && ins.memory_base() == regs.0[1]
                         && ins.memory_displacement64() == offset
                 }) && copy.iter().any(|ins| {
                     ins.mnemonic() == Mnemonic::Movups
                         && ins.op0_kind() == iced_x86::OpKind::Memory
-                        && ins.memory_base() == Register::RCX
+                        && ins.memory_base() == regs.0[0]
                         && ins.memory_displacement64() == offset
                 })
             });
             let setup = &panel[at.saturating_sub(12)..at];
             let moves_child = setup.iter().any(|ins| {
-                ins.mnemonic() == Mnemonic::Lea
-                    && ins.op0_register() == Register::R8
-                    && ins.memory_base() == Register::RBP
+                ins.mnemonic() == Mnemonic::Lea && ins.op0_register() == regs.0[2] && frame(ins.memory_base())
             }) && [0, 16].into_iter().all(|offset| {
                 setup.iter().any(|ins| {
                     ins.mnemonic() == Mnemonic::Movaps
                         && ins.op0_kind() == iced_x86::OpKind::Memory
-                        && ins.memory_base() == Register::R8
+                        && ins.memory_base() == regs.0[2]
                         && ins.memory_displacement64() == offset
                 })
             });
@@ -284,6 +329,7 @@ fn locate_panel_child(
 }
 
 fn locate(image: &Image) -> Result<Routes, String> {
+    let regs = Regs::of(image);
     let background = references(image, b"expression-picker-refresh-tab-bg");
     let text = references(image, b"expression-picker-refresh-tab-text");
     let navigation: std::collections::BTreeSet<_> = references(image, b"expression-picker-nav")
@@ -296,17 +342,11 @@ fn locate(image: &Image) -> Result<Routes, String> {
         .map(|(start, _)| start)
         .collect();
     let nav = one(navigation.into_iter(), "refreshed expression navigation unavailable")?;
-    let direct_target = |target| {
-        image
-            .read(target, 5)
-            .map(|bytes| Decoder::with_ip(64, bytes, target as u64, DecoderOptions::NONE).decode())
-            .filter(|entry| entry.code() == Code::Jmp_rel32_64)
-            .map_or(target, |entry| entry.near_branch_target() as usize)
-    };
+    let direct_target = |target| through_jumps(image, target);
     let is_div_conversion = |target| {
         let target = direct_target(target);
         let Ok(body) = code(image, target) else { return false };
-        copies_div(&body, Register::R8D)
+        copies_div(&body, regs.1[2])
             && body.windows(4).any(|stores| {
                 let [value, arena, vtable, store] = stores else {
                     return false;
@@ -335,12 +375,10 @@ fn locate(image: &Image) -> Result<Routes, String> {
     let tabs = one(
         code(image, nav)?.windows(3).filter_map(|block| {
             let [first, second, branch] = block else { return None };
-            let site = call(branch)?;
+            let site = call(image, branch)?;
             (site.0 > nav_id
                 && [first, second].iter().any(|row| {
-                    row.mnemonic() == Mnemonic::Lea
-                        && row.op0_register() == Register::RDX
-                        && row.memory_base() == Register::RBP
+                    row.mnemonic() == Mnemonic::Lea && row.op0_register() == regs.0[1] && frame(row.memory_base())
                 })
                 && is_div_conversion(site.1))
             .then_some(site)
@@ -352,14 +390,14 @@ fn locate(image: &Image) -> Result<Routes, String> {
         code(image, entry)
             .unwrap_or_default()
             .iter()
-            .filter_map(call)
+            .filter_map(|ins| call(image, ins))
             .map(|(_, target)| target)
             .collect::<Vec<_>>()
     };
     let stock_click = locate_stock_click(image, calls_from(nav))?;
     let nav_thunk = one(
         image
-            .call_refs(nav)
+            .callers(nav)
             .into_iter()
             .filter_map(|site| image.function_start(site)),
         "expression tab caller unavailable",
@@ -377,26 +415,25 @@ fn locate(image: &Image) -> Result<Routes, String> {
     let panel_code = code(image, panel_fn)?;
     let panel = one(
         panel_code.iter().enumerate().filter_map(|(at, branch)| {
-            let site = call(branch)?;
+            let site = call(image, branch)?;
             if site.0 <= anchor {
                 return None;
             }
             let before = &panel_code[..at];
             let out = |ins: &Instruction, reg| {
-                ins.mnemonic() == Mnemonic::Lea && ins.op0_register() == reg && ins.memory_base() == Register::RBP
+                ins.mnemonic() == Mnemonic::Lea && ins.op0_register() == reg && frame(ins.memory_base())
             };
-            let nested = out(before.last()?, Register::RDX);
-            let input_reg = if nested { Register::R8 } else { Register::RDX };
+            let nested = out(before.last()?, regs.0[1]);
+            let input_reg = if nested { regs.0[2] } else { regs.0[1] };
             let (output, args) = before[..at - usize::from(nested)].split_last()?;
             let end = args.iter().rposition(|ins| {
-                !matches!(ins.code(), Code::Mov_rm8_imm8 | Code::Mov_rm8_r8) || ins.memory_base() != Register::RBP
+                !matches!(ins.code(), Code::Mov_rm8_imm8 | Code::Mov_rm8_r8) || !frame(ins.memory_base())
             })?;
             let [.., first, second, input, high, low] = &args[..=end] else {
                 return None;
             };
             let load = |ins: &Instruction| {
-                matches!(ins.code(), Code::Movups_xmm_xmmm128 | Code::Movdqu_xmm_xmmm128)
-                    && ins.memory_base() == Register::RBP
+                matches!(ins.code(), Code::Movups_xmm_xmmm128 | Code::Movdqu_xmm_xmmm128) && frame(ins.memory_base())
             };
             let store = |ins: &Instruction, register, offset| {
                 matches!(ins.code(), Code::Movaps_xmmm128_xmm | Code::Movdqa_xmmm128_xmm)
@@ -410,29 +447,29 @@ fn locate(image: &Image) -> Result<Routes, String> {
                 || !out(input, input_reg)
                 || !store(high, second.op0_register(), 16)
                 || !store(low, first.op0_register(), 0)
-                || !out(output, Register::RCX)
+                || !out(output, regs.0[0])
             {
                 return None;
             }
             if nested {
                 let tail = &panel_code[at + 1..];
-                let next = tail.iter().take(12).position(|ins| call(ins).is_some())?;
+                let next = tail.iter().take(12).position(|ins| call(image, ins).is_some())?;
                 let child = tail[..next].last()?;
-                if !out(child, Register::R8) || child.memory_displacement64() != output.memory_displacement64() {
+                if !out(child, regs.0[2]) || child.memory_displacement64() != output.memory_displacement64() {
                     return None;
                 }
             }
             let wrapper = code(image, site.1).ok()?;
             if nested
-                && !wrapper.iter().take_while(|ins| call(ins).is_none()).any(|ins| {
+                && !wrapper.iter().take_while(|ins| call(image, ins).is_none()).any(|ins| {
                     ins.mnemonic() == Mnemonic::Mov
-                        && ins.op0_register() == Register::RDX
-                        && ins.op1_register() == Register::R8
+                        && ins.op0_register() == regs.0[1]
+                        && ins.op1_register() == regs.0[2]
                 })
             {
                 return None;
             }
-            let copy = wrapper.iter().find_map(call)?.1;
+            let copy = wrapper.iter().find_map(|ins| call(image, ins))?.1;
             let copy: Vec<_> = Decoder::with_ip(64, image.read(copy, 32)?, copy as u64, DecoderOptions::NONE)
                 .into_iter()
                 .take_while(|ins| ins.mnemonic() != Mnemonic::Ret)
@@ -442,11 +479,11 @@ fn locate(image: &Image) -> Result<Routes, String> {
                 .all(|&offset| {
                     copy.iter().any(|ins| {
                         ins.code() == Code::Movups_xmm_xmmm128
-                            && ins.memory_base() == Register::RDX
+                            && ins.memory_base() == regs.0[1]
                             && ins.memory_displacement64() == offset
                     }) && copy.iter().any(|ins| {
                         ins.code() == Code::Movups_xmmm128_xmm
-                            && ins.memory_base() == Register::RCX
+                            && ins.memory_base() == regs.0[0]
                             && ins.memory_displacement64() == offset
                     })
                 })
@@ -495,7 +532,7 @@ fn locate(image: &Image) -> Result<Routes, String> {
                 code(image, compact_nav)
                     .ok()?
                     .iter()
-                    .filter_map(call)
+                    .filter_map(|ins| call(image, ins))
                     .filter(|&(_, target)| target == tabs.1),
                 "",
             )
@@ -506,14 +543,14 @@ fn locate(image: &Image) -> Result<Routes, String> {
     )?;
     let (compact_nav_site, compact_panel_fn) = one(
         image
-            .call_refs(compact_thunk)
+            .callers(compact_thunk)
             .into_iter()
             .filter_map(|site| Some((site, image.function_start(site)?))),
         "compact expression panel unavailable",
     )?;
     let root_fn = one(
         image
-            .call_refs(compact_panel_fn)
+            .callers(compact_panel_fn)
             .into_iter()
             .filter_map(|site| image.function_start(site))
             .filter(|&entry| {
@@ -525,13 +562,13 @@ fn locate(image: &Image) -> Result<Routes, String> {
     let compact_panel = one(
         code(image, compact_panel_fn)?
             .iter()
-            .filter_map(call)
+            .filter_map(|ins| call(image, ins))
             .filter(|&(site, target)| {
                 if site <= compact_nav_site {
                     return false;
                 }
                 let Ok(body) = code(image, target) else { return false };
-                let Some((_, copy)) = body.iter().find_map(call) else {
+                let Some((_, copy)) = body.iter().find_map(|ins| call(image, ins)) else {
                     return false;
                 };
                 let Some(bytes) = image.read(copy, 32) else {
@@ -543,7 +580,7 @@ fn locate(image: &Image) -> Result<Routes, String> {
                     .into_iter()
                     .take_while(|ins| ins.mnemonic() != Mnemonic::Ret)
                 {
-                    if ins.code() == Code::Movups_xmm_xmmm128 && ins.memory_base() == Register::RDX {
+                    if ins.code() == Code::Movups_xmm_xmmm128 && ins.memory_base() == regs.0[1] {
                         match ins.memory_displacement64() {
                             0 => words[0] = true,
                             16 => words[1] = true,
@@ -552,11 +589,11 @@ fn locate(image: &Image) -> Result<Routes, String> {
                     }
                 }
                 words == [true, true]
-                    && copies_div(&body, Register::R8D)
+                    && copies_div(&body, regs.1[2])
                     && body.iter().any(|ins| {
                         ins.code() == Code::Mov_rm64_r64
-                            && ins.op0_register() == Register::RDX
-                            && ins.op1_register() == Register::R8
+                            && ins.op0_register() == regs.0[1]
+                            && ins.op1_register() == regs.0[2]
                     })
             }),
         "compact expression panel append unavailable",
@@ -580,13 +617,28 @@ fn locate(image: &Image) -> Result<Routes, String> {
             })
         })
         .collect();
-    if collectors.is_empty() {
-        return Err("compact expression tab list collector unavailable".into());
-    }
-    let compact_click = locate_stock_click(image, collectors.into_iter().flat_map(calls_from).flat_map(calls_from))?;
+    let compact_click = if collectors.is_empty() {
+        // Linux builds copy the tab list with memcpy and share the full layout's callback. Confirm the compact
+        // navigation reaches that callback, so a build that splits them fails here instead of hooking another one.
+        let mut level: std::collections::BTreeSet<_> = calls_from(compact_nav).into_iter().collect();
+        let mut reached = false;
+        for _ in 0..4 {
+            if locate_stock_click(image, level.iter().copied()).is_ok_and(|click| click == stock_click) {
+                reached = true;
+                break;
+            }
+            level = level.iter().flat_map(|&entry| calls_from(entry)).collect();
+        }
+        if !reached {
+            return Err("compact expression tabs do not share the stock click".into());
+        }
+        stock_click
+    } else {
+        locate_stock_click(image, collectors.into_iter().flat_map(calls_from).flat_map(calls_from))?
+    };
     arguments::forwards(image, compact_panel.1, 3).map_err(|err| err.describe("compact panel"))?;
     let root = one(
-        image.call_refs(root_fn).into_iter().map(|site| (site, root_fn)),
+        image.callers(root_fn).into_iter().map(|site| (site, root_fn)),
         "expression picker root caller unavailable",
     )?;
     for (target, count, name) in [
@@ -631,7 +683,7 @@ fn locate_sticker_preview(image: &Image) -> Result<usize, String> {
                 });
                 (no_label
                     && forwards_overlay_flag
-                    && body.iter().filter_map(call).count() == 1
+                    && body.iter().filter_map(|ins| call(image, ins)).count() == 1
                     && arguments::forwards(image, wrapper, 9).is_ok())
                 .then_some(wrapper)
             }),
@@ -667,11 +719,11 @@ fn locate_sticker_context(image: &Image, renderer: usize) -> Result<usize, Strin
         for (index, (_, context)) in setup
             .iter()
             .enumerate()
-            .filter_map(|(i, ins)| call(ins).map(|call| (i, call)))
+            .filter_map(|(i, ins)| call(image, ins).map(|call| (i, call)))
         {
             let retained: std::collections::BTreeSet<_> = setup[index + 1..]
                 .iter()
-                .take_while(|ins| call(ins).is_none())
+                .take_while(|ins| call(image, ins).is_none())
                 .collect::<Vec<_>>()
                 .windows(2)
                 .filter_map(|pair| {
@@ -1394,7 +1446,7 @@ fn content(g: &Gpui, extension: &ExtensionEntry, grid_width: f32) -> Div {
     g.child(body, gallery_scrollbar(g, viewport, content_height, gallery_height))
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 fn gallery_scrollbar(g: &Gpui, viewport: Div, content_height: f32, gallery_height: f32) -> Div {
     let overflow = content_height - gallery_height;
     if overflow <= 0.0 {
@@ -1419,7 +1471,7 @@ fn gallery_scrollbar(g: &Gpui, viewport: Div, content_height: f32, gallery_heigh
     g.child(viewport, thumb)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os = "linux", target_arch = "x86_64"))))]
 fn gallery_scrollbar(_: &Gpui, viewport: Div, _: f32, _: f32) -> Div {
     viewport
 }
@@ -1576,7 +1628,7 @@ unsafe extern "C-unwind" fn render_panel(out: *mut c_void, child: *mut [u64; 4])
 }
 
 pub fn install(image: &Image) -> String {
-    if !cfg!(all(windows, target_arch = "x86_64")) {
+    if !cfg!(all(any(windows, target_os = "linux"), target_arch = "x86_64")) {
         return "expression_picker: unavailable on this platform".into();
     }
     let result = (|| {
@@ -1644,13 +1696,16 @@ pub fn install(image: &Image) -> String {
                     .map_err(|_| "compact panel already installed")
             },
         )?;
-        unsafe {
-            Hook::install(
-                routes.compact_click,
-                on_compact_click as *const () as usize,
-                &COMPACT_CLICK,
-            )
-        }?;
+        // Linux builds share one tab click callback between both layouts, which is already hooked.
+        if routes.compact_click != routes.stock_click {
+            unsafe {
+                Hook::install(
+                    routes.compact_click,
+                    on_compact_click as *const () as usize,
+                    &COMPACT_CLICK,
+                )
+            }?;
+        }
         match locate_sticker_preview(image)
             .and_then(|at| locate_sticker_context(image, at).map(|context| (at, context)))
         {
@@ -1686,23 +1741,31 @@ pub fn install(image: &Image) -> String {
     }
 }
 
-#[cfg(all(test, windows, target_arch = "x86_64"))]
+#[cfg(all(test, target_arch = "x86_64"))]
 #[test]
 fn locates_composer_expression_picker() {
     use crate::utils::{image::testing::load, pins::Pins};
 
-    let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
-        return;
-    };
-    let routes = locate(&image).expect("expression picker");
-    let mut pins = Pins::open(&image, "expression_picker");
-    pins.address("stock_click", routes.stock_click);
-    pins.address("tabs", routes.tabs.0);
-    let _ = locate_sticker_context(&image, locate_sticker_preview(&image).unwrap()).expect("native sticker context");
-    pins.address(
-        "sticker_preview",
-        locate_sticker_preview(&image).expect("native sticker preview"),
-    );
-    pins.address("panel", routes.panel.0);
-    pins.address("root", routes.root.0);
+    for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
+        let Some((_memory, image)) = load(variable) else {
+            continue;
+        };
+        let routes = locate(&image).unwrap_or_else(|error| panic!("{variable}: expression picker, {error}"));
+        let mut pins = Pins::open(&image, "expression_picker");
+        pins.address("stock_click", routes.stock_click);
+        pins.address("tabs", routes.tabs.0);
+        if variable == "EQUICORD_TEST_PE" {
+            let _ = locate_sticker_context(&image, locate_sticker_preview(&image).unwrap())
+                .expect("native sticker context");
+            pins.address(
+                "sticker_preview",
+                locate_sticker_preview(&image).expect("native sticker preview"),
+            );
+        }
+        pins.address("panel", routes.panel.0);
+        pins.address("root", routes.root.0);
+        pins.address("compact_tabs", routes.compact_tabs.0);
+        pins.address("compact_panel", routes.compact_panel.0);
+        pins.address("compact_click", routes.compact_click);
+    }
 }
