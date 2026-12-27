@@ -1043,13 +1043,21 @@ mod tooltip {
         CARDS.with_borrow(|cards| cards.get(text).cloned())
     }
 
-    unsafe fn styled_line(native: &Targets, text: &str, size: f32, weight: f32, color: [f32; 4]) -> usize {
+    unsafe fn styled_line(
+        native: &Targets,
+        text: &str,
+        size: f32,
+        weight: f32,
+        color: [f32; 4],
+        max_width: f32,
+    ) -> usize {
         // SAFETY: caller verified `native` and holds live Leyline builder handles.
         unsafe {
             let element: extern "C-unwind" fn() -> usize = transmute(native.element);
             let node = native.styled(element(), |style| {
-                style.put(style.layout.max_size, (u64::from(1.0f32.to_bits()) << 32) | 2);
+                style.px::<1>(style.layout.max_size, max_width);
                 style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
                 style.put(style.layout.overflow, [2u8; 2]);
                 style.put(style.layout.white_space, 1u8);
                 style.put(style.layout.text_overflow, 0u64);
@@ -1085,87 +1093,127 @@ mod tooltip {
             .as_millis() as u64;
         // SAFETY: the builder writes one owned Leyline child into the caller's result slot.
         unsafe {
+            // Phoenix's tooltip container caps outer width around ~180px (~160px inner content).
+            const CARD_WIDTH: f32 = 160.0;
+            const PAD: f32 = 8.0;
+            const INNER_WIDTH: f32 = CARD_WIDTH - PAD * 2.0;
+            const ART_SIZE: f32 = 48.0;
+            const BODY_GAP: f32 = 8.0;
+            const INFO_WIDTH: f32 = INNER_WIDTH - ART_SIZE - BODY_GAP;
+
             let scale = native.scale();
-            let mut card = native.styled(native.column(8.0), |style| {
-                style.px::<1>(style.layout.size, 224.0);
-                style.px::<1>(style.layout.padding, 10.0);
-                style.px::<1>(style.layout.padding + 8, 12.0);
-                style.px::<1>(style.layout.padding + 16, 10.0);
-                style.px::<1>(style.layout.padding + 24, 12.0);
+            let mut card = native.styled(native.column(6.0), |style| {
+                style.px::<1>(style.layout.size, CARD_WIDTH);
+                style.px::<1>(style.layout.max_size, CARD_WIDTH);
+                style.px::<4>(style.layout.padding, PAD);
                 style.px::<4>(style.layout.corner_radii, 8.0);
+                style.put(style.layout.overflow, [2u8; 2]);
                 style.background([0.65, 0.05, 0.21, 0.92]);
             });
 
             // Header row: left-aligned "Playing" / "Listening to ..." + optional Spotify icon + "..."
-            let mut header_left = native.styled(native.line(5.0), |style| {
-                style.flex_shrink(1.0);
+            let header_text_max = if card_data.is_spotify {
+                INNER_WIDTH - 36.0
+            } else {
+                INNER_WIDTH - 20.0
+            };
+            let mut header_left = native.styled(native.line(4.0), |style| {
+                style.px::<1>(style.layout.max_size, INNER_WIDTH - 18.0);
                 style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
                 style.put(style.layout.overflow, [2u8; 2]);
             });
             header_left = native.push_element(
                 header_left,
-                styled_line(native, &card_data.header, 12.0, 600.0, [0.0, 0.0, 0.94, 1.0]),
+                styled_line(
+                    native,
+                    &card_data.header,
+                    11.5,
+                    600.0,
+                    [0.0, 0.0, 0.94, 1.0],
+                    header_text_max,
+                ),
             );
             if card_data.is_spotify
                 && let Some(icon) = Gpui::icon_id("icons/SpotifyNeutral.svg")
             {
-                header_left = native.push_icon(header_left, icon, 0xb5ba_c1ff, 13.0 * scale);
+                header_left = native.push_icon(header_left, icon, 0xb5ba_c1ff, 12.0 * scale);
             }
-            let mut header = native.styled(native.line(6.0), |style| {
+            let mut header = native.styled(native.line(4.0), |style| {
                 style.width(1.0);
                 style.put(style.layout.justify_content, 6u8);
             });
             header = native.push_element(header, header_left);
             if let Some(more) = Gpui::icon_id("icons/MoreHorizontal.svg") {
-                header = native.push_icon(header, more, 0x949b_a4ff, 14.0 * scale);
+                header = native.push_icon(header, more, 0x949b_a4ff, 13.0 * scale);
             }
             card = native.push_element(card, header);
 
-            // Body row: 60x60 rounded artwork on the left + left-aligned truncated text stack on the right
+            // Body row: 48x48 rounded artwork on the left + left-aligned truncated text stack on the right
             let art_frame = native.styled(native.line(0.0), |style| {
-                style.px::<2>(style.layout.size, 60.0);
+                style.px::<2>(style.layout.size, ART_SIZE);
                 style.px::<4>(style.layout.corner_radii, 8.0);
                 style.put(style.layout.overflow, [2u8; 2]);
                 style.flex_shrink(0.0);
             });
-            let art = native.push_picture(art_frame, SharedString::owned(&card_data.url), 60.0 * scale, false);
+            let art = native.push_picture(art_frame, SharedString::owned(&card_data.url), ART_SIZE * scale, false);
 
-            let mut info = native.styled(native.column(2.0), |style| {
-                style.flex_grow(1.0);
-                style.flex_shrink(1.0);
+            let mut info = native.styled(native.column(1.5), |style| {
+                style.px::<1>(style.layout.size, INFO_WIDTH);
+                style.px::<1>(style.layout.max_size, INFO_WIDTH);
                 style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
                 style.put(style.layout.overflow, [2u8; 2]);
             });
             if !card_data.title.is_empty() {
                 info = native.push_element(
                     info,
-                    styled_line(native, &card_data.title, 13.5, 700.0, [0.0, 0.0, 0.98, 1.0]),
+                    styled_line(native, &card_data.title, 12.5, 700.0, [0.0, 0.0, 0.98, 1.0], INFO_WIDTH),
                 );
             }
             if let Some(subtitle) = &card_data.subtitle {
-                info = native.push_element(info, styled_line(native, subtitle, 12.0, 400.0, [0.0, 0.0, 0.80, 1.0]));
+                info = native.push_element(
+                    info,
+                    styled_line(native, subtitle, 11.5, 400.0, [0.0, 0.0, 0.80, 1.0], INFO_WIDTH),
+                );
             }
             if let Some(tertiary) = &card_data.tertiary {
-                info = native.push_element(info, styled_line(native, tertiary, 12.0, 400.0, [0.0, 0.0, 0.72, 1.0]));
+                info = native.push_element(
+                    info,
+                    styled_line(native, tertiary, 11.5, 400.0, [0.0, 0.0, 0.72, 1.0], INFO_WIDTH),
+                );
             }
             if let Some(start) = card_data.start_ms {
                 if let Some(end) = card_data.end_ms.filter(|&end| end > start) {
                     let range = playback_range((start, end), now);
-                    info = native.push_element(info, styled_line(native, &range, 12.0, 500.0, [0.0, 0.0, 0.88, 1.0]));
+                    info = native.push_element(
+                        info,
+                        styled_line(native, &range, 11.5, 500.0, [0.0, 0.0, 0.88, 1.0], INFO_WIDTH),
+                    );
                 } else {
-                    let mut elapsed_row = native.line(4.0);
+                    let mut elapsed_row = native.styled(native.line(4.0), |style| {
+                        style.px::<1>(style.layout.max_size, INFO_WIDTH);
+                        style.put(style.layout.overflow, [2u8; 2]);
+                    });
                     if let Some(pad) = Gpui::icon_id("icons/GameController.svg") {
-                        elapsed_row = native.push_icon(elapsed_row, pad, 0x23a5_5aff, 13.0 * scale);
+                        elapsed_row = native.push_icon(elapsed_row, pad, 0x23a5_5aff, 12.0 * scale);
                     }
                     let elapsed = elapsed_time(start, now);
                     elapsed_row = native.push_element(
                         elapsed_row,
-                        styled_line(native, &elapsed, 12.0, 600.0, [0.39, 0.65, 0.48, 1.0]),
+                        styled_line(
+                            native,
+                            &elapsed,
+                            11.5,
+                            600.0,
+                            [0.39, 0.65, 0.48, 1.0],
+                            INFO_WIDTH - 16.0,
+                        ),
                     );
                     info = native.push_element(info, elapsed_row);
                 }
             }
-            let body = native.styled(native.line(10.0), |style| style.width(1.0));
+            let body = native.styled(native.line(BODY_GAP), |style| style.width(1.0));
             let body = native.push_element(native.push_element(body, art), info);
             card = native.push_element(card, body);
 
@@ -1173,14 +1221,17 @@ mod tooltip {
                 let btn = native.styled(native.line(0.0), |style| {
                     style.width(1.0);
                     style.put(style.layout.justify_content, 4u8);
-                    style.px::<1>(style.layout.padding, 6.0);
-                    style.px::<1>(style.layout.padding + 8, 10.0);
-                    style.px::<1>(style.layout.padding + 16, 6.0);
-                    style.px::<1>(style.layout.padding + 24, 10.0);
+                    style.px::<1>(style.layout.padding, 5.0);
+                    style.px::<1>(style.layout.padding + 8, 8.0);
+                    style.px::<1>(style.layout.padding + 16, 5.0);
+                    style.px::<1>(style.layout.padding + 24, 8.0);
                     style.px::<4>(style.layout.corner_radii, 6.0);
                     style.background([0.65, 0.04, 0.28, 1.0]);
                 });
-                let btn = native.push_element(btn, styled_line(native, label, 12.5, 600.0, [0.0, 0.0, 0.96, 1.0]));
+                let btn = native.push_element(
+                    btn,
+                    styled_line(native, label, 12.0, 600.0, [0.0, 0.0, 0.96, 1.0], INNER_WIDTH - 16.0),
+                );
                 card = native.push_element(card, btn);
             }
 
