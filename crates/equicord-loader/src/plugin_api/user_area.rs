@@ -705,10 +705,11 @@ fn dev_banner_icon(token: &str) -> Option<&'static str> {
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
-fn build_dev_banner_div(g: &Gpui, text: &str) -> Div {
+fn build_dev_banner_div(g: &Gpui, text: &str, tuck_under_panel: bool) -> Div {
     ensure_dev_banner_icons();
     let zoom = crate::components::gpui::zoom();
     let top_radius = u64::from((8.0 * zoom).to_bits()) << 32;
+    let banner_bg = [0.96, 0.16, 0.21, 1.0];
     let mut banner = g.style(g.flex_col(g.flex(g.div())), |style| {
         style.width(1.0);
         style.px::<1>(style.layout.padding, 5.0);
@@ -719,8 +720,22 @@ fn build_dev_banner_div(g: &Gpui, text: &str) -> Div {
         style.put(style.layout.align_items, 4u8);
         style.put(style.layout.justify_content, 4u8);
         style.put(style.layout.corner_radii, [top_radius, top_radius, 0, 0]);
-        style.background([0.96, 0.16, 0.22, 0.92]);
+        style.put(style.layout.overflow, [0u8; 2]);
+        style.background(banner_bg);
     });
+    if tuck_under_panel {
+        // Extend behind the top rounded corners of the native panel card underneath so no dark
+        // corner notch shows between the flat bottom of the banner and the card's top radius.
+        let skirt = g.style(g.div(), |style| {
+            style.put(style.layout.position, 1u8); // Absolute
+            style.put(style.layout.inset, (u64::from(1.0f32.to_bits()) << 32) | 2); // top: 100%
+            style.px::<1>(style.layout.inset + 24, 0.0); // left: 0
+            style.px::<1>(style.layout.inset + 8, 0.0); // right: 0
+            style.px::<1>(style.layout.size + 8, 10.0); // height: 10px
+            style.background(banner_bg);
+        });
+        banner = g.child(banner, skirt);
+    }
     for line in text.lines() {
         let mut row = g.style(g.flex(g.div()), |style| {
             style.px::<2>(style.layout.gap, 5.0);
@@ -1298,7 +1313,7 @@ fn active_music_track() -> Option<ActiveTrack> {
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
-fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrack>) -> Div {
+fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrack>, tuck_behind_host: bool) -> Div {
     // Float flush directly above `user-panels-host` (`bottom: 100%`, same left/right width as
     // Phoenix's panels dock underneath), with DiscordDevBanner at the very top above any music
     // player card and native voice/quest/account panels.
@@ -1308,12 +1323,14 @@ fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrac
         style.px::<1>(style.layout.inset + 24, 0.0); // left: 0
         style.px::<1>(style.layout.inset + 8, 0.0); // right: 0
         style.width(1.0);
+        style.put(style.layout.overflow, [0u8; 2]);
         style.flex_shrink(0.0);
     });
     wrapper = g.block_mouse(wrapper);
     let capped = banner.is_some();
+    let tuck_banner = tuck_behind_host && music.is_none();
     if let Some(text) = banner {
-        wrapper = g.child(wrapper, build_dev_banner_div(g, text));
+        wrapper = g.child(wrapper, build_dev_banner_div(g, text, tuck_banner));
     }
     if let Some((track, show_player, show_lyrics)) = music {
         wrapper = g.child(
@@ -1659,7 +1676,7 @@ pub fn attach_user_panels_overlays(orig_any: [u64; 4], app: *mut c_void) {
         return;
     }
     let g = Gpui;
-    let _ = g.append_to_any_div(orig_any, || build_panels_overlay(&g, banner.as_deref(), music));
+    let _ = g.append_to_any_div(orig_any, || build_panels_overlay(&g, banner.as_deref(), music, false));
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -2167,8 +2184,15 @@ fn attach_overlays(out: *mut Div) {
     Gpui::enter_render_guard();
     // SAFETY: the original wrote the Div to `out`, and it moves out of `out` and back into it.
     let mut host = unsafe { out.read_unaligned() };
+    let tuck_behind = gpui::surface_layers::user_panel_children_ready();
     host = g.style(host, |style| style.put(style.layout.overflow, [0u8; 2]));
-    host = g.child(host, build_panels_overlay(&g, banner.as_deref(), music));
+    host = g.child(host, build_panels_overlay(&g, banner.as_deref(), music, tuck_behind));
+    if tuck_behind {
+        // Paint the overlay before the native panel cards so the banner's bottom skirt fills the
+        // rounded corner notches behind the top card without painting over it.
+        // SAFETY: `host` is the live user-panels-host Div we just appended the overlay to.
+        unsafe { gpui::surface_layers::move_last_user_panel_child_first(&mut host) };
+    }
     // SAFETY: as above.
     unsafe { out.write_unaligned(host) };
     Gpui::leave_render_guard();
