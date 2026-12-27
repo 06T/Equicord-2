@@ -711,9 +711,9 @@ fn build_dev_banner_div(g: &Gpui, text: &str) -> Div {
     let top_radius = u64::from((8.0 * zoom).to_bits()) << 32;
     let mut banner = g.style(g.flex_col(g.flex(g.div())), |style| {
         style.width(1.0);
-        style.px::<1>(style.layout.padding, 6.0);
+        style.px::<1>(style.layout.padding, 5.0);
         style.px::<1>(style.layout.padding + 8, 10.0);
-        style.px::<1>(style.layout.padding + 16, 6.0);
+        style.px::<1>(style.layout.padding + 16, 5.0);
         style.px::<1>(style.layout.padding + 24, 10.0);
         style.px::<2>(style.layout.gap, 2.0);
         style.put(style.layout.align_items, 4u8);
@@ -1298,7 +1298,40 @@ fn active_music_track() -> Option<ActiveTrack> {
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
-fn build_music_player_div(g: &Gpui, track: MusicPlayerState, show_player: bool, show_lyrics: bool) -> Div {
+fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrack>) -> Div {
+    // Float flush directly above `user-panels-host` (`bottom: 100%`, same left/right width as
+    // Phoenix's panels dock underneath), with DiscordDevBanner at the very top above any music
+    // player card and native voice/quest/account panels.
+    let mut wrapper = g.style(g.flex_col(g.flex(g.div())), |style| {
+        style.put(style.layout.position, 1u8); // Absolute
+        style.put(style.layout.inset + 16, (u64::from(1.0f32.to_bits()) << 32) | 2); // bottom: 100%
+        style.px::<1>(style.layout.inset + 24, 0.0); // left: 0
+        style.px::<1>(style.layout.inset + 8, 0.0); // right: 0
+        style.width(1.0);
+        style.flex_shrink(0.0);
+    });
+    wrapper = g.block_mouse(wrapper);
+    let capped = banner.is_some();
+    if let Some(text) = banner {
+        wrapper = g.child(wrapper, build_dev_banner_div(g, text));
+    }
+    if let Some((track, show_player, show_lyrics)) = music {
+        wrapper = g.child(
+            wrapper,
+            build_music_player_content(g, track, show_player, show_lyrics, capped),
+        );
+    }
+    wrapper
+}
+
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+fn build_music_player_content(
+    g: &Gpui,
+    track: MusicPlayerState,
+    show_player: bool,
+    show_lyrics: bool,
+    capped_above: bool,
+) -> Div {
     let is_tidal = track.service == "Tidal";
 
     let lyrics_above = settings_model::value("plugins.MusicControls.lyricsPosition")
@@ -1348,18 +1381,11 @@ fn build_music_player_div(g: &Gpui, track: MusicPlayerState, show_player: bool, 
         None
     };
 
-    // Float flush directly above `UserPanels` (`bottom: 100%`, same exact left/right width as
-    // Phoenix's `justjxke` account bar underneath).
     let mut wrapper = g.style(g.flex_col(g.flex(g.div())), |style| {
-        style.put(style.layout.position, 1u8); // Absolute
-        style.put(style.layout.inset + 16, (u64::from(1.0f32.to_bits()) << 32) | 2); // bottom: 100%
-        style.px::<1>(style.layout.inset + 24, 0.0); // left: 0
-        style.px::<1>(style.layout.inset + 8, 0.0); // right: 0
         style.width(1.0);
         style.px::<2>(style.layout.gap, 4.0);
         style.flex_shrink(0.0);
     });
-    wrapper = g.block_mouse(wrapper);
 
     if lyrics_above && let Some(line) = &lyric_line {
         wrapper = g.child(wrapper, render_lyrics_strip(g, line));
@@ -1386,16 +1412,13 @@ fn build_music_player_div(g: &Gpui, track: MusicPlayerState, show_player: bool, 
             style.px::<1>(style.layout.padding + 16, 8.0); // bottom
             style.px::<1>(style.layout.padding + 24, 12.0); // left
             style.px::<2>(style.layout.gap, 8.0);
-            // Rounded top corners (10px), flush bottom edge (0px) sitting directly on account bar.
-            style.put(
-                style.layout.corner_radii,
-                [
-                    u64::from((10.0 * crate::components::gpui::zoom()).to_bits()) << 32,
-                    u64::from((10.0 * crate::components::gpui::zoom()).to_bits()) << 32,
-                    0u64,
-                    0u64,
-                ],
-            );
+            // Rounded top corners (10px) unless capped flush by DiscordDevBanner directly above.
+            let top_radius = if capped_above && !(lyrics_above && lyric_line.is_some()) {
+                0u64
+            } else {
+                u64::from((10.0 * crate::components::gpui::zoom()).to_bits()) << 32
+            };
+            style.put(style.layout.corner_radii, [top_radius, top_radius, 0u64, 0u64]);
             style.background([0.0, 0.0, 0.02, 1.0]);
             style.border();
         });
@@ -1630,13 +1653,13 @@ pub fn attach_user_panels_overlays(orig_any: [u64; 4], app: *mut c_void) {
     if !gpui::is_ready() {
         return;
     }
+    let music = active_music_track();
+    let banner = active_dev_banner();
+    if music.is_none() && banner.is_none() {
+        return;
+    }
     let g = Gpui;
-    if let Some((track, show_player, show_lyrics)) = active_music_track() {
-        let _ = g.append_to_any_div(orig_any, || build_music_player_div(&g, track, show_player, show_lyrics));
-    }
-    if let Some(banner) = active_dev_banner() {
-        let _ = g.append_to_any_div(orig_any, || build_dev_banner_div(&g, &banner));
-    }
+    let _ = g.append_to_any_div(orig_any, || build_panels_overlay(&g, banner.as_deref(), music));
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -2145,12 +2168,7 @@ fn attach_overlays(out: *mut Div) {
     // SAFETY: the original wrote the Div to `out`, and it moves out of `out` and back into it.
     let mut host = unsafe { out.read_unaligned() };
     host = g.style(host, |style| style.put(style.layout.overflow, [0u8; 2]));
-    if let Some((track, show_player, show_lyrics)) = music {
-        host = g.child(host, build_music_player_div(&g, track, show_player, show_lyrics));
-    }
-    if let Some(banner) = banner {
-        host = g.child(host, build_dev_banner_div(&g, &banner));
-    }
+    host = g.child(host, build_panels_overlay(&g, banner.as_deref(), music));
     // SAFETY: as above.
     unsafe { out.write_unaligned(host) };
     Gpui::leave_render_guard();
