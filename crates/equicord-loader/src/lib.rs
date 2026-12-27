@@ -317,7 +317,8 @@ fn on_attach() {
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::fix_spotify_embeds::install(host));
         status.push(patches::normalize_message_links::install(host));
-    status.push(patches::no_unblock_to_jump::install(host));
+        status.push(patches::no_unblock_to_jump::install(host));
+        status.push(patches::permission_free_will::install(host));
         status.push(patches::always_animate::install(host));
     } else {
         status.push("native_plugins: host image not found".to_owned());

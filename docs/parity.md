@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 240 are partial, 20 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 241 are partial, 19 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -201,6 +201,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | openInMpv | targets the selected attachment when the menu supplies its ID, otherwise uses the first video. Missing openOnClick and the video hover button |
 | orbolayBridge | uses voice member nicknames and waits for late user records. Disconnect still sends a gateway voice state update without invoking Phoenix's native leave action |
 | partyMode | typing confetti and a fading combo counter use a local timeout. Printable keys still count when text focus is unknown. Missing sounds and screen shake. Needs live verification on Windows arm64, Linux arm64 and Intel Mac |
+| permissionFreeWill | Separate settings skip the channel editor's self-deny and onboarding checks. Both call sites need a live check. Server permissions still apply. |
 | permissionsViewer | right-click role and user ID copying needs live verification. Profile permissions include granting roles, sort and details in a modal. Missing View as Role |
 | pictureInPicture | enables Phoenix sticky media playback where available without changing saved preferences. Needs live verification. Missing the manual video button and loop setting support |
 | pinIcon | Bridge test confirms pinned and unpinned cached messages render correctly without gateway events. Check Stable placement in the header versus the upstream top-right icon and live pin toggles. |
@@ -298,7 +299,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noDevtoolsWarning | Hides the web console warning. |
 | noOnboardingDelay | only web class CSS that zeroes animations, unclear it has any effect on Phoenix; the onboarding delay itself is not skipped |
 | openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |
-| permissionFreeWill | settings only; permission lockout and onboarding checks not bypassed, lockout and onboarding not read |
 | petpet | Windows Stable 2.0.102170 shows User, URL and Image in chat. Settings offer 64, 128 or 256 px, 20, 50 or 100 ms per frame and a server avatar preference. Typed flags override these defaults. Enter after /petpet dismisses slash suggestions, User uses native mentions and a pasted HTTPS URL works directly. Both generated GIFs and the tester manually sent them. Check smaller composer widths. Hand frames require network access. |
 | pinDms | pins and categories are only stored, the DM list is not reordered or split into categories; no category create, edit, delete or move menu, no collapsible DM section, canCollapseDmSection, dmSectionCollapsed and friendsSidebarGroupDms not read |
 | profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |

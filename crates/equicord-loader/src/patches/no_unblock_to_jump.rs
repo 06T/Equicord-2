@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 use std::panic::catch_unwind;
 use std::sync::atomic::AtomicUsize;
 
-use super::locate::{functions_referencing, x86_entry};
+use super::locate::{caller_functions, functions_referencing, x86_entry};
 use crate::api::settings_model;
 use crate::components::gpui;
 use crate::utils::flow::{self, Holder, Value};
@@ -34,32 +34,6 @@ static GUARD_TRAMPS: [AtomicUsize; MAX_GUARDS] = [
     AtomicUsize::new(0),
     AtomicUsize::new(0),
 ];
-
-fn caller_functions(image: &Image, func: usize) -> BTreeSet<usize> {
-    let mut out = BTreeSet::new();
-    for site in image.callers(func) {
-        if let Some(caller) = image.function_start(site)
-            && caller != func
-        {
-            out.insert(caller);
-        }
-    }
-    for slot in image.pointer_refs(func) {
-        for delta in [0usize, 8, 16, 24, 32] {
-            let Some(vtable) = slot.checked_sub(delta) else {
-                continue;
-            };
-            for site in image.lea_refs(vtable) {
-                if let Some(caller) = image.function_start(site)
-                    && caller != func
-                {
-                    out.insert(caller);
-                }
-            }
-        }
-    }
-    out
-}
 
 fn reads_prompt_header(image: &Image, func: usize) -> bool {
     let Some((start, end)) = image.function_bounds(func) else {
