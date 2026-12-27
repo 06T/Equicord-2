@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 237 are partial, 23 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 238 are partial, 22 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -120,6 +120,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | findReply | Checks cached replies on hover even for older messages without an author. With the hide option off, a click can fetch up to 100 later messages. Previous, Next and Close are in the channel toolbar. Switching channels cancels pending jumps. |
 | fixCodeblockGap | Native hook on Phoenix's block margin calculator zeroes the bottom gap below fenced codeblocks across Windows, Linux and macOS. Trailing newline swallowing in the markdown parser and live layout checks remain open. |
 | fixImagesQuality | Rewrites Discord attachment proxy URLs in live messages and cached history on render, including embeds, replies and forwards. Preserves explicit animation freezes in optimized mode. Focus changes and the image modal have no hook. Final Phoenix image sizing is unverified. Local verification history — Repeated page events update cached embed proxy dimensions in bridge tests. Verify fetched rows, older pages outside the cache and final rendered resolution on Stable. Image modal originals and freezing animations when unfocused remain open. |
+| fixSpotifyEmbeds | On Windows x64, hooks Phoenix's WebView2 document-script and navigation-completed paths to inject the configured Spotify embed volume override for open.spotify.com/embed/ frames. Live slider updates for already-loaded embeds, Linux and macOS WebView hooks and live playback checks remain open. |
 | flattenCopyServerInfo | flattens exposed Copy Server Info submenu children into the server context menu and falls back to inline Copy Server ID, Name and Link rows when native submenu children are opaque; live native submenu check needed |
 | folderNotificationSettings | Server menus inside a folder offer bulk mute, notification level and mention suppression. Reads cached server settings on enable and refreshes on reconnect. The folder header menu still lacks a folder ID. |
 | followVoiceUser | Tracks friend moves, ignores duplicate states and only leaves a shared channel. Resets on READY or lost friendship. Uses gateway op 4. Phoenix audio selection remains unverified. |
@@ -289,7 +290,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | Plugin | Web feature |
 | --- | --- |
 | f8break | Pauses the web client in DevTools. |
-| fixSpotifyEmbeds | volume is applied through the audio processor, which per equicord.d.ts covers plugin audio and Discord sounds, not Spotify embed playback; unclear whether Phoenix embed audio passes through it |
 | fullSearchContext | Windows and Linux x64 search results use the message menu patcher with the selected result's channel and message IDs. Adds missing jump, copy text, author ID and profile actions alongside native rows. Native reply and forward are missing. No arm64 hook or live check. |
 | fullVcPfp | Native QuickCSS targets call tile avatars and their image corners. Full tile coverage needs a visual check. No high-resolution image replacement or speaking avatar variant. |
 | instantScreenshare | Voice join uses native mute and deafen controls. A configurable in-app shortcut requests a stream or stops the current user's stream. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |

@@ -40,6 +40,8 @@ pub mod decor;
 pub mod disable_call_idle;
 pub mod edit_attachments;
 pub mod fix_codeblock_gap;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod fix_spotify_embeds;
 pub mod font_loader;
 pub mod force_owner_crown;
 pub mod gate;
