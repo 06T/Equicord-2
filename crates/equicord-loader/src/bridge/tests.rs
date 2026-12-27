@@ -25949,6 +25949,79 @@ fn shiki_codeblocks_copies_only_the_selected_fence_from_the_current_message() {
 }
 
 #[test]
+fn sidebar_chat_keeps_message_changes_while_loading_history() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    crate::api::rest::set_test_mock(Some(|req: &Value| {
+        assert_eq!(req["method"], "GET");
+        assert!(req["path"].as_str().unwrap().starts_with("/channels/154/messages"));
+        let text = json!([
+            {"id":"4","content":"duplicate"},
+            {"id":"3","content":"bulk deleted"},
+            {"id":"2","content":"deleted"},
+            {"id":"1","content":"old","author":{"username":"Ada"}}
+        ])
+        .to_string();
+        Ok(crate::api::rest::Response {
+            status: 200,
+            headers: Default::default(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    let plugin = "SidebarChat";
+    settings_model::remove("plugins.SidebarChat.sidebarChannelId");
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name SidebarChat\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord, native:{...equicord.native,
+            openChannel(...args) { equicord.storage.set("jump",args); return true; }
+        }});
+        "#,
+        ]
+        .concat(),
+    );
+    rig.after(
+        "equicord:extension-click",
+        r#"{"slot":"header_bar","owner":"SidebarChat","id":"sidebar-chat","channelId":"154"}"#,
+    );
+    rig.after("MESSAGE_UPDATE", r#"{"channel_id":"154","id":"1","content":"edited"}"#);
+    rig.after("MESSAGE_DELETE", r#"{"channel_id":"154","id":"2"}"#);
+    rig.after("MESSAGE_DELETE_BULK", r#"{"channel_id":"154","ids":["3"]}"#);
+    for _ in 0..2 {
+        rig.after("MESSAGE_CREATE", r#"{"channel_id":"154","id":"4","content":"new"}"#);
+    }
+    rig.after("MESSAGE_CREATE", r#"{"channel_id":"155","id":"5","content":"other"}"#);
+    rig.pump();
+    let panel = crate::plugin_api::extensions::all_entries()
+        .into_iter()
+        .find(|entry| entry.owner == plugin && entry.slot == "header_bar")
+        .unwrap()
+        .meta["popout"]
+        .clone();
+    let lines: Vec<_> = panel["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["children"][0]["text"].as_str())
+        .collect();
+    let jump = &panel["children"][1]["children"][1]["action"];
+    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":jump}));
+    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":"jump:2"}));
+    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":"close"}));
+    assert_eq!(lines, ["Ada: edited", "Unknown: new"]);
+    assert_eq!(rig.storage(plugin)["jump"], json!(["154", null, "1"]));
+    rig.disable(plugin);
+}
+
+#[test]
 fn sidebar_chat_opens_under_its_header_bar_button_and_its_button_closes_it() {
     let mut rig = Rig::new();
     rig.builtin("SidebarChat");

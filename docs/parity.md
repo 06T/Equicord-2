@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 243 are partial, 17 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 244 are partial, 16 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -242,6 +242,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | showRolesInChat | Hide and restore actions use the message menu. The indicator has no separate menu. Role menus need a recognized Copy Role ID callback. |
 | showSongName | Member rows show the title when Spotify is first and there is no custom status. Other short status surfaces still use Discord's text. |
 | showTimeoutDuration | History and live messages use a plugin clock icon with a countdown tooltip and optional inline text. Discord's own tooltip is unchanged. |
+| sidebarChat | The header panel shows eight recent messages and jumps to individual messages. Live updates survive delayed history responses. No composer or separate chat window. Popout uses a Discord link and ignores always-on-top. |
 | silentTyping | When filtering typing events, visible indicators use a main composer label or dots beside member and DM names. Other plugins can miss filtered events. The textarea menu is hooked on x86-64 only. |
 | snowfall | Image mode rotates three local SVG designs in discrete steps. Text flakes do not rotate. The overlay caps flakes at 512 and needs live verification on Windows arm64, Linux arm64 and Intel Mac. |
 | songSpotlight | The full profile tab appears before GitHub and Mutual Groups. It loads on selection and shows the full list, an empty state or a retry action. Right-click a song to copy its link, open the editor with another user's song or confirm removal from your own list. An empty personal tab opens the song manager. The tab refreshes after edits and when a preview ends or fails. Saved songs stay local. No Song Spotlight authorization or uploads. Art and preview controls depend on track metadata. |
@@ -305,7 +306,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
-| sidebarChat | sidebar is only a header bar panel listing 8 recent messages as text, no real chat view, no sending or live updates; popout just navigates via a discord:// link instead of opening a separate window; popoutAlwaysOnTop not read; no popout header bar button for the current channel |
 | themeAttributes | no per element attributes: no data-tab-id on tabs, no data-author-id, data-author-username or data-is-self on messages, no per avatar --avatar-url vars; only sets root CSS vars for your own user id, name and avatar |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 | voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
