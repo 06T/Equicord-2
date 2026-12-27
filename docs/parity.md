@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 242 are partial, 18 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 243 are partial, 17 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -232,6 +232,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | sendTimestamps | Calendar and local time tests cover leap days, daylight saving gaps, epoch zero, copy and insertion. Check GPUI layout, keyboard focus and insertion on Stable. |
 | serverInfo | opens larger icons and banners, owner and member profiles, and shows up to three shared server icons. Mutual counts depend on cached member lists. Image zoom is missing |
 | serverSearch | Search under Home opens a plugin picker for visible server channels. Server matches open the first listed accessible text, announcement, forum or media channel. Native quick switcher dispatch remains open. Stable focus, navigation and disable checks pending. |
+| shikiCodeblocks | Fenced blocks get language-labeled copy buttons below the message. Ignored languages use the native view. Missing inline headers, Devicons, Shiki highlighting, highlighter selection and file previews. Theme colors need a native check. |
 | showAllMessageButtons | forces delete and hides quick reacts. The plugin pin button checks cached pin permissions and supports DMs. Missing the full native Shift hover bar |
 | showBadgesInChat | badge images have donor, contributor, Discord and Nitro tier tooltips. Nitro requires cached or message premium type. Native hover needs a live check |
 | showConnections | showOnModal needs a distinct full profile signal. The section API exposes only userId and isSideBar, so a full profile cannot be distinguished from a popout. |
@@ -304,7 +305,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
-| shikiCodeblocks | no Shiki syntax highlighting, no codeblock header with language name or devicon, no copy button; only registers CSS for theme background and foreground colors; tryDiscordHighlighter and ignoredLanguages not read |
 | sidebarChat | sidebar is only a header bar panel listing 8 recent messages as text, no real chat view, no sending or live updates; popout just navigates via a discord:// link instead of opening a separate window; popoutAlwaysOnTop not read; no popout header bar button for the current channel |
 | themeAttributes | no per element attributes: no data-tab-id on tabs, no data-author-id, data-author-username or data-is-self on messages, no per avatar --avatar-url vars; only sets root CSS vars for your own user id, name and avatar |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |

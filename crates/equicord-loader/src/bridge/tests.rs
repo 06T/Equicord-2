@@ -25900,6 +25900,55 @@ fn a_header_bar_factory_is_asked_again_and_its_newest_click_handler_runs() {
 }
 
 #[test]
+fn shiki_codeblocks_copies_only_the_selected_fence_from_the_current_message() {
+    let mut rig = Rig::new();
+    let plugin = "ShikiCodeblocks";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ShikiCodeblocks\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord, fetch) => {\n",
+            code,
+            r#"
+        })({...equicord, native:{...equicord.native, showToast(){},
+            copyToClipboard(text) { equicord.storage.set("copied",text); return true; }
+        }}, async () => ({ok:false}));
+        "#,
+        ]
+        .concat(),
+    );
+    let key = "plugins.ShikiCodeblocks.ignoredLanguages";
+    settings_model::put(key, json!("ansi, DiFF "));
+    let content =
+        "text ```JS\nlet n = 1;\n```\n```diff\n+ignored\n```\n````rust\r\n  let s = \"```\";\r\n````\n```rs\nunclosed";
+    let row = rig.message_accessory(plugin, 411, 412, json!({"content":content}));
+    assert_eq!(row["children"].as_array().unwrap().len(), 2, "{row}");
+    assert_eq!(row["children"][0]["label"], "Copy JavaScript (1)");
+    assert_eq!(row["children"][1]["label"], "Copy Rust (2)");
+    let mut click = json!({
+        "slot":"message_accessory", "owner":plugin, "id":plugin,
+        "channelId":"411","messageId":"412","action":row["children"][1]["action"]
+    });
+    rig.after("equicord:extension-action", &click.to_string());
+    assert_eq!(rig.storage(plugin)["copied"], "  let s = \"```\";");
+    crate::api::state::ingest(
+        "MESSAGE_UPDATE",
+        r#"{"channel_id":"411","id":"412","content":"```ts\nchanged\n```"}"#,
+    );
+    rig.after("equicord:extension-action", &click.to_string());
+    assert_eq!(rig.storage(plugin)["copied"], "  let s = \"```\";");
+    click["action"] = json!("copy:0");
+    rig.after("equicord:extension-action", &click.to_string());
+    assert_eq!(rig.storage(plugin)["copied"], "changed");
+    settings_model::remove(key);
+    rig.disable(plugin);
+    crate::api::state::reset();
+}
+
+#[test]
 fn sidebar_chat_opens_under_its_header_bar_button_and_its_button_closes_it() {
     let mut rig = Rig::new();
     rig.builtin("SidebarChat");
