@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 236 are partial, 24 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 237 are partial, 23 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -118,6 +118,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | favoriteAnything | Adds a star for each distinct HTTPS media embed below messages and forwards. Supports individual attachment favorites, an expression picker tab and Discord URL refresh. Favorites stay local. Synced GIF favorites, local file thumbnails and GIF tab filtering are missing. |
 | fileUpload | Uploads local files and re-hosts media links, including PixelVault and Encrypting.host. HTTPS WebDAV uploads request no overwrite and stay on the selected server without fallback. Nextcloud and ownCloud create a read-only public share. Generic WebDAV returns the file URL. S3, draft interception, paste auto-upload, progress and APNG conversion remain missing. Local verification history — Stable 2.0.102170 showed only the native upload row. The plugin menu works in the bridge test. The toolbox opened the file chooser and cancellation worked. The service selector persisted changes and was restored. Mock uploads passed for 13 hosts including ShareX. Live hosts, draft and paste handling, progress, APNG conversion, Encrypting.host, S3, Filebin and WebDAV remain open. Automatic fallback is limited to Catbox and Litterbox. |
 | findReply | Checks cached replies on hover even for older messages without an author. With the hide option off, a click can fetch up to 100 later messages. Previous, Next and Close are in the channel toolbar. Switching channels cancels pending jumps. |
+| fixCodeblockGap | Native hook on Phoenix's block margin calculator zeroes the bottom gap below fenced codeblocks across Windows, Linux and macOS. Trailing newline swallowing in the markdown parser and live layout checks remain open. |
 | fixImagesQuality | Rewrites Discord attachment proxy URLs in live messages and cached history on render, including embeds, replies and forwards. Preserves explicit animation freezes in optimized mode. Focus changes and the image modal have no hook. Final Phoenix image sizing is unverified. Local verification history — Repeated page events update cached embed proxy dimensions in bridge tests. Verify fetched rows, older pages outside the cache and final rendered resolution on Stable. Image modal originals and freezing animations when unfocused remain open. |
 | flattenCopyServerInfo | flattens exposed Copy Server Info submenu children into the server context menu and falls back to inline Copy Server ID, Name and Link rows when native submenu children are opaque; live native submenu check needed |
 | folderNotificationSettings | Server menus inside a folder offer bulk mute, notification level and mention suppression. Reads cached server settings on enable and refreshes on reconnect. The folder header menu still lacks a folder ID. |
@@ -288,7 +289,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | Plugin | Web feature |
 | --- | --- |
 | f8break | Pauses the web client in DevTools. |
-| fixCodeblockGap | only registers web CSS for pre/br elements, unclear whether the Phoenix CSS engine has such elements; markdown parse rule that swallows the newline after a codeblock not changed |
 | fixSpotifyEmbeds | volume is applied through the audio processor, which per equicord.d.ts covers plugin audio and Discord sounds, not Spotify embed playback; unclear whether Phoenix embed audio passes through it |
 | fullSearchContext | Windows and Linux x64 search results use the message menu patcher with the selected result's channel and message IDs. Adds missing jump, copy text, author ID and profile actions alongside native rows. Native reply and forward are missing. No arm64 hook or live check. |
 | fullVcPfp | Native QuickCSS targets call tile avatars and their image corners. Full tile coverage needs a visual check. No high-resolution image replacement or speaking avatar variant. |
