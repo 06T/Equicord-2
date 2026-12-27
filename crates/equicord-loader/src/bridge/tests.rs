@@ -24496,7 +24496,7 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
     let tabs = test_tabs(org_user).0;
     let github = &tabs.iter().find(|(label, _)| label == "GitHub").unwrap().1;
     assert_eq!(
-        github["children"][0]["children"][1]["children"][0]["text"],
+        github["children"][0]["children"][1]["children"][0]["children"][0]["text"],
         "team/example"
     );
     assert_eq!(github["children"][0]["action"], "open:https://github.com/team/example");
@@ -24575,10 +24575,10 @@ fn github_repos_switches_and_sorts_groups_inside_each_profile() {
         "https://cdn.jsdelivr.net/gh/devicons/devicon@develop/icons/rust/rust-original.svg"
     );
     let details = &card[1]["children"];
-    assert_eq!(details[0]["text"], "person/repo29");
+    assert_eq!(details[0]["children"][0]["text"], "person/repo29");
+    assert_eq!(details[0]["children"][1]["children"][1]["text"], "29");
     assert_eq!(details[1]["text"], "Project 29");
     assert_eq!(details[2]["children"][1]["text"], "Rust");
-    assert_eq!(details[2]["children"][3]["text"], "29");
     assert_eq!(card[2]["icon"], "icons/LinkExternalSmall.svg");
     assert_eq!(rows[30]["action"], "open:https://github.com/person/repo0");
     assert_eq!(rows[31]["action"], "open:https://github.com/person?tab=repositories");
