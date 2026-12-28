@@ -1068,6 +1068,7 @@ pub(super) fn user_settings_op(op: &str, payload: &str) -> String {
         }
         "getAll" => json!({ "value": crate::plugin_api::user_settings::get_all() }),
         "getProto" => json!({ "value": crate::plugin_api::user_settings::get_proto() }),
+        "nativeLabels" => crate::plugin_api::localization::native_labels(&payload),
         "definitions" => json!({ "value": crate::plugin_api::user_settings::definitions() }),
         "getSetting" => json!({
             "value": crate::plugin_api::user_settings::get_setting(

@@ -2717,6 +2717,9 @@
             getAll() {
                 return JSON.parse(host.userSettingsOp("getAll", "{}")).value ?? {};
             },
+            nativeLabels(request) {
+                return JSON.parse(host.userSettingsOp("nativeLabels", JSON.stringify(request))) ?? {};
+            },
             getProto() {
                 return JSON.parse(host.userSettingsOp("getProto", "{}")).value ?? null;
             },
