@@ -1010,8 +1010,31 @@ fn on_click(action: &str) {
             ACTIVE.store(true, Relaxed);
         }
         dispatch_picker(&entry, action);
+        if action.starts_with("pick:") && entry.meta["closeOnPick"].as_bool() == Some(true) {
+            close_picker();
+        }
     }
     redraw_on_app(app);
+}
+
+static CLOSE_PICKERS: AtomicUsize = AtomicUsize::new(0);
+
+type ClosePickers = unsafe extern "C-unwind" fn(*mut c_void, *mut c_void);
+
+// Closes the picker the way the attach button does. Closing drops the picker's views, so it waits for the top of the
+// app thread, out of the click that is still running inside them.
+pub(super) fn close_picker() {
+    let close = CLOSE_PICKERS.load(Relaxed);
+    let channel = extensions::live_context().channel_id;
+    if close == 0 || channel == 0 {
+        return;
+    }
+    let _ = crate::plugin_api::notifications::run_on_app(move |app| {
+        crate::plugin_api::composer::update_pane(app, channel, |pane, cx| {
+            // SAFETY: the locator found the pickers.rs function on_attach_click calls with the leased pane and its Context.
+            unsafe { std::mem::transmute::<usize, ClosePickers>(close)(pane, cx) };
+        });
+    });
 }
 
 fn on_tile_click(action: &str, app: *mut c_void) {
@@ -1861,6 +1884,12 @@ pub fn install(image: &Image) -> String {
                 });
             }
             Err(error) => crate::log(&format!("expression_picker: {error}")),
+        }
+        match crate::patches::better_upload_button::locate_close_pickers(image) {
+            Ok(at) => CLOSE_PICKERS.store(at, Relaxed),
+            Err(error) => crate::log(&format!(
+                "expression_picker: plugin tabs cannot close the picker, {error}"
+            )),
         }
         let trace_picker = std::env::var_os("EQUICORD_TRACE_PICKER").is_some();
         TRACE_PICKER.store(trace_picker, Relaxed);

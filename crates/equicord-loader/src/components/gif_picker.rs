@@ -130,6 +130,9 @@ fn click(action: &str, app: *mut c_void) {
             if let Some(entry) = current() {
                 if let Some(id) = action.strip_prefix("pick:") {
                     dispatch(&entry, "pick", Some(id));
+                    if entry.meta["closeOnPick"] == true {
+                        super::expression_picker::close_picker();
+                    }
                 } else if action.starts_with("provider:") {
                     dispatch(&entry, action, None);
                 } else {
