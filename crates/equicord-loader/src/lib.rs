@@ -272,7 +272,7 @@ fn on_attach() {
         status.push(patches::better_poll_details::install(host));
         status.push(patches::better_search::install(host));
         status.push(patches::better_sessions::install(host));
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         status.push(components::gif_picker::install(host));
         status.push(patches::cleaner_channel_groups::install(host));
         #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
@@ -448,7 +448,7 @@ fn on_attach() {
             if let Some(host) = &host {
                 timings.run(StartupStep::UsersPrepare, || api::users::prepare(host));
             }
-            #[cfg(all(windows, target_arch = "x86_64"))]
+            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
             if let Some(host) = &host {
                 components::gif_picker::prepare(host);
             }

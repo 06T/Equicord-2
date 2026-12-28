@@ -828,14 +828,14 @@ fn lottie(g: &Gpui, item: &Value, name: &str, size: f32) -> Option<Div> {
     (element[0] != 0).then(|| g.push_any(g.div(), element))
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) fn refresh_folders() {
     super::gif_picker::redraw();
     let _ = crate::plugin_api::notifications::on_app(redraw_on_app);
 }
 
 pub(crate) fn redraw() {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     super::gif_picker::redraw();
     if ACTIVE.load(Relaxed) || extensions::has_visible_slot("expression_picker") {
         let _ = crate::plugin_api::notifications::on_app(redraw_on_app);
@@ -872,7 +872,7 @@ fn redraw_on_app(app: *mut c_void) {
 }
 
 unsafe extern "C-unwind" fn on_stock_click(capture: usize, event: usize, window: usize, app: *mut c_void) {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     super::gif_picker::close_folder_menu();
     if ACTIVE.swap(false, Relaxed) {
         HOVERED.store(0, Relaxed);
@@ -904,7 +904,7 @@ fn selected_source<'a>(entries: &'a [ExtensionEntry], key: &str) -> Option<&'a E
 
 fn saved_entries() -> Vec<ExtensionEntry> {
     let entries = extensions::visible_for_slot(SLOT);
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let entries = entries
         .into_iter()
         .filter(|entry| entry.owner != "GifCollections")
@@ -931,7 +931,7 @@ fn picker_button(g: &Gpui, label: &str, action: &str, selected: bool) -> Div {
     })
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) fn gif_collections() -> Option<ExtensionEntry> {
     let [mut entries] = extensions::visible_matching([SLOT], |entry| {
         entry.owner == "GifCollections" && entry.id == "gif-collections"
@@ -939,7 +939,7 @@ pub(super) fn gif_collections() -> Option<ExtensionEntry> {
     entries.pop()
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) fn open_collection(action: &str, app: *mut c_void) {
     let Some(entry) = gif_collections() else { return };
     Gpui.reset_menu_scroll(GALLERY_SCROLL);
@@ -950,7 +950,7 @@ pub(super) fn open_collection(action: &str, app: *mut c_void) {
     redraw_on_app(app);
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) fn collection_action(action: &str) {
     if let Some(entry) = gif_collections() {
         dispatch_picker(&entry, action);
@@ -968,7 +968,7 @@ fn dispatch_picker(entry: &ExtensionEntry, action: &str) {
 }
 
 fn panel_entry() -> Option<ExtensionEntry> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     if let Some(entry) = gif_collections()
         && *SELECTED.lock().unwrap_or_else(|e| e.into_inner()) == source_key(&entry)
     {
@@ -1162,7 +1162,7 @@ pub(crate) fn render_mana_gif_collections(g: &Gpui) -> Div {
     collection_page(g, &entry)
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn collection_page(g: &Gpui, entry: &ExtensionEntry) -> Div {
     use std::hash::{DefaultHasher, Hash, Hasher};
     const VIEWPORT: f32 = 393.0;
@@ -1582,13 +1582,13 @@ unsafe fn panel_content(child: *mut [u64; 4], width: f32) -> Option<[u64; 4]> {
     }
     let entry = panel_entry()?;
     let g = Gpui;
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let body = if entry.owner == "GifCollections" {
         collection_page(&g, &entry)
     } else {
         content(&g, &entry, width)
     };
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let body = content(&g, &entry, width);
     let hidden = g.style(g.div(), |s| s.put(s.layout.display, 3u8));
     // SAFETY: take ownership of the stock AnyElement once and keep it mounted off the layout.

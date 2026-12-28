@@ -1514,7 +1514,7 @@ fn prepare_switch_disabled(image: &Image, switch_new: usize, switch_size: usize)
         .ok_or_else(|| "switch disabled field missing".to_owned())
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) fn prepare_for_gif_picker(image: &Image) -> Result<(), String> {
     install(image)?;
     if !controls_ready() {

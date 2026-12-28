@@ -349,6 +349,8 @@ fn folder_tile(g: &Gpui, folder: &Value, index: usize, menu: Option<usize>, drag
     })
 }
 
+// Only the Windows Mana Favorites tab hosts folder tiles.
+#[cfg(windows)]
 pub(crate) fn native_folder(g: &Gpui, index: usize) -> Div {
     let Some(entry) = super::expression_picker::gif_collections() else {
         return g.div();
@@ -887,6 +889,23 @@ fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> 
         .flat_map(|at| image.lea_refs(at))
         .filter_map(|site| image.function_start(site))
         .collect();
+    // The return slot, live view, window and context record, in the image's argument registers.
+    let [out_reg, view_reg, window_reg, cx_reg] = match crate::utils::arguments::abi(image) {
+        Ok(crate::utils::arguments::Abi::Win64) => [Register::RCX, Register::RDX, Register::R8, Register::R9],
+        _ => [Register::RDI, Register::RSI, Register::RDX, Register::RCX],
+    };
+    // Windows builds address locals off rbp, Linux builds off rsp, and may pass rsp itself.
+    let local = |ins: &iced_x86::Instruction, reg| {
+        ins.op0_register() == reg
+            && (ins.mnemonic() == Mnemonic::Lea && matches!(ins.memory_base(), Register::RBP | Register::RSP)
+                || matches!(ins.code(), Code::Mov_rm64_r64 | Code::Mov_r64_rm64) && ins.op1_register() == Register::RSP)
+    };
+    let moved = |ins: &iced_x86::Instruction, reg| {
+        matches!(ins.code(), Code::Mov_rm64_r64 | Code::Mov_r64_rm64)
+            && ins.op0_register() == reg
+            && ins.op1_register().is_gpr64()
+            && ins.op1_register() != Register::RSP
+    };
     let mut candidates = Vec::new();
     for &renderer in &renderers {
         let Some((_, end)) = image.function_bounds(renderer) else {
@@ -899,7 +918,7 @@ fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> 
         {
             continue;
         }
-        for site in image.call_refs(renderer) {
+        for site in image.callers(renderer) {
             let Some((start, end)) = image.function_bounds(site) else {
                 continue;
             };
@@ -917,16 +936,10 @@ fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> 
             };
             // The GPUI view adapter passes an AnyElement return slot, live view,
             // window and a context record whose first word points to the app.
-            if setup[0].mnemonic() == Mnemonic::Lea
-                && setup[0].op0_register() == Register::RCX
-                && setup[0].memory_base() == Register::RBP
-                && setup[1].mnemonic() == Mnemonic::Lea
-                && setup[1].op0_register() == Register::R9
-                && setup[1].memory_base() == Register::RBP
-                && setup[2].code() == Code::Mov_rm64_r64
-                && setup[2].op0_register() == Register::RDX
-                && setup[3].code() == Code::Mov_rm64_r64
-                && setup[3].op0_register() == Register::R8
+            if setup.iter().any(|ins| local(ins, out_reg))
+                && setup.iter().any(|ins| local(ins, cx_reg))
+                && setup.iter().any(|ins| moved(ins, view_reg))
+                && setup.iter().any(|ins| moved(ins, window_reg))
             {
                 candidates.push((site, renderer));
             }
@@ -975,11 +988,17 @@ pub(crate) fn install(image: &crate::utils::image::Image) -> String {
 #[cfg(test)]
 #[test]
 fn locates_the_native_gif_picker_view_adapter() {
-    let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
-        return;
-    };
-    let (site, renderer) = locate(&image).expect("GIF picker view adapter");
-    assert!(image.call_refs(renderer).contains(&site));
+    use crate::utils::pins::Pins;
+    for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
+        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            continue;
+        };
+        let (site, renderer) = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        assert!(image.callers(renderer).contains(&site));
+        let mut pins = Pins::open(&image, "gif_picker");
+        pins.address("adapter_site", site);
+        pins.address("renderer", renderer);
+    }
 }
 
 #[cfg(test)]

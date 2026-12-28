@@ -1299,7 +1299,7 @@ impl Gpui {
 
     /// Attach a native GPUI vertical scroll container with an independent per-`id` scroll offset
     /// (powered by GPUI's `Interactivity::scroll_offset` + `overflow: [Hidden, Scroll]`).
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) fn tracks_scroll_offsets(&self) -> bool {
         matches!(HOVER.get(), Some((_, _, _, Some(_), _))) && OVERLAY.get().is_some()
     }
