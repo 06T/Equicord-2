@@ -420,7 +420,7 @@ pub(crate) fn native_folder(g: &Gpui, index: usize) -> Div {
     } else if folders.is_empty() && index == 0 {
         tile(
             g,
-            g.text("+ New collection", 15.0, 600.0, TEXT),
+            Some(g.text("+ New collection", 15.0, 600.0, TEXT)),
             None,
             110.0,
             "create",
