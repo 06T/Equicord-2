@@ -41,6 +41,8 @@ static PROVIDERS_OPEN: AtomicBool = AtomicBool::new(false);
 static NATIVE_FAVORITES: AtomicBool = AtomicBool::new(false);
 static SELECT_FAVORITES: AtomicBool = AtomicBool::new(false);
 static MODE_OFFSET: AtomicUsize = AtomicUsize::new(0);
+/// Whether the last GIF view drawn was GifTab, which has no favourites mode to switch to.
+static DRAWING_TAB: AtomicBool = AtomicBool::new(false);
 
 fn current() -> Option<ExtensionEntry> {
     extensions::visible_for_slot(SLOT)
@@ -104,6 +106,14 @@ fn click(action: &str, app: *mut c_void) {
         "providers" => {
             PROVIDERS_OPEN.fetch_xor(true, Relaxed);
         }
+        "favorites" if DRAWING_TAB.load(Relaxed) => {
+            // GifTab has no favourites mode, so the provider lists them as results.
+            PROVIDERS_OPEN.store(false, Relaxed);
+            set_draft("");
+            if let Some(entry) = current() {
+                dispatch(&entry, action, None);
+            }
+        }
         "favorites" | "browse" => {
             NATIVE_FAVORITES.store(action == "favorites", Relaxed);
             SELECT_FAVORITES.store(action == "favorites", Relaxed);
@@ -163,7 +173,17 @@ fn source(value: &Value) -> Option<&str> {
         .filter(|url| url.starts_with("https://") && url.len() <= 4096)
 }
 
-fn tile(g: &Gpui, label: Div, src: Option<&str>, height: f32, action: &str, badge: bool) -> Div {
+/// A tile showing `src`, with `label` centred over it, or as a badge in the corner when `badge` is set. Clicking it
+/// runs `action`, except on folders and the new collection tile, which handle their own pointer.
+fn tile(g: &Gpui, label: Option<Div>, src: Option<&str>, height: f32, action: &str, badge: bool) -> Div {
+    let tile = tile_face(g, label, src, height, action, badge);
+    if action.starts_with("folder:") || action == "create" {
+        return tile;
+    }
+    g.attach_left_click_owned(tile, action, click)
+}
+
+fn tile_face(g: &Gpui, label: Option<Div>, src: Option<&str>, height: f32, action: &str, badge: bool) -> Div {
     let tile = g.style(g.div(), |s| {
         s.width(COLUMN_FRACTION);
         s.px::<1>(s.layout.size + 8, height);
@@ -178,6 +198,7 @@ fn tile(g: &Gpui, label: Div, src: Option<&str>, height: f32, action: &str, badg
         ("equicord/gif-providers", action, src).hash(&mut hasher);
         tile = g.child(tile, g.animated_cover_fill_width(src, height, 5.0, hasher.finish()));
     }
+    let Some(label) = label else { return tile };
     let label = g.style(g.child(g.flex(g.div()), label), |s| {
         s.put(s.layout.position, 1u8);
         s.put(s.layout.align_items, 4u8);
@@ -204,11 +225,7 @@ fn tile(g: &Gpui, label: Div, src: Option<&str>, height: f32, action: &str, badg
             });
         }
     });
-    let tile = g.child(tile, label);
-    if action.starts_with("folder:") || action == "create" {
-        return tile;
-    }
-    g.attach_left_click_owned(tile, action, click)
+    g.child(tile, label)
 }
 
 #[derive(Default)]
@@ -341,7 +358,14 @@ fn folder_tile(g: &Gpui, folder: &Value, index: usize, menu: Option<usize>, drag
         }
         menu
     } else {
-        tile(g, label, src, 110.0, action, drag.is_some_and(|(_, to)| to == index))
+        tile(
+            g,
+            Some(label),
+            src,
+            110.0,
+            action,
+            drag.is_some_and(|(_, to)| to == index),
+        )
     };
     g.attach_right_click_owned(item, &index.to_string(), |key, _| {
         GESTURE.with_borrow_mut(|state| state.menu = key.parse().ok());
@@ -369,7 +393,7 @@ pub(crate) fn native_folder(g: &Gpui, index: usize) -> Div {
     } else if folders.is_empty() && index == 0 {
         tile(
             g,
-            g.text("+ New collection", 15.0, 600.0, TEXT),
+            Some(g.text("+ New collection", 15.0, 600.0, TEXT)),
             None,
             110.0,
             "create",
@@ -409,7 +433,7 @@ pub(super) fn collection_grid(g: &Gpui, folders: &[Value]) -> Div {
         grid = g.child(grid, item);
     }
     let label = g.text("+ New collection", 15.0, 600.0, TEXT);
-    let grid = g.child(grid, tile(g, label, None, 110.0, "create", false));
+    let grid = g.child(grid, tile(g, Some(label), None, 110.0, "create", false));
     g.attach_image_pointer(grid, false, folder_pointer)
 }
 
@@ -425,7 +449,10 @@ fn home(g: &Gpui, data: &Value) -> Div {
         ("Favourites", "favorites", favorites_cover),
         ("Trending GIFs", "trending", source(&data["trendingPreview"])),
     ] {
-        grid = g.child(grid, tile(g, g.text(name, 12.0, 600.0, TEXT), src, 88.0, action, false));
+        grid = g.child(
+            grid,
+            tile(g, Some(g.text(name, 12.0, 600.0, TEXT)), src, 88.0, action, false),
+        );
     }
     let mut page = g.child(g.stack(GAP), grid);
     if let Some(entry) = super::expression_picker::gif_collections()
@@ -449,7 +476,10 @@ fn home(g: &Gpui, data: &Value) -> Div {
             };
             let label = g.text(name, 12.0, 600.0, TEXT);
             let action = &format!("category:{index}");
-            grid = g.child(grid, tile(g, label, source(&category["src"]), 86.0, action, false));
+            grid = g.child(
+                grid,
+                tile(g, Some(label), source(&category["src"]), 86.0, action, false),
+            );
         }
     }
     g.child(page, grid)
@@ -528,17 +558,14 @@ fn results(g: &Gpui, data: &Value, viewport_height: f32) -> (Div, f32, f32) {
         .filter(|(_, slot)| !windowed || slot.near(scroll, viewport_height))
     {
         let Some(id) = item["id"].as_str() else { continue };
-        let Some((_, label)) = PROVIDERS.iter().find(|(key, _)| item["provider"] == *key) else {
-            continue;
-        };
-        let preview = tile(
-            g,
-            g.text(label, 10.0, 600.0, TEXT),
-            source(&item["preview"]),
-            slot.height,
-            &format!("pick:{id}"),
-            true,
-        );
+        // Results from a known provider are badged with its name, others, like favourites, are not.
+        let badge = PROVIDERS
+            .iter()
+            .find(|(key, _)| item["provider"] == *key)
+            .map(|(_, label)| g.text(label, 10.0, 600.0, TEXT));
+        let preview = source(&item["preview"])
+            .or_else(|| source(&item["video"]).and_then(super::expression_picker::video_preview));
+        let preview = tile(g, badge, preview, slot.height, &format!("pick:{id}"), true);
         canvas = g.child(
             canvas,
             g.style(preview, |s| {
@@ -766,7 +793,10 @@ fn content(g: &Gpui, data: &Value, viewport_height: f32) -> Div {
             g.text("Klipy is rate limited. Try again shortly.", 12.0, 400.0, MUTED),
         ),
         "error" => g.child(g.stack(GAP), g.text("Could not load GIFs", 12.0, 400.0, MUTED)),
-        _ => g.child(g.stack(GAP), g.text("No GIFs found", 12.0, 400.0, MUTED)),
+        _ => {
+            let empty = data["emptyLabel"].as_str().unwrap_or("No GIFs found");
+            g.child(g.stack(GAP), g.text(empty, 12.0, 400.0, MUTED))
+        }
     };
     panel = g.child(panel, body);
     if open {
@@ -797,22 +827,85 @@ fn suggestion_row(g: &Gpui, data: &Value) -> Option<Div> {
 }
 
 type Render = unsafe extern "C-unwind" fn(*mut [u64; 4], *mut c_void, *mut c_void, *const *mut c_void) -> *mut [u64; 4];
+/// GifTab's renderer also takes two function pointers, which the hook passes on unchanged.
+type RenderTab = unsafe extern "C-unwind" fn(
+    *mut [u64; 4],
+    *mut c_void,
+    *mut c_void,
+    *const *mut c_void,
+    usize,
+    usize,
+) -> *mut [u64; 4];
 
-static ORIGINAL: std::sync::OnceLock<Render> = std::sync::OnceLock::new();
+/// Phoenix ships two GIF views: the older GifPicker and the expression picker's GifTab. Each one found gets its own hook.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum View {
+    Picker,
+    Tab,
+}
 
-unsafe extern "C-unwind" fn render(
+static ORIGINALS: [std::sync::OnceLock<usize>; 2] = [const { std::sync::OnceLock::new() }; 2];
+
+unsafe extern "C-unwind" fn render_picker(
     out: *mut [u64; 4],
     view: *mut c_void,
     window: *mut c_void,
     context: *const *mut c_void,
 ) -> *mut [u64; 4] {
-    let original = ORIGINAL.get().expect("GIF picker renderer installed before use");
+    // SAFETY: forwarded unchanged from the hooked GifPicker call.
+    unsafe { render(View::Picker, [0; 2], out, view, window, context) }
+}
+
+unsafe extern "C-unwind" fn render_tab(
+    out: *mut [u64; 4],
+    view: *mut c_void,
+    window: *mut c_void,
+    context: *const *mut c_void,
+    draw: usize,
+    drop: usize,
+) -> *mut [u64; 4] {
+    // SAFETY: forwarded unchanged from the hooked GifTab call.
+    unsafe { render(View::Tab, [draw, drop], out, view, window, context) }
+}
+
+/// Calls the hooked view's own renderer.
+unsafe fn forward(
+    kind: View,
+    extra: [usize; 2],
+    out: *mut [u64; 4],
+    view: *mut c_void,
+    window: *mut c_void,
+    context: *const *mut c_void,
+) -> *mut [u64; 4] {
+    let original = *ORIGINALS[kind as usize]
+        .get()
+        .expect("GIF picker renderer installed before use");
+    // SAFETY: install stored the renderer locate checked for this view and its argument count.
+    unsafe {
+        match kind {
+            View::Picker => std::mem::transmute::<usize, Render>(original)(out, view, window, context),
+            View::Tab => {
+                std::mem::transmute::<usize, RenderTab>(original)(out, view, window, context, extra[0], extra[1])
+            }
+        }
+    }
+}
+
+unsafe fn render(
+    kind: View,
+    extra: [usize; 2],
+    out: *mut [u64; 4],
+    view: *mut c_void,
+    window: *mut c_void,
+    context: *const *mut c_void,
+) -> *mut [u64; 4] {
     let entries = extensions::visible_for_slot(SLOT);
     let provider = entries.iter().find(|entry| entry.owner != "GifCollections");
+    DRAWING_TAB.store(kind == View::Tab, Relaxed);
     if provider.is_none() || !gpui::controls_ready() {
         VIEW.store(0, Relaxed);
         // SAFETY: forward all arguments to the native renderer.
-        return unsafe { original(out, view, window, context) };
+        return unsafe { forward(kind, extra, out, view, window, context) };
     };
     // SAFETY: the validated renderer reads its GPUI app from the first context word.
     let app = unsafe { context.read() };
@@ -821,7 +914,7 @@ unsafe extern "C-unwind" fn render(
         static NO_RENDER_CONTEXT: std::sync::Once = std::sync::Once::new();
         NO_RENDER_CONTEXT.call_once(|| crate::log("gif_picker: no live GPUI render context"));
         // SAFETY: the original handles contexts that cannot host the custom controls.
-        return unsafe { original(out, view, window, context) };
+        return unsafe { forward(kind, extra, out, view, window, context) };
     }
     static FIRST_RENDER: std::sync::Once = std::sync::Once::new();
     FIRST_RENDER.call_once(|| crate::log("gif_picker: rendering provider picker"));
@@ -862,34 +955,73 @@ unsafe extern "C-unwind" fn render(
         static LOGGED: std::sync::Once = std::sync::Once::new();
         LOGGED.call_once(|| crate::log("gif_picker: custom render failed, using Phoenix's picker"));
         // SAFETY: fall back before writing to the native return slot.
-        return unsafe { original(out, view, window, context) };
+        return unsafe { forward(kind, extra, out, view, window, context) };
     };
     if favorites {
         let mode_offset = MODE_OFFSET.load(Relaxed);
-        if SELECT_FAVORITES.swap(false, Relaxed) && favorites && mode_offset != 0 {
+        // The mode field belongs to GifPicker, GifTab opens on its own page.
+        if SELECT_FAVORITES.swap(false, Relaxed) && kind == View::Picker && mode_offset != 0 {
             // SAFETY: view is the live GifPicker. The native favourites locator
             // verified the mode field used by the BetterGifPicker hook.
             unsafe { crate::patches::better_gif_picker::set_favorites_mode(view.cast(), mode_offset) };
         }
         let mut stock = [0; 4];
         // SAFETY: Phoenix writes the same AnyElement as at the original call site.
-        unsafe { original(&mut stock, view, window, context) };
+        unsafe { forward(kind, extra, &mut stock, view, window, context) };
         body = g.push_any(body, stock);
     }
     g.into_any(body, out.cast());
     out
 }
 
-fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> {
+/// The GPUI view adapter calls for each GIF view this build has, with the renderer each one calls.
+fn locate(image: &crate::utils::image::Image) -> Result<Vec<(View, Vec<usize>, usize)>, String> {
+    let referencing = |anchor: &[u8]| -> std::collections::BTreeSet<usize> {
+        image
+            .find(anchor)
+            .into_iter()
+            .flat_map(|at| image.lea_refs(at))
+            .filter_map(|site| image.function_start(site))
+            .collect()
+    };
+    // GifPicker draws through a nested page renderer that shares its "gif-picker-page" id. GifTab's renderer
+    // names the type, and so do some of its closures, which the adapter check below leaves out.
+    let pages = referencing(b"gif-picker-page");
+    let pages = pages.iter().copied().filter(|&renderer| {
+        image.function_bounds(renderer).is_some_and(|(_, end)| {
+            image
+                .calls_in(renderer, end)
+                .iter()
+                .any(|&(_, target)| pages.contains(&target) && target != renderer)
+        })
+    });
+    let tabs = referencing(b"discord_desktop_expression_picker_view::gif::GifTab");
+    let mut found = Vec::new();
+    for (kind, renderers) in [(View::Picker, pages.collect()), (View::Tab, tabs)] {
+        let adapters = adapters(image, &renderers);
+        // A view can have more than one adapter, Windows builds call GifTab's renderer from two.
+        let called: std::collections::BTreeSet<_> = adapters.iter().map(|&(_, renderer)| renderer).collect();
+        let renderer = match called.into_iter().collect::<Vec<_>>().as_slice() {
+            [] => continue,
+            &[renderer] => renderer,
+            many => return Err(format!("{kind:?} view adapters call {} renderers", many.len())),
+        };
+        let arguments = if kind == View::Tab { 6 } else { 4 };
+        crate::utils::arguments::forwards(image, renderer, arguments)
+            .map_err(|error| error.describe("GIF picker renderer"))?;
+        found.push((kind, adapters.iter().map(|&(site, _)| site).collect(), renderer));
+    }
+    if found.is_empty() {
+        return Err("no GIF picker view adapter".into());
+    }
+    Ok(found)
+}
+
+/// Calls into one of `renderers` set up like a GPUI view adapter: an AnyElement return slot, the live view,
+/// the window and a context record whose first word points to the app.
+fn adapters(image: &crate::utils::image::Image, renderers: &std::collections::BTreeSet<usize>) -> Vec<(usize, usize)> {
     use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic, Register};
 
-    let renderers: std::collections::BTreeSet<_> = image
-        .find(b"gif-picker-page")
-        .into_iter()
-        .flat_map(|at| image.lea_refs(at))
-        .filter_map(|site| image.function_start(site))
-        .collect();
-    // The return slot, live view, window and context record, in the image's argument registers.
     let [out_reg, view_reg, window_reg, cx_reg] = match crate::utils::arguments::abi(image) {
         Ok(crate::utils::arguments::Abi::Win64) => [Register::RCX, Register::RDX, Register::R8, Register::R9],
         _ => [Register::RDI, Register::RSI, Register::RDX, Register::RCX],
@@ -906,18 +1038,8 @@ fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> 
             && ins.op1_register().is_gpr64()
             && ins.op1_register() != Register::RSP
     };
-    let mut candidates = Vec::new();
-    for &renderer in &renderers {
-        let Some((_, end)) = image.function_bounds(renderer) else {
-            continue;
-        };
-        if !image
-            .calls_in(renderer, end)
-            .iter()
-            .any(|&(_, target)| renderers.contains(&target) && target != renderer)
-        {
-            continue;
-        }
+    let mut found = Vec::new();
+    for &renderer in renderers {
         for site in image.callers(renderer) {
             let Some((start, end)) = image.function_bounds(site) else {
                 continue;
@@ -934,30 +1056,21 @@ fn locate(image: &crate::utils::image::Image) -> Result<(usize, usize), String> 
             let Some(setup) = index.checked_sub(4).and_then(|start| body.get(start..index)) else {
                 continue;
             };
-            // The GPUI view adapter passes an AnyElement return slot, live view,
-            // window and a context record whose first word points to the app.
             if setup.iter().any(|ins| local(ins, out_reg))
                 && setup.iter().any(|ins| local(ins, cx_reg))
                 && setup.iter().any(|ins| moved(ins, view_reg))
                 && setup.iter().any(|ins| moved(ins, window_reg))
             {
-                candidates.push((site, renderer));
+                found.push((site, renderer));
             }
         }
     }
-    let [(site, renderer)] = candidates.as_slice() else {
-        return Err(format!(
-            "GIF picker view adapter not unique ({} matches)",
-            candidates.len()
-        ));
-    };
-    crate::utils::arguments::forwards(image, *renderer, 4).map_err(|error| error.describe("GIF picker renderer"))?;
-    Ok((*site, *renderer))
+    found
 }
 
 pub(crate) fn prepare(image: &crate::utils::image::Image) {
     TRACE_DRAW.store(std::env::var_os("EQUICORD_TRACE_GIF_PICKER").is_some(), Relaxed);
-    if ORIGINAL.get().is_none() {
+    if ORIGINALS.iter().all(|original| original.get().is_none()) {
         return;
     }
     match gpui::prepare_for_gif_picker(image) {
@@ -967,22 +1080,33 @@ pub(crate) fn prepare(image: &crate::utils::image::Image) {
 }
 
 pub(crate) fn install(image: &crate::utils::image::Image) -> String {
-    let result = locate(image).and_then(|(site, renderer)| {
-        if let Ok(targets) = crate::patches::better_gif_picker::locate_better_gif_picker(image) {
-            MODE_OFFSET.store(targets.mode_off, Relaxed);
-        }
-        crate::utils::hook::replace_direct_call(image, site, renderer, render as *const () as usize, || {
-            // SAFETY: locate verified the four-argument view adapter and return buffer.
-            ORIGINAL
-                .set(unsafe { std::mem::transmute::<usize, Render>(renderer) })
-                .map_err(|_| "GIF picker renderer already installed")
-        })?;
-        Ok(site)
-    });
-    match result {
-        Ok(site) => format!("gif_picker: view adapter hooked at {:#x}", site - image.base),
-        Err(error) => format!("gif_picker: {error}"),
+    let adapters = match locate(image) {
+        Ok(adapters) => adapters,
+        Err(error) => return format!("gif_picker: {error}"),
+    };
+    if let Ok(targets) = crate::patches::better_gif_picker::locate_better_gif_picker(image) {
+        MODE_OFFSET.store(targets.mode_off, Relaxed);
     }
+    let mut report = Vec::new();
+    for (kind, sites, renderer) in adapters {
+        let detour = match kind {
+            View::Picker => render_picker as *const () as usize,
+            View::Tab => render_tab as *const () as usize,
+        };
+        for site in sites {
+            let hooked = crate::utils::hook::replace_direct_call(image, site, renderer, detour, || {
+                let installed = ORIGINALS[kind as usize].get_or_init(|| renderer);
+                (*installed == renderer)
+                    .then_some(())
+                    .ok_or("GIF picker renderer already installed")
+            });
+            report.push(match hooked {
+                Ok(()) => format!("{kind:?} view adapter hooked at {:#x}", site - image.base),
+                Err(error) => format!("{kind:?} view adapter at {:#x}: {error}", site - image.base),
+            });
+        }
+    }
+    format!("gif_picker: {}", report.join(", "))
 }
 
 #[cfg(test)]
@@ -993,11 +1117,23 @@ fn locates_the_native_gif_picker_view_adapter() {
         let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
             continue;
         };
-        let (site, renderer) = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
-        assert!(image.callers(renderer).contains(&site));
+        let adapters = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
         let mut pins = Pins::open(&image, "gif_picker");
-        pins.address("adapter_site", site);
-        pins.address("renderer", renderer);
+        for kind in [View::Picker, View::Tab] {
+            let found = adapters.iter().find(|adapter| adapter.0 == kind);
+            if let Some((_, sites, renderer)) = found {
+                assert!(sites.iter().all(|site| image.callers(*renderer).contains(site)));
+            }
+            let name = if kind == View::Picker { "picker" } else { "tab" };
+            pins.addresses(
+                &format!("{name}_adapter_sites"),
+                found.into_iter().flat_map(|adapter| adapter.1.iter().copied()),
+            );
+            pins.pin(
+                &format!("{name}_renderer"),
+                found.map(|adapter| crate::utils::pins::Address(adapter.2 - image.base)),
+            );
+        }
     }
 }
 
