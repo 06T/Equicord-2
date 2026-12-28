@@ -48,6 +48,8 @@ static SELECT_FAVORITES: AtomicBool = AtomicBool::new(false);
 static MODE_OFFSET: AtomicUsize = AtomicUsize::new(0);
 /// Whether the last GIF view drawn was GifTab, which has no favourites mode to switch to.
 static DRAWING_TAB: AtomicBool = AtomicBool::new(false);
+/// The result under the pointer, counted from one, for its favourite star.
+static HOVERED: AtomicU64 = AtomicU64::new(0);
 /// How many columns the collection tiles were last laid out in, for the folder pointer.
 static FOLDER_COLUMNS: AtomicUsize = AtomicUsize::new(2);
 
@@ -133,6 +135,8 @@ fn click(action: &str, app: *mut c_void) {
                     if entry.meta["closeOnPick"] == true {
                         super::expression_picker::close_picker();
                     }
+                } else if let Some(id) = action.strip_prefix("star:") {
+                    dispatch(&entry, "star", Some(id));
                 } else if action.starts_with("provider:") {
                     dispatch(&entry, action, None);
                 } else {
@@ -160,6 +164,10 @@ fn click(action: &str, app: *mut c_void) {
         }
     }
     redraw_on_app(app);
+}
+
+fn star(action: &str) {
+    click(action, gpui::click_app());
 }
 
 fn button(g: &Gpui, label: Div, action: &str, background: [f32; 4]) -> Div {
@@ -593,10 +601,11 @@ fn results(g: &Gpui, data: &Value, viewport_height: f32) -> (Div, f32, f32) {
         s.flex_shrink(0.0);
     });
     let mut mounted = 0;
-    for (item, slot) in items
+    for (index, (item, slot)) in items
         .iter()
         .zip(slots)
-        .filter(|(_, slot)| !windowed || slot.near(scroll, viewport_height))
+        .enumerate()
+        .filter(|(_, (_, slot))| !windowed || slot.near(scroll, viewport_height))
     {
         let Some(id) = item["id"].as_str() else { continue };
         // Results from a known provider are badged with its name, others, like favourites, are not.
@@ -606,7 +615,22 @@ fn results(g: &Gpui, data: &Value, viewport_height: f32) -> (Div, f32, f32) {
             .map(|(_, label)| g.text(label, 10.0, 600.0, TEXT));
         let preview = source(&item["preview"])
             .or_else(|| source(&item["video"]).and_then(super::expression_picker::video_preview));
-        let preview = tile(g, badge, preview, slot.height, &format!("pick:{id}"), true);
+        let action = format!("pick:{id}");
+        let preview = match item["favorite"].as_bool() {
+            Some(favorite) => {
+                let key = index as u64 + 1;
+                let face = tile_face(g, badge, preview, slot.height, &action, true);
+                let mut face = g.attach_hover_id(face, key, &HOVERED, |_, _, app| redraw_on_app(app));
+                for area in super::expression_picker::pick_areas(g, slot.height, &action, click) {
+                    face = g.child(face, area);
+                }
+                if favorite || HOVERED.load(Relaxed) == key {
+                    face = g.child(face, super::expression_picker::favorite_star(g, id, favorite, star));
+                }
+                face
+            }
+            None => tile(g, badge, preview, slot.height, &action, true),
+        };
         canvas = g.child(
             canvas,
             g.style(preview, |s| {
