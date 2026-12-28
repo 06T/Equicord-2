@@ -1237,7 +1237,7 @@ declare namespace Equicord {
 
     interface MessageAccessoryRegistry extends UiSlotRegistry {
         refresh(messageId?: string): void;
-        addMessageAccessory(id: string, render: MessageAccessoryFactory, position?: number, onAction?: UiSlotMeta["onAction"]): void;
+        addMessageAccessory(id: string, render: MessageAccessoryFactory, position?: number | "beforeMessage" | "afterMessage", onAction?: UiSlotMeta["onAction"]): void;
         removeMessageAccessory(id: string): void;
     }
 
