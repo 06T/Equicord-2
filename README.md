@@ -43,6 +43,8 @@ Build Equicord:
 just build
 ```
 
+For redistribution, run `python3 scripts/third-party-licenses.py` with Python 3.11 or newer and include `dist/THIRD-PARTY-LICENSES.txt` with the binaries.
+
 ### Optional Rushc build
 
 Run `just build-native` for a debug build or `just build-native-release` for an optimized build. Windows also needs `clang`, `lld-link` and `llvm-dlltool`.
