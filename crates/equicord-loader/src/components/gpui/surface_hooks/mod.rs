@@ -665,6 +665,18 @@ unsafe extern "C-unwind" fn prepaint(
 ) -> *mut u8 {
     // SAFETY: the locator checks this call in Drawable<Div>::prepaint.
     let original = unsafe { PREPAINT.original() };
+    if let Some(sites) = SURFACE_STYLE.get()
+        && !div.is_null()
+        && !bounds.is_null()
+    {
+        // SAFETY: the native call borrows the Div and its rendered bounds for this phase.
+        unsafe {
+            let interactivity = div.add(sites.div_field).cast::<*const u8>().read_unaligned();
+            if !interactivity.is_null() {
+                super::widgets::note_prepaint(interactivity, bounds.read_unaligned());
+            }
+        }
+    }
     let _scope = SURFACE_STYLE.get().and_then(|sites| {
         if div.is_null() || !surface_css::needs_ancestry() {
             return None;
