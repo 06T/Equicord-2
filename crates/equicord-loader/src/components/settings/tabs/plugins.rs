@@ -1956,7 +1956,14 @@ pub(in crate::components::settings) fn render_ui_node(
             let gap = node["gap"].as_f64().unwrap_or(8.0) as f32;
             let padding = node["padding"].as_f64().unwrap_or(12.0) as f32;
             let bordered = node["bordered"].as_bool().unwrap_or(true);
-            let mut container = g.card(gap, padding, SURFACE, bordered);
+            let background = if node["background"] == "theme:deleted" {
+                let mut color = g.theme_color("status-danger").unwrap_or(RED);
+                color[3] *= 0.15;
+                color
+            } else {
+                SURFACE
+            };
+            let mut container = g.card(gap, padding, background, bordered);
             for child in node["children"].as_array().into_iter().flatten() {
                 container = g.child(container, render_ui_node(g, plugin, key, child, depth + 1, scroll));
             }
@@ -1991,6 +1998,7 @@ pub(in crate::components::settings) fn render_ui_node(
                 Some("link") => LINK,
                 _ => TEXT,
             };
+            let color = crate::components::plugin_modal::node_text_color(g, node["color"].as_str(), color);
             let label = g.text(text, size, weight, color);
             if let Some(width) = node["width"].as_f64().filter(|&w| w > 0.0) {
                 let box_div = g.style(g.div(), |style| {
@@ -2307,15 +2315,13 @@ fn visible_icon_rows(total_rows: usize, scroll: Option<(f32, f32)>) -> std::ops:
     first_visible.saturating_sub(OVERSCAN_ROWS)..(first_visible + visible_rows + OVERSCAN_ROWS).min(total_rows)
 }
 
-fn setting_row(
-    g: &Gpui,
-    plugin_name: &'static str,
-    setting: &'static Setting,
-    placeholder: &str,
-    multiline: bool,
-    password: bool,
-    disabled: bool,
-) -> Div {
+fn setting_row(g: &Gpui, plugin_name: &'static str, setting: &'static Setting, state: &Value) -> Div {
+    let label = state["label"].as_str().unwrap_or(setting.label);
+    let description = state["description"].as_str().unwrap_or(setting.description);
+    let placeholder = state["placeholder"].as_str().unwrap_or_default();
+    let multiline = state["multiline"] == true;
+    let password = state["password"] == true;
+    let disabled = state["disabled"] == true;
     let placeholder = match (placeholder, setting.default) {
         ("", Literal::Number(_)) => "Enter a number",
         ("", _) => "Enter a value",
@@ -2344,8 +2350,8 @@ fn setting_row(
         });
         return g.switch_with(
             setting.key,
-            setting.label,
-            setting.description,
+            label,
+            description,
             checked,
             disabled || locked,
             |key, checked| {
@@ -2353,9 +2359,9 @@ fn setting_row(
             },
         );
     }
-    let mut heading = g.child(g.stack(4.0), g.text(setting.label, 16.0, 600.0, TEXT));
-    if !setting.description.is_empty() {
-        heading = g.child(heading, g.text(setting.description, 14.0, 0.0, MUTED));
+    let mut heading = g.child(g.stack(4.0), g.text(label, 16.0, 600.0, TEXT));
+    if !description.is_empty() {
+        heading = g.child(heading, g.text(description, 14.0, 0.0, MUTED));
     }
     let content = g.child(g.stack(8.0), heading);
     let list = setting.choices.list();
@@ -2369,7 +2375,10 @@ fn setting_row(
                 .enumerate()
                 .filter_map(|(index, choice)| {
                     Some(Choice {
-                        label: choice.label,
+                        label: state["choiceLabels"][index]
+                            .as_str()
+                            .and_then(|label| interned(label).ok())
+                            .unwrap_or(choice.label),
                         value: interned(&format!("{} {index}", setting.key)).ok()?,
                         icon: None,
                     })
@@ -2616,20 +2625,23 @@ pub(crate) fn modal(g: &Gpui, name: &str) -> Div {
     }
     let states = bridge::setting_states(plugin.name);
     let errors = ERRORS.lock().unwrap_or_else(|err| err.into_inner()).clone();
+    let mut section = None;
     for setting in visible {
         let state = &states[setting.key.rsplit('.').next().unwrap_or(setting.key)];
         if state["hidden"] == true {
             continue;
         }
-        let mut row = setting_row(
-            g,
-            plugin.name,
-            setting,
-            state["placeholder"].as_str().unwrap_or_default(),
-            state["multiline"] == true,
-            state["password"] == true,
-            state["disabled"] == true,
-        );
+        let group = state["section"].as_str();
+        if group != section {
+            section = group;
+            if let Some(title) = group {
+                settings = g.child(
+                    settings,
+                    g.text(title, 18.0, 600.0, g.theme_color("text-default").unwrap_or(TEXT)),
+                );
+            }
+        }
+        let mut row = setting_row(g, plugin.name, setting, state);
         if let Some(error) = errors.get(setting.key) {
             row = g.child(g.child(g.stack(8.0), row), g.text(error, 14.0, 0.0, RED));
         }

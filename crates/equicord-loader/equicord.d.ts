@@ -79,6 +79,8 @@ declare namespace Equicord {
         description?: string;
         /** Shown in place of the key, which is otherwise split at its capitals. */
         displayName?: string;
+        /** Start a titled group of consecutive plugin settings. */
+        section?: string;
         placeholder?: string;
         restartNeeded?: boolean;
         /** A function is asked again each time the settings are drawn. */
@@ -848,6 +850,7 @@ declare namespace Equicord {
         requestSpeechVoices?(): void;
         openExternal?(url: string): void;
         spawnMpv?(url: string): boolean;
+        messageLoggerFiles?(account: string, operation: "buffer" | "forget-buffer" | "preview" | "save" | "clear" | "open" | "logs" | "choose-media" | "choose-logs" | "reveal" | "usage", url?: string, limit?: number): boolean;
         downloadToDownloads?(url: string, filename?: string): boolean;
         downloadAttachments?(messageId: string, files: { name: string; urls: string[] }[]): boolean;
         randomHex?(bytes: number): string;
