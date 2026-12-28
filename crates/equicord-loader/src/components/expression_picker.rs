@@ -1209,11 +1209,17 @@ fn collection_page(g: &Gpui, entry: &ExtensionEntry) -> Div {
         });
         return g.child(body, g.child(empty, g.text("No GIFs yet", 15.0, 500.0, MUTED)));
     }
-    let (slots, height) = super::gif_picker::masonry(items.iter().map(|item| {
-        let w = item["width"].as_f64().unwrap_or(1.0).max(1.0);
-        let h = item["height"].as_f64().unwrap_or(1.0).max(1.0);
-        (230.0 * (h / w) as f32).clamp(72.0, 360.0)
-    }));
+    // The gallery pads its tiles by 12 on each side.
+    let (columns, column_width) =
+        super::gif_picker::columns(g.scroll_box_width(GALLERY_SCROLL).map(|width| width - 24.0));
+    let (slots, height) = super::gif_picker::masonry(
+        items.iter().map(|item| {
+            let w = item["width"].as_f64().unwrap_or(1.0).max(1.0);
+            let h = item["height"].as_f64().unwrap_or(1.0).max(1.0);
+            (column_width.unwrap_or(230.0) * (h / w) as f32).clamp(72.0, 360.0)
+        }),
+        columns,
+    );
     let scroll = -g.menu_scroll_offset(GALLERY_SCROLL);
     let mut canvas = g.style(g.div(), |s| {
         s.width(1.0);
@@ -1227,10 +1233,21 @@ fn collection_page(g: &Gpui, entry: &ExtensionEntry) -> Div {
         let Some(id) = item["id"].as_str() else { continue };
         let key = i as u64 + 1;
         let row = g.style(g.div(), |s| {
-            s.width(0.488);
             s.put(s.layout.position, 1u8);
             s.px::<1>(s.layout.inset, slot.top);
-            s.px::<1>(s.layout.inset + if slot.right_column { 8 } else { 24 }, 0.0);
+            match column_width {
+                Some(width) => {
+                    s.px::<1>(s.layout.size, width);
+                    s.px::<1>(
+                        s.layout.inset + 24,
+                        slot.column as f32 * (width + super::gif_picker::GAP),
+                    );
+                }
+                None => {
+                    s.width(0.488);
+                    s.px::<1>(s.layout.inset + if slot.column == 1 { 8 } else { 24 }, 0.0);
+                }
+            }
             s.px::<1>(s.layout.size + 8, slot.height);
             s.put(s.layout.overflow, [2u8; 2]);
             s.px::<4>(s.layout.corner_radii, 5.0);
@@ -1380,6 +1397,10 @@ fn content(g: &Gpui, extension: &ExtensionEntry, grid_width: f32) -> Div {
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default();
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    if category == Some("gif") {
+        return g.child(body, gif_gallery(g, extension, entries, gallery_height));
+    }
     let mut sections = g.stack(SECTION_GAP);
     let mut section_count = 0;
     let mut content_height = 0.0;
@@ -1444,6 +1465,127 @@ fn content(g: &Gpui, extension: &ExtensionEntry, grid_width: f32) -> Div {
     let scroll = g.scroll_box(GALLERY_SCROLL, Some(gallery_height), None, None, false, sections);
     let viewport = g.child(g.div(), scroll);
     g.child(body, gallery_scrollbar(g, viewport, content_height, gallery_height))
+}
+
+/// A GIF-only source in masonry columns that keep each GIF's shape. Once the gallery's width is measured the columns
+/// are about gif_picker::COLUMN_WIDTH wide, until then it uses the GifCollections folder view's two.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn gif_gallery(g: &Gpui, extension: &ExtensionEntry, entries: &[Value], gallery_height: f32) -> Div {
+    let gifs: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item["kind"] == "gif")
+        .collect();
+    let heading = g.style(
+        g.text(extension.meta["heading"].as_str().unwrap_or("GIFs"), 12.0, 600.0, TEXT),
+        |s| s.px::<1>(s.layout.size + 8, LABEL_HEIGHT),
+    );
+    let section = g.child(g.stack(TILE_GAP), heading);
+    if gifs.is_empty() {
+        let empty = extension.meta["emptyLabel"].as_str().unwrap_or("No GIFs yet");
+        return g.child(section, g.text(empty, 12.0, 400.0, MUTED));
+    }
+    let width = g.scroll_box_width(GALLERY_SCROLL);
+    let (columns, column_width) = super::gif_picker::columns(width);
+    let (slots, content_height) = super::gif_picker::masonry(
+        gifs.iter().map(|(_, item)| {
+            let w = item["width"].as_f64().unwrap_or(1.0).max(1.0);
+            let h = item["height"].as_f64().unwrap_or(1.0).max(1.0);
+            (column_width.unwrap_or(230.0) * (h / w) as f32).clamp(72.0, 360.0)
+        }),
+        columns,
+    );
+    let scroll = -g.menu_scroll_offset(GALLERY_SCROLL);
+    let mut canvas = g.style(g.div(), |s| {
+        s.width(1.0);
+        s.px::<1>(s.layout.size + 8, content_height);
+        s.flex_shrink(0.0);
+    });
+    for (&(index, item), slot) in gifs.iter().zip(slots) {
+        if g.tracks_scroll_offsets() && !slot.near(scroll, gallery_height) {
+            continue;
+        }
+        canvas = g.child(canvas, gif_cell(g, item, index, slot, column_width));
+    }
+    let scroll_box = g.scroll_box(
+        GALLERY_SCROLL,
+        Some(gallery_height),
+        None,
+        None,
+        false,
+        g.child(g.stack(0.0), canvas),
+    );
+    g.child(
+        section,
+        gallery_scrollbar(g, g.child(g.div(), scroll_box), content_height, gallery_height),
+    )
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn gif_cell(g: &Gpui, item: &Value, index: usize, slot: super::gif_picker::TileSlot, column_width: Option<f32>) -> Div {
+    let height = slot.height;
+    let Some(id) = item["id"].as_str() else { return g.div() };
+    let key = index as u64 + 1;
+    let hovered = HOVERED.load(Relaxed) == key;
+    let mut cell = g.style(g.div(), |s| {
+        s.put(s.layout.position, 1u8);
+        s.px::<1>(s.layout.inset, slot.top);
+        match column_width {
+            Some(width) => {
+                s.px::<1>(s.layout.size, width);
+                s.px::<1>(
+                    s.layout.inset + 24,
+                    slot.column as f32 * (width + super::gif_picker::GAP),
+                );
+            }
+            None => {
+                s.width(0.488);
+                s.px::<1>(s.layout.inset + if slot.column == 1 { 8 } else { 24 }, 0.0);
+            }
+        }
+        s.px::<1>(s.layout.size + 8, height);
+        s.px::<4>(s.layout.corner_radii, 6.0);
+        s.put(s.layout.overflow, [2u8; 2]);
+        s.background(SURFACE);
+    });
+    let source = item["src"]
+        .as_str()
+        .filter(|src| src.starts_with("https://"))
+        .or_else(|| item["video"].as_str().and_then(video::preview));
+    if let Some(src) = source {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hasher = DefaultHasher::new();
+        ("equicord/gif-gallery", id, src).hash(&mut hasher);
+        let path = src.split(['?', '#']).next().unwrap_or(src);
+        if path.ends_with(".gif") || path.ends_with(".webp") {
+            refresh_gallery();
+        }
+        cell = g.child(cell, g.animated_cover_fill_width(src, height, 6.0, hasher.finish()));
+    }
+    // The outline sits over the GIF, a border on the cell itself would shrink and move it.
+    if hovered {
+        let outline = g.style(g.div(), |s| {
+            s.put(s.layout.position, 1u8);
+            for side in 0..4 {
+                s.px::<1>(s.layout.inset + side * 8, 0.0);
+            }
+            s.px::<4>(s.layout.corner_radii, 6.0);
+            s.px::<4>(s.layout.border_widths, 2.0);
+            s.put(s.layout.border_color, 1u32);
+            s.put(s.layout.border_color + 4, [0.0f32, 0.0, 1.0, 0.6]);
+        });
+        cell = g.child(cell, outline);
+    }
+    let cell = g.attach_hover_id(cell, key, &HOVERED, on_hover);
+    let cell = if item["manageable"] == true {
+        g.attach_right_click_owned(cell, &format!("manage:{id}"), |action, app| {
+            on_click(action);
+            redraw_on_app(app);
+        })
+    } else {
+        cell
+    };
+    g.attach_left_click_owned(cell, &format!("pick:{id}"), on_tile_click)
 }
 
 #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]

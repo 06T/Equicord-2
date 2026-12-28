@@ -20,9 +20,14 @@ const INPUT: &str = "gif-providers-query";
 const SCROLL: &str = "gif-providers-results";
 const HOME_SCROLL: &str = "gif-providers-home";
 const HEIGHT: f32 = 360.0;
-const GAP: f32 = 8.0;
+pub(super) const GAP: f32 = 8.0;
 const COLUMN_FRACTION: f32 = 0.49;
+/// The width GIF columns aim for once a gallery's width is measured.
+const COLUMN_WIDTH: f32 = 200.0;
+/// The column width tiles are sized for before then.
 const TILE_REFERENCE_WIDTH: f32 = 228.0;
+/// The height of the front page's tiles.
+const TILE_HEIGHT: f32 = 88.0;
 const TEXT: [f32; 4] = [0.0, 0.0, 0.98, 1.0];
 const MUTED: [f32; 4] = [0.0, 0.0, 0.73, 1.0];
 const FIELD: [f32; 4] = [0.0, 0.0, 1.0, 0.08];
@@ -43,6 +48,8 @@ static SELECT_FAVORITES: AtomicBool = AtomicBool::new(false);
 static MODE_OFFSET: AtomicUsize = AtomicUsize::new(0);
 /// Whether the last GIF view drawn was GifTab, which has no favourites mode to switch to.
 static DRAWING_TAB: AtomicBool = AtomicBool::new(false);
+/// How many columns the collection tiles were last laid out in, for the folder pointer.
+static FOLDER_COLUMNS: AtomicUsize = AtomicUsize::new(2);
 
 fn current() -> Option<ExtensionEntry> {
     extensions::visible_for_slot(SLOT)
@@ -246,8 +253,10 @@ pub(super) fn close_folder_menu() {
 
 fn folder_pointer(kind: &str, x: f32, y: f32) {
     let count = GESTURE.with_borrow(|state| state.actions.len());
-    let row = y * (count + 1).div_ceil(2) as f32;
-    folder_event(row.floor() as usize * 2 + usize::from(x >= 0.5), kind, x, row.fract());
+    let columns = FOLDER_COLUMNS.load(Relaxed).max(1);
+    let row = y * (count + 1).div_ceil(columns) as f32;
+    let column = ((x * columns as f32) as usize).min(columns - 1);
+    folder_event(row.floor() as usize * columns + column, kind, x, row.fract());
 }
 
 fn folder_event(index: usize, kind: &str, _: f32, y: f32) {
@@ -329,7 +338,14 @@ fn folder_state(folders: &[Value]) -> FolderState {
     })
 }
 
-fn folder_tile(g: &Gpui, folder: &Value, index: usize, menu: Option<usize>, drag: Option<(usize, usize)>) -> Div {
+fn folder_tile(
+    g: &Gpui,
+    folder: &Value,
+    index: usize,
+    menu: Option<usize>,
+    drag: Option<(usize, usize)>,
+    height: f32,
+) -> Div {
     let (Some(name), Some(action)) = (folder["name"].as_str(), folder["action"].as_str()) else {
         return g.div();
     };
@@ -339,7 +355,7 @@ fn folder_tile(g: &Gpui, folder: &Value, index: usize, menu: Option<usize>, drag
     let item = if menu == Some(index) {
         let mut menu = g.style(g.stack(4.0), |s| {
             s.width(COLUMN_FRACTION);
-            s.px::<1>(s.layout.size + 8, 110.0);
+            s.px::<1>(s.layout.size + 8, height);
             s.px::<4>(s.layout.padding, 8.0);
             s.px::<4>(s.layout.corner_radii, 6.0);
             s.background(FIELD);
@@ -362,7 +378,7 @@ fn folder_tile(g: &Gpui, folder: &Value, index: usize, menu: Option<usize>, drag
             g,
             Some(label),
             src,
-            110.0,
+            height,
             action,
             drag.is_some_and(|(_, to)| to == index),
         )
@@ -389,7 +405,7 @@ pub(crate) fn native_folder(g: &Gpui, index: usize) -> Div {
         ordered.insert(to, item);
     }
     let item = if let Some(folder) = ordered.get(index) {
-        folder_tile(g, folder, index, menu, drag)
+        folder_tile(g, folder, index, menu, drag, 110.0)
     } else if folders.is_empty() && index == 0 {
         tile(
             g,
@@ -412,16 +428,30 @@ pub(crate) fn native_folder(g: &Gpui, index: usize) -> Div {
     g.attach_tile_pointer(target, index, folder_event)
 }
 
-pub(super) fn collection_grid(g: &Gpui, folders: &[Value]) -> Div {
-    let mut grid = g.style(g.flex(g.div()), |s| {
+/// A wrapping row of tiles. Measured tiles get set widths and a column gap, the others spread out in two.
+fn tile_grid(g: &Gpui, measured: bool) -> Div {
+    g.style(g.flex(g.div()), |s| {
         s.width(1.0);
         s.flex_shrink(0.0);
-        s.px::<1>(s.layout.padding + 8, 12.0);
-        s.px::<1>(s.layout.padding + 24, 12.0);
         s.put(s.layout.flex_wrap, 1u8);
-        s.put(s.layout.justify_content, 6u8);
-        s.px::<1>(s.layout.gap + 8, 11.0);
-    });
+        if measured {
+            s.px::<2>(s.layout.gap, GAP);
+        } else {
+            s.put(s.layout.justify_content, 6u8);
+            s.px::<1>(s.layout.gap + 8, GAP);
+        }
+    })
+}
+
+/// Gives a tile a measured width in place of its half-row fraction. Rounding down keeps a full row from wrapping.
+fn sized(g: &Gpui, tile: Div, width: Option<f32>) -> Div {
+    let Some(width) = width else { return tile };
+    g.style(tile, |s| s.px::<1>(s.layout.size, (width * 4.0).floor() / 4.0))
+}
+
+pub(super) fn collection_grid(g: &Gpui, folders: &[Value], columns: usize, width: Option<f32>) -> Div {
+    FOLDER_COLUMNS.store(columns, Relaxed);
+    let mut grid = tile_grid(g, width.is_some());
     let (menu, drag) = folder_state(folders);
     let mut ordered: Vec<_> = folders.iter().collect();
     if let Some((from, to)) = drag {
@@ -429,46 +459,45 @@ pub(super) fn collection_grid(g: &Gpui, folders: &[Value]) -> Div {
         ordered.insert(to, folder);
     }
     for (index, folder) in ordered.into_iter().enumerate() {
-        let item = folder_tile(g, folder, index, menu, drag);
-        grid = g.child(grid, item);
+        let item = folder_tile(g, folder, index, menu, drag, TILE_HEIGHT);
+        grid = g.child(grid, sized(g, item, width));
     }
     let label = g.text("+ New collection", 15.0, 600.0, TEXT);
-    let grid = g.child(grid, tile(g, Some(label), None, 110.0, "create", false));
+    let create = tile(g, Some(label), None, TILE_HEIGHT, "create", false);
+    let grid = g.child(grid, sized(g, create, width));
     g.attach_image_pointer(grid, false, folder_pointer)
 }
 
 fn home(g: &Gpui, data: &Value) -> Div {
-    let mut grid = g.style(g.flex(g.div()), |s| {
-        s.width(1.0);
-        s.put(s.layout.flex_wrap, 1u8);
-        s.put(s.layout.justify_content, 6u8);
-        s.px::<1>(s.layout.gap + 8, GAP);
-    });
+    let (columns, width) = columns(g.scroll_box_width(HOME_SCROLL));
+    // Favourites and Trending share the first row, whatever the column count.
+    let half = width.map(|width| (width * columns as f32 + GAP * (columns as f32 - 2.0)) / 2.0);
+    let mut grid = tile_grid(g, width.is_some());
     let favorites_cover = source(&data["categories"][1]["src"]);
     for (name, action, src) in [
         ("Favourites", "favorites", favorites_cover),
         ("Trending GIFs", "trending", source(&data["trendingPreview"])),
     ] {
-        grid = g.child(
-            grid,
-            tile(g, Some(g.text(name, 12.0, 600.0, TEXT)), src, 88.0, action, false),
+        let tile = tile(
+            g,
+            Some(g.text(name, 12.0, 600.0, TEXT)),
+            src,
+            TILE_HEIGHT,
+            action,
+            false,
         );
+        grid = g.child(grid, sized(g, tile, half));
     }
     let mut page = g.child(g.stack(GAP), grid);
     if let Some(entry) = super::expression_picker::gif_collections()
         && let Some(folders) = entry.meta["categories"].as_array()
     {
-        page = g.child(page, collection_grid(g, folders));
+        page = g.child(page, collection_grid(g, folders, columns, width));
         if entry.meta["onlyShowCollections"] == true {
             return page;
         }
     }
-    let mut grid = g.style(g.flex(g.div()), |s| {
-        s.width(1.0);
-        s.put(s.layout.flex_wrap, 1u8);
-        s.put(s.layout.justify_content, 6u8);
-        s.px::<1>(s.layout.gap + 8, GAP);
-    });
+    let mut grid = tile_grid(g, width.is_some());
     if let Some(categories) = data["categories"].as_array() {
         for (index, category) in categories.iter().take(50).enumerate() {
             let Some(name) = category["name"].as_str() else {
@@ -476,10 +505,8 @@ fn home(g: &Gpui, data: &Value) -> Div {
             };
             let label = g.text(name, 12.0, 600.0, TEXT);
             let action = &format!("category:{index}");
-            grid = g.child(
-                grid,
-                tile(g, Some(label), source(&category["src"]), 86.0, action, false),
-            );
+            let tile = tile(g, Some(label), source(&category["src"]), TILE_HEIGHT, action, false);
+            grid = g.child(grid, sized(g, tile, width));
         }
     }
     g.child(page, grid)
@@ -487,7 +514,7 @@ fn home(g: &Gpui, data: &Value) -> Div {
 
 #[derive(Clone, Copy)]
 pub(super) struct TileSlot {
-    pub(super) right_column: bool,
+    pub(super) column: usize,
     pub(super) top: f32,
     pub(super) height: f32,
 }
@@ -498,22 +525,29 @@ impl TileSlot {
     }
 }
 
-pub(super) fn masonry(heights: impl IntoIterator<Item = f32>) -> (Vec<TileSlot>, f32) {
-    let mut bottoms = [0.0, 0.0];
+/// Places each tile in the shortest column, the leftmost on a tie.
+pub(super) fn masonry(heights: impl IntoIterator<Item = f32>, columns: usize) -> (Vec<TileSlot>, f32) {
+    let mut bottoms = vec![0.0f32; columns.max(1)];
     let slots = heights
         .into_iter()
         .map(|height| {
-            let column = usize::from(bottoms[1] < bottoms[0]);
+            let column = (0..bottoms.len()).fold(0, |best, at| if bottoms[at] < bottoms[best] { at } else { best });
             let top = bottoms[column];
             bottoms[column] += height + GAP;
-            TileSlot {
-                right_column: column == 1,
-                top,
-                height,
-            }
+            TileSlot { column, top, height }
         })
         .collect();
-    (slots, (bottoms[0].max(bottoms[1]) - GAP).max(0.0))
+    (slots, (bottoms.iter().copied().fold(0.0, f32::max) - GAP).max(0.0))
+}
+
+/// How many columns a gallery `width` wide holds, about COLUMN_WIDTH each, and how wide each is. Two of no set width
+/// until the width is measured.
+pub(super) fn columns(width: Option<f32>) -> (usize, Option<f32>) {
+    let Some(width) = width.filter(|&width| width > 0.0) else {
+        return (2, None);
+    };
+    let columns = ((width / COLUMN_WIDTH).round() as usize).clamp(2, 6);
+    (columns, Some((width - GAP * (columns - 1) as f32) / columns as f32))
 }
 
 fn refresh_results() {
@@ -539,11 +573,15 @@ fn refresh_results() {
 
 fn results(g: &Gpui, data: &Value, viewport_height: f32) -> (Div, f32, f32) {
     let items = data["items"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let (slots, content_height) = masonry(items.iter().map(|item| {
-        let width = item["width"].as_f64().unwrap_or(1.0).max(1.0);
-        let height = item["height"].as_f64().unwrap_or(1.0).max(1.0);
-        (TILE_REFERENCE_WIDTH * (height / width) as f32).clamp(72.0, 240.0)
-    }));
+    let (count, column_width) = columns(g.scroll_box_width(SCROLL));
+    let (slots, content_height) = masonry(
+        items.iter().map(|item| {
+            let width = item["width"].as_f64().unwrap_or(1.0).max(1.0);
+            let height = item["height"].as_f64().unwrap_or(1.0).max(1.0);
+            (column_width.unwrap_or(TILE_REFERENCE_WIDTH) * (height / width) as f32).clamp(72.0, 360.0)
+        }),
+        count,
+    );
     let scroll = (-g.menu_scroll_offset(SCROLL)).clamp(0.0, (content_height - viewport_height).max(0.0));
     let windowed = g.tracks_scroll_offsets();
     let mut canvas = g.style(g.div(), |s| {
@@ -571,8 +609,16 @@ fn results(g: &Gpui, data: &Value, viewport_height: f32) -> (Div, f32, f32) {
             g.style(preview, |s| {
                 s.put(s.layout.position, 1u8);
                 s.px::<1>(s.layout.inset, slot.top);
-                let side = if slot.right_column { 8 } else { 24 };
-                s.px::<1>(s.layout.inset + side, 0.0);
+                match column_width {
+                    Some(width) => {
+                        s.px::<1>(s.layout.size, width);
+                        s.px::<1>(s.layout.inset + 24, slot.column as f32 * (width + GAP));
+                    }
+                    None => {
+                        let side = if slot.column == 1 { 8 } else { 24 };
+                        s.px::<1>(s.layout.inset + side, 0.0);
+                    }
+                }
             }),
         );
         mounted += 1;
@@ -1140,10 +1186,10 @@ fn locates_the_native_gif_picker_view_adapter() {
 #[cfg(test)]
 #[test]
 fn masonry_keeps_later_tiles_reachable_without_mounting_the_whole_grid() {
-    let (tiles, extent) = masonry([100.0; 90]);
+    let (tiles, extent) = masonry([100.0; 90], 2);
     assert_eq!(tiles.len(), 90);
-    assert!(!tiles[0].right_column);
-    assert!(tiles[1].right_column);
+    assert_eq!(tiles[0].column, 0);
+    assert_eq!(tiles[1].column, 1);
     assert_eq!(tiles[2].top, 108.0);
     assert_eq!(extent, 4852.0);
     assert_eq!(tiles.iter().filter(|tile| tile.near(0.0, HEIGHT)).count(), 14);
