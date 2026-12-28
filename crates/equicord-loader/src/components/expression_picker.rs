@@ -1037,6 +1037,51 @@ pub(super) fn close_picker() {
     });
 }
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+/// The favourite star in a GIF tile's top right corner. Clicking it hands `star:<id>` to `click`.
+pub(super) fn favorite_star(g: &Gpui, id: &str, favorite: bool, click: fn(&str)) -> Div {
+    let ink = if favorite { [0.12, 1.0, 0.58, 1.0] } else { TEXT };
+    let tooltip = if favorite {
+        "Remove from Favourites"
+    } else {
+        "Add to Favourites"
+    };
+    let glyph = g.hover_icon("icons/Star.svg", 20.0, ink, ink);
+    let star = g.slot_glyph_button_owned(
+        "collection-star",
+        &format!("star:{id}"),
+        tooltip,
+        glyph,
+        32.0,
+        5.0,
+        Some([0.0, 0.0, 0.0, 0.45]),
+        click,
+    );
+    g.style(star, |s| {
+        s.put(s.layout.position, 1u8);
+        s.px::<1>(s.layout.inset, 6.0);
+        s.px::<1>(s.layout.inset + 8, 6.0);
+    })
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+/// Left-click areas that cover a GIF tile `height` tall but leave the star corner free, so a click on the star does
+/// not also pick the GIF.
+pub(super) fn pick_areas(g: &Gpui, height: f32, action: &str, click: fn(&str, *mut c_void)) -> [Div; 2] {
+    let area = |top: f32, right: f32, height: f32| {
+        let hit = g.style(g.div(), |s| {
+            s.put(s.layout.position, 1u8);
+            s.px::<1>(s.layout.inset, top);
+            s.px::<1>(s.layout.inset + 24, 0.0);
+            s.px::<1>(s.layout.inset + 8, right);
+            s.px::<1>(s.layout.size + 8, height);
+        });
+        g.attach_left_click_owned(hit, action, click)
+    };
+    // Reserve the star corner even before the hover repaint.
+    [area(0.0, 40.0, 40.0), area(40.0, 0.0, (height - 40.0).max(0.0))]
+}
+
 fn on_tile_click(action: &str, app: *mut c_void) {
     // The GPUI listener already filters left-button releases. The key is up here.
     on_click(action);
@@ -1289,44 +1334,11 @@ fn collection_page(g: &Gpui, entry: &ExtensionEntry) -> Div {
             refresh_gallery();
         }
         let favorite = item["favorite"] == true;
-        let show_star = HOVERED.load(Relaxed) == key || favorite;
-        let area = |top: f32, right: f32, height: f32| {
-            let hit = g.style(g.div(), |s| {
-                s.put(s.layout.position, 1u8);
-                s.px::<1>(s.layout.inset, top);
-                s.px::<1>(s.layout.inset + 24, 0.0);
-                s.px::<1>(s.layout.inset + 8, right);
-                s.px::<1>(s.layout.size + 8, height);
-            });
-            g.attach_left_click_owned(hit, &format!("pick:{id}"), on_tile_click)
-        };
-        // Reserve the star corner even before the hover repaint.
-        row = g.child(row, area(0.0, 40.0, 40.0));
-        row = g.child(row, area(40.0, 0.0, slot.height - 40.0));
-        if show_star {
-            let ink = if favorite { [0.12, 1.0, 0.58, 1.0] } else { TEXT };
-            let star = g.slot_glyph_button_owned(
-                "collection-star",
-                &format!("star:{id}"),
-                if favorite {
-                    "Remove from Favourites"
-                } else {
-                    "Add to Favourites"
-                },
-                g.hover_icon("icons/Star.svg", 20.0, ink, ink),
-                32.0,
-                5.0,
-                Some([0.0, 0.0, 0.0, 0.45]),
-                on_click,
-            );
-            row = g.child(
-                row,
-                g.style(star, |s| {
-                    s.put(s.layout.position, 1u8);
-                    s.px::<1>(s.layout.inset, 6.0);
-                    s.px::<1>(s.layout.inset + 8, 6.0);
-                }),
-            );
+        for area in pick_areas(g, slot.height, &format!("pick:{id}"), on_tile_click) {
+            row = g.child(row, area);
+        }
+        if HOVERED.load(Relaxed) == key || favorite {
+            row = g.child(row, favorite_star(g, id, favorite, on_click));
         }
         canvas = g.child(canvas, row);
     }
@@ -1599,6 +1611,18 @@ fn gif_cell(g: &Gpui, item: &Value, index: usize, slot: super::gif_picker::TileS
         });
         cell = g.child(cell, outline);
     }
+    // A source that sends `favorite` gets the star, the rest of the tile picks.
+    let favorite = item["favorite"].as_bool();
+    if favorite.is_some() {
+        for area in pick_areas(g, height, &format!("pick:{id}"), on_tile_click) {
+            cell = g.child(cell, area);
+        }
+    }
+    if let Some(favorite) = favorite
+        && (hovered || favorite)
+    {
+        cell = g.child(cell, favorite_star(g, id, favorite, on_click));
+    }
     let cell = g.attach_hover_id(cell, key, &HOVERED, on_hover);
     let cell = if item["manageable"] == true {
         g.attach_right_click_owned(cell, &format!("manage:{id}"), |action, app| {
@@ -1608,6 +1632,9 @@ fn gif_cell(g: &Gpui, item: &Value, index: usize, slot: super::gif_picker::TileS
     } else {
         cell
     };
+    if favorite.is_some() {
+        return cell;
+    }
     g.attach_left_click_owned(cell, &format!("pick:{id}"), on_tile_click)
 }
 
