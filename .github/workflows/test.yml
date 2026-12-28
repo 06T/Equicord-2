@@ -50,7 +50,7 @@ jobs:
 
             - name: Collect third-party licenses
               if: runner.os == 'Linux'
-              run: python3 scripts/third-party-licenses.py
+              run: node scripts/third-party-licenses.mjs
 
             - name: Check formatting
               run: cargo fmt --all --check

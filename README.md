@@ -43,7 +43,7 @@ Build Equicord:
 just build
 ```
 
-For redistribution, run `python3 scripts/third-party-licenses.py` with Python 3.11 or newer and include `dist/THIRD-PARTY-LICENSES.txt` with the binaries.
+For redistribution, run `node scripts/third-party-licenses.mjs` and include `dist/THIRD-PARTY-LICENSES.txt` with the binaries.
 
 ### Optional Rushc build
 
