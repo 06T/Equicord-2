@@ -1341,7 +1341,7 @@ impl Gpui {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn menu_scroll_offset(&self, key: &'static str) -> f32 {
         self.menu_offset(key, |offset| *offset / zoom()).unwrap_or(0.0)
     }
