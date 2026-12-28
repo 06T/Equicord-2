@@ -1438,6 +1438,7 @@ impl Gpui {
 
     /// The width the scroll box `id` was last laid out at, once the Div prepaint hook has seen it. The first call starts
     /// measuring and returns None, as do builds without that hook.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) fn scroll_box_width(&self, id: &'static str) -> Option<f32> {
         let cell = *SCROLL_BOXES.lock().unwrap_or_else(|e| e.into_inner()).get(id)?;
         if let Some((_, width)) = MEASURED
