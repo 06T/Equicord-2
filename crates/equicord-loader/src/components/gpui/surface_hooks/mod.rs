@@ -793,6 +793,13 @@ unsafe extern "C-unwind" fn resolve_style(
                     ..Default::default()
                 };
                 surface_refs::render_providers(name);
+                if let Some(id) = name.strip_prefix("message-content-").and_then(|id| id.parse().ok())
+                    && let Some(deleted) = crate::api::state::reply_body_highlight(id)
+                    && let Some(color) =
+                        crate::components::theme_engine::reply_body_color(app as *const c_void, deleted)
+                {
+                    style::apply(out, &sites.style, "color", style::Value::Color(color));
+                }
                 surface_css::apply_native(out, &sites.style, window, app, inter as usize, name, key, state);
                 if name == "channel-header" {
                     header_cache::apply_motion(out, &sites.style, window);
