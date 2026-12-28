@@ -1,4 +1,4 @@
-import { showNotification } from "@api/Notifications";
+import { mutedUntil, showNotification } from "@api/Notifications";
 import { RestAPI } from "@api/RestAPI";
 import { definePluginSettings } from "@api/Settings";
 import { ChannelStore, GuildStore, PresenceStore, RelationshipStore, SelectedChannelStore, UserStore } from "@api/Stores";
@@ -185,36 +185,32 @@ function recordChannel(ch: Record<string, any>, guildId?: string): void {
     });
 }
 
-function mutedUntil(entry: Record<string, any>): number {
-    return entry.muted ? Date.parse(entry.mute_config?.end_time) || Infinity : 0;
-}
-
 function recordGuildSettings(entry: Record<string, any>): void {
     if (!entry) return;
     if (entry.guild_id == null) {
         if (Array.isArray(entry.channel_overrides)) {
             for (const ov of entry.channel_overrides) {
                 if (typeof ov?.channel_id !== "string") continue;
-                dmMutedChannels.set(ov.channel_id, mutedUntil(ov));
+                dmMutedChannels.set(ov.channel_id, mutedUntil(ov, dmMutedChannels.get(ov.channel_id)));
             }
         }
         return;
     }
-    const overrides = new Map<string, { mutedUntil: number; messageNotifications?: number }>();
+    const id = String(entry.guild_id);
+    const guild: GuildNotifSettings = guildSettings.get(id) ?? { mutedUntil: 0, messageNotifications: 2, channelOverrides: new Map() };
+    guild.mutedUntil = mutedUntil(entry, guild.mutedUntil);
+    if (typeof entry.message_notifications === "number") guild.messageNotifications = entry.message_notifications;
     if (Array.isArray(entry.channel_overrides)) {
+        guild.channelOverrides.clear();
         for (const ov of entry.channel_overrides) {
             if (typeof ov?.channel_id !== "string") continue;
-            overrides.set(ov.channel_id, {
+            guild.channelOverrides.set(ov.channel_id, {
                 mutedUntil: mutedUntil(ov),
                 messageNotifications: typeof ov.message_notifications === "number" ? ov.message_notifications : undefined,
             });
         }
     }
-    guildSettings.set(String(entry.guild_id), {
-        mutedUntil: mutedUntil(entry),
-        messageNotifications: typeof entry.message_notifications === "number" ? entry.message_notifications : 2,
-        channelOverrides: overrides,
-    });
+    guildSettings.set(id, guild);
 }
 
 function isFriend(userId: string): boolean {
@@ -302,6 +298,8 @@ definePlugin({
                     }
                 }
             }
+            guildSettings.clear();
+            dmMutedChannels.clear();
             const guilds = data?.user_guild_settings;
             const ugs = Array.isArray(guilds) ? guilds : guilds?.entries;
             if (Array.isArray(ugs)) {

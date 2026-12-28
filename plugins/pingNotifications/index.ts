@@ -1,4 +1,4 @@
-import { showNotification } from "@api/Notifications";
+import { mutedUntil, showNotification } from "@api/Notifications";
 import { definePluginSettings } from "@api/Settings";
 import { ChannelStore, GuildStore, PresenceStore, RelationshipStore, SelectedChannelStore, UserStore } from "@api/Stores";
 import { EquicordDevs } from "@utils/constants";
@@ -52,7 +52,8 @@ const mutedGuilds = new Map<string, number>();
 const mutedChannels = new Map<string, number>();
 
 function recordMute(mutes: Map<string, number>, id: string, entry: Record<string, any>): void {
-    if (entry.muted) mutes.set(id, Date.parse(entry.mute_config?.end_time) || Infinity);
+    const until = mutedUntil(entry, mutes.get(id));
+    if (until) mutes.set(id, until);
     else mutes.delete(id);
 }
 
@@ -205,7 +206,8 @@ definePlugin({
                     }
                 }
             }
-            const ugs = data?.user_guild_settings?.entries ?? data?.user_guild_settings;
+            const guilds = data?.user_guild_settings;
+            const ugs = Array.isArray(guilds) ? guilds : guilds?.entries;
             if (Array.isArray(ugs)) {
                 for (const entry of ugs) recordGuildSettings(entry);
             }
