@@ -403,7 +403,7 @@ let pickerCategoryPage: Awaited<ReturnType<typeof fetchCategoryPage>> = { catego
 function publishPicker(): void {
     if (!active) return;
     const favorites = FrecencyStore.getCurrentValue?.()?.favoriteGifs?.gifs;
-    if (!favorites && !frecencyRequested) {
+    if (!favorites && !frecencyRequested && pickerItems.some(item => item.preview || item.video)) {
         frecencyRequested = true;
         void FrecencyStore.load?.().then(() => publishPicker()).catch(() => {});
     }
@@ -414,7 +414,10 @@ function publishPicker(): void {
         trending: pickerTrending,
         mode: pickerMode,
         request: pickerRequest,
-        items: pickerItems.map(item => ({ ...item, favorite: !!favorites?.[item.url] })),
+        items: pickerItems.map(item => ({
+            ...item,
+            favorite: favorites?.[item.url] ? true : item.preview || item.video ? false : undefined,
+        })),
         suggestions: pickerSuggestions,
         categories: pickerCategoryPage.categories,
         trendingPreview: pickerCategoryPage.preview ?? "",
@@ -526,11 +529,12 @@ async function onPickerAction(event: Equicord.UiClickEvent): Promise<void> {
 
     if (action === "star") {
         const item = pickerItems.find(item => item.id === event.value);
-        const src = item?.preview ?? item?.video;
-        if (!item || !src || changingFavorite) return;
+        if (!item || changingFavorite) return;
         changingFavorite = true;
         try {
             const favorite = !(await FrecencyStore.load()).favoriteGifs?.gifs?.[item.url];
+            const src = item.preview ?? item.video ?? "";
+            if (favorite && !src) return;
             await FrecencyStore.setFavoriteGif({
                 url: item.url, src, width: item.width, height: item.height, format: item.video ? 2 : 1, favorite,
             });

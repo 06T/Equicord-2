@@ -16237,6 +16237,43 @@ fn tenor_command_interleaves_providers_and_only_inserts_in_the_original_channel(
 }
 
 #[test]
+fn gif_provider_removes_a_favorite_without_a_preview() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name GifProviderSwitcher\n"))
+        .unwrap();
+    settings_model::set("plugins.GifProviderSwitcher.enabled", true);
+    rig.load(
+        "GifProviderSwitcher",
+        &[
+            "const saved = {favoriteGifs:{gifs:{\"https://example.org/a.gif\":{src:\"\"}}}};\n((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord, stores: {...equicord.stores,
+            frecency: () => saved,
+            loadFrecency: async () => saved,
+            setFavoriteGif: async item => equicord.storage.set("change", [item.url, item.favorite])
+        }});"#,
+        ]
+        .concat(),
+    );
+    let mut event =
+        json!({"slot":"gif_picker","owner":"GifProviderSwitcher","id":"gif-provider-search","action":"favorites"});
+    rig.after("equicord:extension-action", &event.to_string());
+    rig.pump();
+    event["action"] = json!("star");
+    event["value"] = json!("favorite:https://example.org/a.gif");
+    rig.after("equicord:extension-action", &event.to_string());
+    rig.pump();
+    assert_eq!(
+        rig.storage("GifProviderSwitcher")["change"],
+        json!(["https://example.org/a.gif", false])
+    );
+    rig.disable("GifProviderSwitcher");
+}
+
+#[test]
 fn gif_provider_picks_follow_gif_paste_and_shift_in_the_active_channel() {
     let mut rig = Rig::new();
     let rest = rig.record_rest();
