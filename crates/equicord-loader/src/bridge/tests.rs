@@ -5479,10 +5479,20 @@ fn disable_cameras_keeps_our_video_and_screen_shares_in_call_snapshots() {
     }
     for data in [
         r#"{"user_id":"1","self_video":true}"#,
+        r#"{"user_id":1,"self_video":true}"#,
         r#"{"user_id":"2","self_video":false}"#,
     ] {
         assert!(matches!(rig.before("VOICE_STATE_UPDATE", data), Some(Verdict::Pass)));
     }
+    rig.before("READY", r#"{"user":{"id":2}}"#);
+    assert!(matches!(
+        rig.before("VOICE_STATE_UPDATE", r#"{"user_id":"2","self_video":true}"#),
+        Some(Verdict::Pass)
+    ));
+    assert!(matches!(
+        rig.before("VOICE_STATE_UPDATE", r#"{"user_id":1,"self_video":true}"#),
+        Some(Verdict::Replace(_))
+    ));
 }
 
 #[test]
