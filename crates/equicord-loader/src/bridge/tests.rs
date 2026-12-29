@@ -10576,7 +10576,33 @@ fn image_link_applies_once_to_cached_media_links() {
     let mut rig = Rig::new();
     state::reset();
     rig.builtin("ImageLink");
-    for (id, content) in [("1", "https://example.org/one"), ("2", "See https://example.org/two")] {
+    let nested = json!({
+        "id":"3", "channel_id":"11", "content":"Reply",
+        "referenced_message":{"content":"https://example.org/reply","embeds":[{"type":"image"}]},
+        "message_snapshots":[{"message":{"content":"https://example.org/forward","embeds":[{"type":"gifv"}]}}]
+    });
+    state::ingest("MESSAGE_CREATE", &nested.to_string());
+    let Some(Verdict::Replace(data)) = rig.before("MESSAGE_CREATE", &nested.to_string()) else {
+        panic!("expected visible links in nested messages");
+    };
+    let live: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(live["content"], "Reply");
+    assert_eq!(
+        live["referenced_message"]["content"],
+        "https://example.org/reply\u{200b}"
+    );
+    assert_eq!(
+        live["message_snapshots"][0]["message"]["content"],
+        "https://example.org/forward\u{200b}"
+    );
+    assert!(matches!(
+        rig.before("MESSAGE_UPDATE", &data),
+        Some(Verdict::Pass)
+    ));
+    for (id, content) in [
+        ("1", "https://example.org/one"),
+        ("2", "See https://example.org/two"),
+    ] {
         state::ingest(
             "MESSAGE_CREATE",
             &json!({
@@ -10590,11 +10616,17 @@ fn image_link_applies_once_to_cached_media_links() {
     }
     let message = state::query("message", "11", "1");
     assert_eq!(message["content"], "https://example.org/one\u{200b}");
+    let cached = state::query("message", "11", "3");
+    assert_eq!(cached["referenced_message"], live["referenced_message"]);
+    assert_eq!(cached["message_snapshots"], live["message_snapshots"]);
     assert_eq!(message["embeds"][0]["url"], "https://example.org/one");
     for (fields, visible) in [
         (json!({"content":"https://example.org/one"}), true),
         (json!({"content":"https://example.org/new.png"}), false),
-        (json!({"content":"https://example.org/one","embeds":[]}), false),
+        (
+            json!({"content":"https://example.org/one","embeds":[]}),
+            false,
+        ),
         (json!({"pinned":true}), false),
     ] {
         let mut edit = json!({"channel_id":"11","id":"1"});
