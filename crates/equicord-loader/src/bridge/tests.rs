@@ -21129,8 +21129,11 @@ fn better_settings_groups_native_rows_and_keeps_other_actions() {
         .find(|(_, code)| code.starts_with("// @name BetterSettings\n"))
         .unwrap();
     settings_model::set("plugins.BetterSettings.enabled", true);
+    let link = "@dark https://example.invalid/Evening.theme.css?v=1";
+    settings_model::put("themeLinks", json!([link]));
     rig.load("BetterSettings",&["((equicord)=>{\n",code,r#"
     })({...equicord,
+        native:{...equicord.native,openEquicordSettings(page){equicord.storage.set("opened",page);return true;}},
         PluginManager:{...equicord.PluginManager,plugins:{MusicControls:{started:true},HiddenAPI:{started:true},Inactive:{started:false}}},
         styles:{...equicord.styles,listThemes:()=>["source.theme.css","Night.theme.css","notes.txt"]}
     });"#].concat());
@@ -21153,8 +21156,19 @@ fn better_settings_groups_native_rows_and_keeps_other_actions() {
     assert_eq!(shortcuts[0]["children"][0]["label"], "MusicControls");
     let themes = shortcuts.as_array().unwrap().last().unwrap();
     assert_eq!(themes["id"], "better-settings-themes");
-    assert_eq!(themes["children"].as_array().unwrap().len(), 2);
-    assert_eq!(themes["children"][1]["label"], "Night");
+    assert_eq!(themes["children"].as_array().unwrap().len(), 5);
+    assert_eq!(themes["children"][3]["label"], "Night");
+    assert_eq!(themes["children"][4]["label"], "Evening");
+    for (id, page) in [("edit-quick-css", "QuickCSS"), ("manage-themes", "Themes")] {
+        rig.click("context_menu", "BetterSettings", id, json!({"target":"user-settings-cog"}));
+        assert_eq!(rig.storage("BetterSettings")["opened"], page);
+    }
+    for expected in [json!([link]), json!([])] {
+        rig.click("context_menu", "BetterSettings", "linked-theme:0", json!({"target":"user-settings-cog"}));
+        assert_eq!(settings_model::value("enabledThemeLinks"), Some(expected));
+    }
+    settings_model::remove("themeLinks");
+    settings_model::remove("enabledThemeLinks");
     let quick = &themes["children"][0];
     assert_eq!(quick["id"], "quick-css");
     let before = settings_model::get("useQuickCss");
