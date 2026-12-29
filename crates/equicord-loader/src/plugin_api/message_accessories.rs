@@ -149,7 +149,9 @@ pub(crate) fn content_warning(channel: u64, message: u64, native: &super::conten
     }
     row.nodes
         .iter()
-        .filter(|((owner, _), _)| owner != "ContentWarning" || matches!(native, super::content_warning::Display::Original))
+        .filter(|((owner, _), _)| {
+            owner != "ContentWarning" || matches!(native, super::content_warning::Display::Original)
+        })
         .filter(|(_, node)| node["type"] == "content_warning")
         .filter_map(|(_, node)| node["onClick"].as_bool())
         .max()
