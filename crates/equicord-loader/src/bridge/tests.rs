@@ -7867,9 +7867,12 @@ fn dearrow_restores_the_latest_embed_without_reverting_unrelated_fields() {
             r#"
             })({...equicord, messages: {...equicord.messages, updateMessage(channel, id, data) {
                 equicord.storage.set(id, data.embeds[0]);
-            }}}, async () => ({ok:true, json: async () => ({
-                titles:[{title:"Clean",votes:2}], thumbnails:[{timestamp:10,votes:1}]
-            })}));
+            }}}, async () => {
+                equicord.storage.set("requested", true);
+                return {ok:true, json: async () => ({
+                    titles:[{title:"Clean",votes:2}], thumbnails:[{timestamp:10,votes:1}]
+                })};
+            });
             "#,
         ]
         .concat(),
@@ -7878,8 +7881,18 @@ fn dearrow_restores_the_latest_embed_without_reverting_unrelated_fields() {
         "provider":{"name":"YouTube"}, "url":"https://youtu.be/12345678901",
         "title":"Original", "thumbnail":{"url":"first","proxy_url":"first-proxy","width":100}
     });
-    rig.before("MESSAGE_CREATE", &json!({"embeds":[video]}).to_string());
+    let unseen = json!({"id":"879","channel_id":"33","embeds":[video]});
+    crate::api::state::ingest("MESSAGE_CREATE", &unseen.to_string());
+    rig.before("MESSAGE_CREATE", &unseen.to_string());
+    rig.after("equicord:messages-loaded", r#"{"channelId":"33"}"#);
     rig.pump();
+    assert!(rig.storage(plugin)["requested"].is_null());
+    let mounted = rig.message_accessory(plugin, 33, 879, unseen);
+    assert_eq!(rig.storage(plugin)["879"]["title"], "Clean");
+    assert_eq!(
+        mounted["children"][0]["tooltip"],
+        "This embed has been dearrowed, click to restore"
+    );
     for (url, matched) in [
         ("https://www.youtube-nocookie.com/embed/12345678901?start=1", true),
         ("https://youtube.com/live/12345678901", true),
@@ -7933,6 +7946,55 @@ fn dearrow_restores_the_latest_embed_without_reverting_unrelated_fields() {
         assert_eq!(rig.storage(plugin)[&id], changed["embeds"][0]);
     }
     settings_model::remove(key);
+    crate::api::state::reset();
+}
+
+#[test]
+fn dearrow_shares_pending_requests_and_skips_replaced_videos_with_the_button_hidden() {
+    use crate::plugin_api::{extensions, message_accessories};
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name Dearrow\n"))
+        .unwrap();
+    settings_model::set("plugins.Dearrow.enabled", true);
+    settings_model::set("plugins.Dearrow.hideButton", true);
+    rig.load(
+        "Dearrow",
+        &[
+            r#"let finish, requests = 0;
+        equicord.gateway.on("FINISH", () => finish({ok:true, json: async () => ({titles:[{title:"Clean",votes:1}]})}));
+        ((equicord, fetch) => {
+        "#,
+            code,
+            r#"
+        })({...equicord, messages: {...equicord.messages, updateMessage(channel, id, data) {
+            equicord.storage.set(id, data.embeds);
+        }}}, () => new Promise(resolve => {
+            equicord.storage.set("requests", ++requests);
+            finish = resolve;
+        }));"#,
+        ]
+        .concat(),
+    );
+    let video = json!({"provider":{"name":"YouTube"},"video":{"url":"https://www.youtube.com/embed/12345678901"},"title":"Old"});
+    let render = |id| message_accessories::resolve(33, id, extensions::visible_for_slot("message_accessory"), || None);
+    for id in [891u64, 892] {
+        let msg = json!({"id":id.to_string(),"channel_id":"33","embeds":[video]});
+        crate::api::state::ingest("MESSAGE_CREATE", &msg.to_string());
+        render(id);
+        rig.pump();
+    }
+    assert_eq!(rig.storage("Dearrow")["requests"], 1);
+    let mut replacement = video.clone();
+    replacement["video"]["url"] = json!("https://www.youtube.com/embed/abcdefghijk");
+    let edit = json!({"channel_id":"33","id":"892","embeds":[replacement]});
+    crate::api::state::ingest("MESSAGE_UPDATE", &edit.to_string());
+    rig.after("FINISH", "{}");
+    rig.pump();
+    assert_eq!(rig.storage("Dearrow")["891"][0]["title"], "Clean");
+    assert!(rig.storage("Dearrow")["892"].is_null());
+    assert!(render(891).into_iter().all(|child| child.entry.is_none()));
     crate::api::state::reset();
 }
 
@@ -8066,7 +8128,6 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
     );
     plugins::unregister("FixImagesQuality");
 
-    // Dearrow (mock sponsor.ajay.app fetch -> 1st message prefetches, 2nd message rewrites title & thumbnail)
     crate::api::rest::set_test_mock(Some(|req: &Value| {
         let text = if req["path"].as_str().unwrap_or("").contains("sponsor.ajay.app") {
             json!({
@@ -8086,6 +8147,7 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
     }));
     rig.builtin("Dearrow");
     let yt_msg = json!({
+        "id": "923", "channel_id": "33",
         "embeds": [{
             "provider": { "name": "YouTube" },
             "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -8094,8 +8156,11 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
         }]
     })
     .to_string();
-    let _ = rig.before("MESSAGE_CREATE", &yt_msg); // triggers prefetch
-    rig.pump(); // resolves mocked fetch and populates cache
+    crate::api::state::ingest("MESSAGE_CREATE", &yt_msg);
+    let slot = "message_accessory";
+    let entries = crate::plugin_api::extensions::visible_for_slot(slot);
+    crate::plugin_api::message_accessories::resolve(33, 923, entries, || None);
+    rig.pump();
     let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &yt_msg) else {
         panic!("expected Dearrow cached rewrite");
     };
