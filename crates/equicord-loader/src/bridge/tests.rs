@@ -8625,11 +8625,32 @@ fn fake_nitro_marks_local_media_and_preserves_unrelated_images() {
     assert_eq!(converted["sticker_items"][0]["id"], "789");
     assert_eq!(rig.message_accessory(plugin, 51, 53, converted), notice);
     assert!(rig.storage(plugin)["53"].is_null());
-    let edit = json!({"id":"53","channel_id":"51","content":"https://example.invalid/emojis/123.png"});
+    let edit =
+        json!({"id":"53","channel_id":"51","content":"https://example.invalid/emojis/123.png"});
     assert!(matches!(
         rig.before("MESSAGE_UPDATE", &edit.to_string()),
         Some(Verdict::Pass)
     ));
+    let pair = json!({"id":"54","content":format!("[wave]({url}) [again]({url})")});
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &pair.to_string()),
+        Some(Verdict::Pass)
+    ));
+    let key = "plugins.FakeNitro.transformCompoundSentence";
+    settings_model::set(key, true);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    let literal = format!("`{url}`\n```\n{sticker}\n```\n||{sticker}|| <{url}>");
+    let mixed = json!({"id":"55","content":format!("{literal} wave ({url}), [again]({url})!")});
+    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &mixed.to_string()) else {
+        panic!("visible emoji")
+    };
+    let rendered = serde_json::from_str::<Value>(&out).unwrap();
+    assert_eq!(
+        rendered["content"],
+        format!("{literal} wave (<a:wave:123>), <a:wave:123>!")
+    );
+    assert!(rendered["sticker_items"].is_null());
+    settings_model::remove(key);
 }
 
 #[test]

@@ -12,9 +12,8 @@ const CUSTOM_EMOJI_RE = /(?<!\\)<(a?):([a-zA-Z0-9_]+):(\d+)>/g;
 const FAKE_NITRO_EMOJI_RE = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/emojis\/(\d+)\.(png|webp|gif)(?:[?#]|$)/;
 const FAKE_NITRO_STICKER_RE = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/stickers\/(\d+)\.(?:png|webp|gif)(?:[?#]|$)/;
 const FAKE_NITRO_GIF_STICKER_RE = /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\/attachments\/\d+\/\d+\/(\d+)\.gif(?:[?#]|$)/;
-const HYPERLINK_RE = /\[.+?\]\((https?:\/\/.+?)\)/;
-const HYPERLINK_ONLY_RE = new RegExp(`^${HYPERLINK_RE.source}$`);
-const TOKEN_OR_LINK_RE = /\[[^\]]+\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/\S+)/g;
+const HYPERLINK_ONLY_RE = /^\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)$/;
+const TOKEN_OR_LINK_RE = /\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60{2}[^\n]*?\x60{2}|\x60[^\x60\n]*\x60|\|\|[\s\S]*?(?:\|\||$)|<https?:\/\/[^\s>]+>|\[[^\]\n]+\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s<>\x60|]*[^\s<>\x60|.,!?;:)])/g;
 
 interface CachedStickerInfo {
     name: string;
@@ -215,9 +214,7 @@ function transformIncomingMessage(msg: Record<string, any>): boolean {
     const nextContent = allowContentTransform
         ? content.replace(TOKEN_OR_LINK_RE, (full, mdUrl: string | undefined, rawUrl: string | undefined, offset: number) => {
             const target = mdUrl ?? rawUrl ?? "";
-            if (!target) return full;
-            // Suppressed links wrapped in <...> stay untouched
-            if (offset > 0 && content[offset - 1] === "<") return full;
+            if (!target || content[offset - 1] === "\\") return full;
 
             if (settings.store.transformStickers) {
                 const stickerMatch = target.match(FAKE_NITRO_STICKER_RE);
