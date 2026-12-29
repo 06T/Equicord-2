@@ -613,12 +613,10 @@ unsafe fn draw(
             };
             let mut text = activity_lines(activity).collect::<Vec<_>>().join("\n");
 
-            if let Icon::Picture(url) = icon {
-                if activity["name"] == "Spotify" {
-                    text.insert_str(0, "Listening to ");
-                }
-                tooltip::remember(&mut text, url, activity);
+            if activity["name"] == "Spotify" {
+                text.insert_str(0, "Listening to ");
             }
+            tooltip::remember(&mut text, icon, activity);
             list = native.push_element(list, rows::with_tooltip(item, &text));
         }
 
@@ -1002,7 +1000,7 @@ mod tooltip {
 
     #[derive(Clone, Debug, PartialEq)]
     struct Card {
-        url: String,
+        art: Icon,
         header: String,
         is_spotify: bool,
         title: String,
@@ -1010,14 +1008,14 @@ mod tooltip {
         tertiary: Option<String>,
         start_ms: Option<u64>,
         end_ms: Option<u64>,
-        button: Option<String>,
+        buttons: Vec<String>,
     }
 
     thread_local! {
         static CARDS: RefCell<HashMap<String, Card>> = RefCell::new(HashMap::new());
     }
 
-    pub(super) fn remember(text: &mut String, url: &str, activity: &Value) {
+    pub(super) fn remember(text: &mut String, icon: &Icon, activity: &Value) {
         if text.is_empty() {
             return;
         }
@@ -1034,7 +1032,7 @@ mod tooltip {
         let (title, subtitle, tertiary) = activity_card_fields(activity);
         let times = playback_times(activity);
         let card = Card {
-            url: url.to_owned(),
+            art: icon.clone(),
             header: activity_header(activity),
             is_spotify: is_spotify_activity(activity),
             title,
@@ -1042,7 +1040,9 @@ mod tooltip {
             tertiary,
             start_ms: times.map(|(s, _)| s).or_else(|| activity_start(activity)),
             end_ms: times.map(|(_, e)| e),
-            button: activity_buttons(activity).next().map(|(_, label, _)| label.to_owned()),
+            buttons: activity_buttons(activity)
+                .map(|(_, label, _)| label.to_owned())
+                .collect(),
         };
         CARDS.with_borrow_mut(|cards| {
             if cards.get(text.as_str()).is_some_and(|existing| *existing == card) {
@@ -1174,7 +1174,13 @@ mod tooltip {
                 style.put(style.layout.overflow, [2u8; 2]);
                 style.flex_shrink(0.0);
             });
-            let art = native.push_picture(art_frame, SharedString::owned(&card_data.url), ART_SIZE * scale, false);
+            let art = match &card_data.art {
+                Icon::Picture(url) => native.push_picture(art_frame, SharedString::owned(url), ART_SIZE * scale, false),
+                Icon::Native(name, color) => match Gpui::icon_id(name) {
+                    Some(id) => native.push_icon(art_frame, id, *color, ART_SIZE * scale),
+                    None => art_frame,
+                },
+            };
 
             let mut info = native.styled(native.column(1.5), |style| {
                 style.px::<1>(style.layout.size, INFO_WIDTH);
@@ -1235,7 +1241,7 @@ mod tooltip {
             let body = native.push_element(native.push_element(body, art), info);
             card = native.push_element(card, body);
 
-            if let Some(label) = &card_data.button {
+            for label in &card_data.buttons {
                 let btn = native.styled(native.line(0.0), |style| {
                     style.width(1.0);
                     style.put(style.layout.justify_content, 4u8);
@@ -1270,10 +1276,11 @@ mod tooltip {
             "assets": { "large_text": "Album" },
             "timestamps": { "start": 1000, "end": 124000 },
         });
-        remember(&mut text, "cover", &spotify);
+        let cover = Icon::Picture("cover".into());
+        remember(&mut text, &cover, &spotify);
         assert_eq!(lookup("Listening to Spotify\nSong\nArtist\nAlbum"), None);
         let card = lookup(&text).unwrap();
-        assert_eq!(card.url, "cover");
+        assert_eq!(card.art, cover);
         assert_eq!(card.header, "Listening to Spotify");
         assert!(card.is_spotify);
         assert_eq!(card.title, "Song");
@@ -1281,7 +1288,7 @@ mod tooltip {
         assert_eq!(card.tertiary.as_deref(), Some("Album"));
         assert_eq!(card.start_ms, Some(1000));
         assert_eq!(card.end_ms, Some(124000));
-        assert_eq!(card.button, None);
+        assert!(card.buttons.is_empty());
         for (now, expected) in [
             (0, "00:00 - 02:03"),
             (64000, "01:03 - 02:03"),
@@ -1300,16 +1307,34 @@ mod tooltip {
             "timestamps": { "start": 10_000 },
             "buttons": ["Play on Tidal"],
         });
-        remember(&mut game_text, "game-art", &game);
+        remember(&mut game_text, &Icon::Picture("game-art".into()), &game);
         let game_card = lookup(&game_text).unwrap();
         assert_eq!(game_card.header, "Playing");
         assert!(!game_card.is_spotify);
         assert_eq!(game_card.title, "Albion Online");
         assert_eq!(game_card.start_ms, Some(10_000));
         assert_eq!(game_card.end_ms, None);
-        assert_eq!(game_card.button.as_deref(), Some("Play on Tidal"));
+        assert_eq!(game_card.buttons, ["Play on Tidal"]);
         assert_eq!(elapsed_time(10_000, 10_000 + 2_086_000), "34:46");
         assert_eq!(elapsed_time(0, 3_661_000), "1:01:01");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn twitch_tooltips_use_the_native_icon_and_both_button_labels() {
+        let activities = [json!({
+            "name": "Twitch", "type": 1, "details": "Live now",
+            "buttons": ["Watch", {"label": "Follow"}]
+        })];
+        let icons = icons(&activities, true, true, |_| None);
+        let (icon, activity) = &icons[0];
+        let mut text = activity_lines(activity).collect::<Vec<_>>().join("\n");
+        remember(&mut text, icon, activity);
+        let card = lookup(&text).unwrap();
+        assert_eq!(card.art, Icon::Native(TWITCH.0, TWITCH.1));
+        assert_eq!(card.header, "Streaming");
+        assert_eq!(card.subtitle.as_deref(), Some("Live now"));
+        assert_eq!(card.buttons, ["Watch", "Follow"]);
     }
 
     pub(super) fn locate(image: &Image) -> Result<usize, String> {
