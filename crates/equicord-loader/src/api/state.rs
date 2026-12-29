@@ -918,6 +918,7 @@ pub fn ingest(event: &str, data_json: &str) {
             if let Some(user) = data.get("user") {
                 if state.me_id.as_deref() != user.get("id").and_then(Value::as_str) {
                     crate::plugin_api::composer::clear_account();
+                    crate::patches::better_folders::clear_account();
                 }
                 state.me_id = user.get("id").and_then(Value::as_str).map(str::to_owned);
                 if let Some(id) = state.me_id.as_deref().and_then(|id| id.parse().ok())

@@ -488,8 +488,8 @@ fn folder_action(
         f["guildIds"]
             .as_array()
             .is_some_and(|ids| ids.iter().any(|id| id == &guild))
-    })?;
-    let Some(id) = folder.get("id").filter(|id| !id.is_null()) else {
+    });
+    let Some(id) = folder.and_then(|f| f.get("id")).filter(|id| !id.is_null()) else {
         return close_all.then_some(FolderAction::CollapseAll);
     };
     let id = id["value"].as_str()?.parse::<i64>().ok()? as u64;
@@ -500,7 +500,12 @@ fn folder_action(
     if force_open && !open {
         return Some(FolderAction::Expand(id, true));
     }
-    close_server.then_some(FolderAction::Expand(id, false))
+    (close_server && open).then_some(FolderAction::Expand(id, false))
+}
+
+pub(crate) fn clear_account() {
+    LAST_GUILD.store(0, Ordering::Relaxed);
+    EXPANDED.lock().unwrap_or_else(|err| err.into_inner()).clear();
 }
 
 pub(super) fn check_client(image: &Image, show: usize, collapse: usize) -> bool {
@@ -549,8 +554,23 @@ pub(super) unsafe fn select_channel(client: *mut c_void, channel: u64) {
     if !close_all && !close_server && !force_open {
         return;
     }
-    let guild = crate::api::state::channel_guild_id(channel).unwrap_or_default();
-    if LAST_GUILD.swap(guild, Ordering::Relaxed) == guild || guild == 0 {
+    let guild = match crate::api::state::channel_guild_id(channel) {
+        Some(guild) => guild,
+        None => {
+            let target = crate::api::state::query("channel", &channel.to_string(), "");
+            if !matches!(target["type"].as_u64(), Some(1 | 3)) {
+                return;
+            }
+            0
+        }
+    };
+    if LAST_GUILD.swap(guild, Ordering::Relaxed) == guild {
+        return;
+    }
+    if guild == 0 {
+        if close_all {
+            collapse_all(client);
+        }
         return;
     }
     let folders = crate::plugin_api::user_settings::get_setting("guildFolders", "folders");
@@ -695,6 +715,47 @@ mod tests {
     use super::*;
 
     #[test]
+    fn leaving_a_guild_for_a_dm_collapses_once_and_switching_accounts_resets_tracking() {
+        use crate::api::state;
+
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        extern "C" fn collapse(_: *mut c_void) {
+            CALLS.fetch_add(1, Ordering::Relaxed);
+        }
+
+        let _lock = settings_model::tests::LOCK
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
+        let enabled = "plugins.BetterFolders.enabled";
+        let close = "plugins.BetterFolders.closeAllFolders";
+        state::reset();
+        state::ingest(
+            "READY",
+            r#"{"user":{"id":"848339671629299742","username":"thororen"},"private_channels":[{"id":"41","type":1},{"id":"42","type":3}]}"#,
+        );
+        settings_model::set(enabled, true);
+        settings_model::set(close, true);
+        SHARED_CLIENT.store(true, Ordering::Release);
+        COLLAPSE_ALL_FOLDERS_FN.store(collapse as *const () as usize, Ordering::Release);
+        LAST_GUILD.store(9, Ordering::Relaxed);
+        for (channel, expected) in [(40, 0), (41, 1), (42, 1)] {
+            // SAFETY: the test collapse function never dereferences the client.
+            unsafe { select_channel(std::ptr::dangling_mut(), channel) };
+            assert_eq!(CALLS.load(Ordering::Relaxed), expected);
+        }
+        LAST_GUILD.store(9, Ordering::Relaxed);
+        EXPANDED.lock().unwrap().insert(7);
+        state::ingest("READY", r#"{"user":{"id":"1","username":"nobody"}}"#);
+        assert_eq!(LAST_GUILD.load(Ordering::Relaxed), 0);
+        assert!(EXPANDED.lock().unwrap().is_empty());
+        SHARED_CLIENT.store(false, Ordering::Release);
+        COLLAPSE_ALL_FOLDERS_FN.store(0, Ordering::Release);
+        settings_model::remove(enabled);
+        settings_model::remove(close);
+        state::reset();
+    }
+
+    #[test]
     fn folder_options_distinguish_expanded_folders_from_ungrouped_servers() {
         use FolderAction::{CollapseAll, Expand};
         let folders = serde_json::json!([
@@ -704,7 +765,14 @@ mod tests {
         let id = (-4i64) as u64;
         let closed = BTreeSet::new();
         let open = BTreeSet::from([id]);
-        assert_eq!(folder_action(&folders, 12, &open, true, false, false), None);
+        assert_eq!(
+            folder_action(&folders, 12, &open, true, false, false),
+            Some(CollapseAll)
+        );
+        assert_eq!(
+            folder_action(&serde_json::Value::Null, 12, &open, true, false, false),
+            None
+        );
         assert_eq!(folder_action(&folders, 9, &closed, true, false, false), None);
         assert_eq!(
             folder_action(&folders, 11, &open, true, false, false),
@@ -719,10 +787,7 @@ mod tests {
             Some(Expand(id, false))
         );
         assert_eq!(folder_action(&folders, 10, &open, false, false, true), None);
-        assert_eq!(
-            folder_action(&folders, 10, &closed, false, true, false),
-            Some(Expand(id, false))
-        );
+        assert_eq!(folder_action(&folders, 10, &closed, false, true, false), None);
     }
 
     #[test]
