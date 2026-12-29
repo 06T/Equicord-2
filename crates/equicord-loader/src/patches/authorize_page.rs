@@ -89,7 +89,7 @@ fn locate(image: &Image) -> Result<Found, String> {
 extern "C-unwind" fn open_url_detour(url: *const u8, len: usize, app: *mut c_void) {
     // SAFETY: Phoenix passes the &str it is about to open.
     let link = std::str::from_utf8(unsafe { std::slice::from_raw_parts(url, len) }).ok();
-    if link.is_some_and(cloud::take_redirect) {
+    if link.is_some_and(cloud::take_redirect) || link.is_some_and(super::open_in_app::open_short_link) {
         return;
     }
     // SAFETY: set before the entry is patched.

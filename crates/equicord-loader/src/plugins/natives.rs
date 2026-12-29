@@ -220,6 +220,9 @@ fn open_external(args: &Value) -> Result<Value, String> {
     if !valid_scheme {
         return Err("openExternal requires a URL with an allowed scheme".to_owned());
     }
+    if crate::patches::open_in_app::open_short_link(&url) {
+        return Ok(Value::Null);
+    }
     let url = crate::patches::open_in_app::rewrite(&url).unwrap_or(url);
     // Keep discord:// deep links inside the running Phoenix .app bundle instead of
     // letting LaunchServices route them to Discord Stable. GPUI's open_url cannot pick the app.

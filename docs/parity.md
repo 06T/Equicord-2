@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 247 are partial, 13 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 248 are partial, 12 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -201,6 +201,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | normalizeMessageLinks | Native hook on Phoenix's URL join helper rewrites canary.discord.com and ptb.discord.com to discord.com for channel and message links across Windows, Linux and macOS. Live Canary and PTB copy checks remain open. |
 | notificationTitle | skips focused, silent, muted and disabled guild alerts. Adds a separate notification after a Phoenix alert, so duplicates remain possible. Reply titles are English only |
 | onePingPerDM | reads existing unread DMs on startup and reconnect, including lazy group DMs. The silent flag also suppresses desktop notifications and alwaysPlaySound can duplicate Phoenix audio |
+| openInApp | Native and plugin URL openers handle direct HTTPS links for all seven services. Spotify and Steam short links resolve off the UI thread with up to five redirects and fall back to the original URL. Redirect tests use fixtures. Live launches and connected accounts remain unverified. |
 | openInMpv | targets the selected attachment when the menu supplies its ID, otherwise uses the first video. Missing openOnClick and the video hover button |
 | orbolayBridge | uses voice member nicknames and waits for late user records. Disconnect still sends a gateway voice state update without invoking Phoenix's native leave action |
 | partyMode | typing confetti and a fading combo counter use a local timeout. Printable keys still count when text focus is unknown. Missing sounds and screen shake. Needs live verification on Windows arm64, Linux arm64 and Intel Mac |
@@ -301,7 +302,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | f8break | Pauses the web client in DevTools. |
 | instantScreenshare | Voice join uses native mute and deafen controls. The shortcut can stop a stream already active in a call or server when the current user's voice update arrives, even without a stream creation event. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
-| openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |
 | petpet | Windows Stable 2.0.102170 shows User, URL and Image in chat. Settings offer 64, 128 or 256 px, 20, 50 or 100 ms per frame and a server avatar preference. Typed flags override these defaults. Enter after /petpet dismisses slash suggestions, User uses native mentions and a pasted HTTPS URL works directly. Both generated GIFs and the tester manually sent them. Check smaller composer widths. Hand frames require network access. |
 | profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
