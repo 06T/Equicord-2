@@ -9487,9 +9487,12 @@ fn better_search_maps_filters_pages_and_opens_only_hits() {
                             await click("complete:embedType:");
                             await click("complete:embedType:image");
                             equicord.storage.set("completed", equicord.storage.get("last").children[0].value);
+                            await click("query", "fixture embedType:   vi");
+                            await click("complete:embedType:video");
+                            equicord.storage.set("spaced", equicord.storage.get("last").children[0].value);
                             await click("query", "slop:101");
                             await click("search");
-                            await click("query", "fixture slop:0 mentionEveryone:false embedType:image repliedToUserId:12345678901234567");
+                            await click("query", 'fixture "literal slop:4 inside" slop: 0 mentionEveryone: FALSE embedType:image repliedToUserId: 12345678901234567');
                             await Promise.all([click("search"), click("search")]);
                             await click("next");
                             await click("jump:33");
@@ -9513,6 +9516,7 @@ fn better_search_maps_filters_pages_and_opens_only_hits() {
     let calls = state["calls"].as_array().unwrap_or_else(|| panic!("{state}"));
     assert_eq!(calls.len(), 2);
     assert_eq!(state["completed"], "fixture embedType:image ");
+    assert_eq!(state["spaced"], "fixture embedType:video ");
     let results = state["last"]["children"].as_array().unwrap().last().unwrap();
     assert_eq!(results["children"][0]["flexShrink"], 0);
     assert_eq!(results["children"][0]["minHeight"], 36);
@@ -9520,7 +9524,7 @@ fn better_search_maps_filters_pages_and_opens_only_hits() {
     assert_eq!(
         calls[0]["query"],
         json!({
-            "content": "fixture", "slop": 0, "mention_everyone": false, "embed_type": "image",
+            "content": "fixture \"literal slop:4 inside\"", "slop": 0, "mention_everyone": false, "embed_type": "image",
             "replied_to_user_id": "12345678901234567", "channel_id": "11", "limit": 25, "offset": 0
         })
     );

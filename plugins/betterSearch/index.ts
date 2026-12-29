@@ -17,8 +17,22 @@ const filterValues: Record<string, string[]> = {
     embedType: ["image", "video", "gif", "sound", "article"],
 };
 
+const searchTokens = /"(?:\\.|[^"\\])*"?|\S+/g;
+
+function completionToken(input: string) {
+    const tokens = [...input.matchAll(searchTokens)];
+    const last = tokens.at(-1)?.[0] ?? "";
+    if (last.startsWith('"')) return "";
+    const value = /\s$/.test(input) ? "" : last;
+    const previous = tokens.at(value ? -2 : -1);
+    if (previous && filters.some(key => previous[0].toLowerCase() === key.toLowerCase() + ":")) {
+        return input.slice(previous.index);
+    }
+    return value;
+}
+
 function suggestions(input: string) {
-    const token = input.split(/\s/).at(-1)?.toLowerCase();
+    const token = completionToken(input).replace(/\s+/g, "").toLowerCase();
     if (!token) return [];
     const [prefix, value] = token.split(":");
     if (value === undefined) return filters.filter(key => key.toLowerCase().startsWith(prefix)).map(key => key + ":");
@@ -30,7 +44,9 @@ function suggestions(input: string) {
 function parseSearch(text: string) {
     const query: Record<string, string | boolean | number> = {};
     const content: string[] = [];
-    for (const token of text.trim().split(/\s+/)) {
+    const tokens = text.match(searchTokens) ?? [];
+    for (let i = 0; i < tokens.length; i++) {
+        const token = tokens[i];
         const separator = token.indexOf(":");
         const name = separator > 0 && filters.find(key => key.toLowerCase() === token.slice(0, separator).toLowerCase());
         if (!name) {
@@ -38,7 +54,7 @@ function parseSearch(text: string) {
             continue;
         }
         const key = name.replace(/[A-Z]/g, c => "_" + c.toLowerCase());
-        const raw = token.slice(separator + 1);
+        const raw = token.slice(separator + 1) || tokens[++i];
         if (!raw) throw new Error("Missing value for " + name);
         if (name === "includeNsfw" || name === "mentionEveryone") {
             if (!/^(true|false)$/i.test(raw)) throw new Error(name + " requires true or false.");
@@ -131,7 +147,7 @@ function search(channelId?: string | null) {
             if (action.startsWith("complete:")) {
                 const choice = action.slice(9);
                 if (!suggestions(input).includes(choice)) return;
-                input = input.replace(/\S+$/, choice + (choice.endsWith(":") ? "" : " "));
+                input = input.slice(0, -completionToken(input).length) + choice + (choice.endsWith(":") ? "" : " ");
                 completing = true;
                 modal.update({ body: body() });
                 return;
@@ -214,7 +230,7 @@ const nativeFilters = new Map<string, [string, RegExp]>([
 definePlugin({
     gatewayBefore: {
         "equicord:search-filters"({ content }: { content: string; }) {
-            const tokens = content.match(/"(?:\\.|[^"\\])*"?|\S+/g) ?? [];
+            const tokens = content.match(searchTokens) ?? [];
             const text: string[] = [];
             const params: [string, string][] = [];
             for (let i = 0; i < tokens.length; i++) {
