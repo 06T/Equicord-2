@@ -28472,9 +28472,27 @@ fn keep_current_channel_restores_on_switch_and_waits_for_the_guild() {
     let thread = r#"{"id":"45","guild_id":"20","type":11,"parent_id":"21"}"#;
     state::ingest("THREAD_CREATE", thread);
     rig.after("THREAD_CREATE", thread);
+    rig.after("equicord:channel-select", r#"{"channelId":"21","guildId":"@favorites"}"#);
+    let ready = r#"{"user":{"id":"600"},"guilds":[]}"#;
+    state::ingest("READY", ready);
+    rig.after("READY", ready);
+    state::ingest("GUILD_CREATE", guild);
+    rig.after("GUILD_CREATE", guild);
+    rig.after("equicord:channel-select", r#"{"channelId":"33","guildId":"@me"}"#);
+    let ready = r#"{"user":{"id":"700"},"guilds":[]}"#;
+    state::ingest("READY", ready);
+    rig.after("READY", ready);
+    state::ingest("CHANNEL_CREATE", dm);
+    rig.after("CHANNEL_CREATE", dm);
     assert_eq!(
         CHANNELS.lock().unwrap().as_slice(),
-        [json!(["21", "20"]), json!(["33", null]), json!(["45", "20"])]
+        [
+            json!(["21", "20"]),
+            json!(["33", null]),
+            json!(["45", "20"]),
+            json!(["21", "20"]),
+            json!(["33", null])
+        ]
     );
     state::reset();
 }
