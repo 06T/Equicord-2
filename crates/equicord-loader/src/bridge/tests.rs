@@ -4813,6 +4813,20 @@ fn block_keywords_drops_matching_messages_and_renders_regex_helper() {
 }
 
 #[test]
+fn no_blocked_messages_migrates_the_notification_preference() {
+    let mut rig = Rig::new();
+    let old = "plugins.NoBlockedMessages.ignoreMessages";
+    let new = "plugins.NoBlockedMessages.disableNotifications";
+    settings_model::remove(new);
+    settings_model::set(old, true);
+    rig.builtin("NoBlockedMessages");
+    assert!(settings_model::get_or(new, false));
+    assert!(settings_model::value(old).is_none());
+    settings_model::remove(new);
+    settings_model::remove(old);
+}
+
+#[test]
 fn no_blocked_messages_filters_blocked_ignored_replies_and_overrides() {
     let mut rig = Rig::new();
     settings_model::set("plugins.NoBlockedMessages.alsoHideIgnoredUsers", true);
@@ -4895,8 +4909,18 @@ fn no_blocked_messages_filters_blocked_ignored_replies_and_overrides() {
     })
     .to_string();
     assert!(matches!(rig.before("MESSAGE_CREATE", &reply), Some(Verdict::Drop)));
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"channel_id":"10","id":"306","author":{"id":"500"},"content":"spoiler"}"#,
+    );
+    let cached = r#"{"channel_id":"10","id":"307","author":{"id":"400"},"message_reference":{"message_id":"306"}}"#;
+    assert!(matches!(rig.before("MESSAGE_CREATE", cached), Some(Verdict::Drop)));
     settings_model::set("plugins.BlockKeywords.ignoreBlockedMessages", false);
     assert!(matches!(rig.before("MESSAGE_CREATE", &reply), Some(Verdict::Pass)));
+    assert!(matches!(rig.before("MESSAGE_CREATE", cached), Some(Verdict::Pass)));
+    rig.after("MESSAGE_DELETE_BULK", r#"{"ids":["m1"]}"#);
+    let deleted = r#"{"channel_id":"10","id":"308","author":{"id":"400"},"message_reference":{"message_id":"m1"}}"#;
+    assert!(matches!(rig.before("MESSAGE_CREATE", deleted), Some(Verdict::Pass)));
     settings_model::set("plugins.BlockKeywords.enabled", false);
     settings_model::put("plugins.BlockKeywords.blockedWords", json!(""));
     settings_model::set("plugins.BlockKeywords.ignoreBlockedMessages", true);
