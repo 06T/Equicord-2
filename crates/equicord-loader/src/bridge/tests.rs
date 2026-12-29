@@ -17593,6 +17593,11 @@ fn ghosted_rechecks_filtered_dms_without_waiting_for_another_message() {
     assert_eq!(counter()["meta"]["badge"], 1);
     assert_eq!(counter()["meta"]["tooltip"], "Group");
     rig.before("equicord:send", r#"{"channelId":"456","content":"hello"}"#);
+    assert_eq!(counter()["hidden"], false);
+    rig.after(
+        "MESSAGE_CREATE",
+        r#"{"id":"124","channel_id":"456","author":{"id":"100"},"content":"hello"}"#,
+    );
     assert_eq!(counter()["hidden"], true);
     rig.disable("Ghosted");
     crate::api::state::reset();
@@ -18173,13 +18178,28 @@ fn batch8_content_warning_ghosted_drafts_and_collections_plugins() {
     rig.disable("ContentWarning");
     assert_eq!(display("spider"), Display::Original);
 
-    // Ghosted tracks unanswered DM and clears once user replies in that DM
+    let badge = || {
+        extensions::visible_for_slot("server_list")
+            .into_iter()
+            .find(|entry| entry.owner == "Ghosted")
+            .map(|entry| entry.meta["badge"].clone())
+    };
     rig.after(
         "MESSAGE_CREATE",
-        r#"{"id":"m2","channel_id":"dm1","author":{"id":"200","bot":false},"content":"hello?"}"#,
+        r#"{"id":"2","channel_id":"dm1","author":{"id":"200","bot":false},"content":"hello?"}"#,
     );
+    rig.pump();
+    assert_eq!(badge(), Some(json!(1)));
     let reply = json!({ "channelId": "dm1", "content": "hey sorry!", "nonce": "3" }).to_string();
     let _ = rig.before("equicord:send", &reply);
+    rig.pump();
+    assert_eq!(badge(), Some(json!(1)));
+    rig.after(
+        "MESSAGE_CREATE",
+        r#"{"id":"3","channel_id":"dm1","author":{"id":"100"},"content":"hey sorry!"}"#,
+    );
+    rig.pump();
+    assert_eq!(badge(), None);
 
     crate::api::state::reset();
 }
