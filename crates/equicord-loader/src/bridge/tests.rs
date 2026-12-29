@@ -4700,6 +4700,37 @@ fn client_side_block_history_respects_guild_filters_and_unload() {
         rig.pump();
         assert_eq!(state::message_override(id).is_some_and(|row| row.hidden), hidden);
     }
+    let mut reply = json!({
+        "type": 19, "channel_id":"11", "guild_id":"11", "author":{"id":"201"},
+        "message_reference":{"message_id":"1011"}
+    });
+    for mode in ["displayText", "hideReply"] {
+        let key = "plugins.ClientSideBlock.blockedReplyDisplay";
+        settings_model::put(key, json!(mode));
+        rig.engine.handle(Task::Setting(key.to_owned()));
+        let Some(Verdict::Replace(data)) = rig.before("MESSAGE_CREATE", &reply.to_string()) else {
+            panic!("missing cached reply filter for {mode}");
+        };
+        let result: Value = serde_json::from_str(&data).unwrap();
+        if mode == "displayText" {
+            assert_eq!(result["referenced_message"]["content"], "↓ Replying to blocked message");
+            assert!(!data.contains("fixture"));
+        } else {
+            assert!(result.get("referenced_message").is_none());
+            assert!(result.get("message_reference").is_none());
+        }
+    }
+    reply["message_reference"]["type"] = json!(1);
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &reply.to_string()),
+        Some(Verdict::Pass)
+    ));
+    reply["message_reference"]["type"] = json!(0);
+    reply["referenced_message"] = Value::Null;
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &reply.to_string()),
+        Some(Verdict::Pass)
+    ));
     rig.disable("ClientSideBlock");
     assert!(!state::message_override(1011).is_some_and(|row| row.hidden));
 }
