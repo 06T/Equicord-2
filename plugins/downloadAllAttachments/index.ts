@@ -16,7 +16,7 @@ const MAX_ZIP_BYTES = 1024 ** 3;
 
 function downloadAll(message: Record<string, any>) {
     const { id, attachments } = message as { id: string; attachments: Record<string, any>[]; };
-    if (attachments.reduce((sum, a) => sum + a.size, 0) > MAX_ZIP_BYTES)
+    if (attachments.reduce((sum, a) => sum + Math.max(0, Number(a.size) || 0), 0) > MAX_ZIP_BYTES)
         return showToast?.("These attachments are too large to zip. Save them one by one instead.", "critical");
 
     const files = attachments.map(file => ({

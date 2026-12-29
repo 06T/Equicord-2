@@ -14655,26 +14655,42 @@ fn download_all_attachments_only_offers_original_urls_when_enabled() {
     let proxy = "https://media.discordapp.net/attachments/1/2/img.png";
     let original = "https://cdn.discordapp.com/attachments/1/2/img.png";
     let key = "plugins.DownloadAllAttachments.downloadAllFileTypes";
-    for (id, all, size) in [(11, false, 40 << 20), (12, true, 40 << 20), (13, true, (1 << 30) + 1)] {
+    for (id, all, size) in [
+        (11, false, 40 << 20),
+        (12, true, 40 << 20),
+        (13, true, (1 << 30) + 1),
+    ] {
         settings_model::set(key, all);
         let message = id.to_string();
+        let mut attachments =
+            vec![json!({"filename":"img.png", "size":size, "proxy_url":proxy, "url":original})];
+        if size > 1 << 30 {
+            attachments.push(json!({"filename":"extra.png","proxy_url":proxy}));
+        }
         crate::api::state::ingest(
             "MESSAGE_CREATE",
             &json!({
-                "id":message, "channel_id":"10", "attachments":[
-                    {"filename":"img.png", "size":size, "proxy_url":proxy, "url":original}
-                ]
+                "id":message, "channel_id":"10", "attachments":attachments
             })
             .to_string(),
         );
         resolve_nodes(POPOVER, 10, id, visible_for_slot(POPOVER));
         rig.pump();
-        rig.click(POPOVER, OWNER, OWNER, json!({"channelId":"10", "messageId":message}));
+        rig.click(
+            POPOVER,
+            OWNER,
+            OWNER,
+            json!({"channelId":"10", "messageId":message}),
+        );
         let request = REQUEST.lock().unwrap().take();
         if size > 1 << 30 {
             assert!(request.is_null());
         } else {
-            let urls = if all { json!([proxy, original]) } else { json!([proxy]) };
+            let urls = if all {
+                json!([proxy, original])
+            } else {
+                json!([proxy])
+            };
             assert_eq!(request, json!([message, [{"name":"img.png", "urls":urls}]]));
         }
     }
