@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 246 are partial, 14 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 247 are partial, 13 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -128,6 +128,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | friendCodes | Lists, creates and revokes friend codes in settings and a modal opened from the header or toolbox. Open panels share updates and show copy confirmation on the selected code. The native Add Friend tab has no embedded panel. Local verification history — The toolbox panel lists, creates and copies codes and requires confirmation to revoke all. Mock tests cover duplicate clicks, cancel, errors, retry and unload. Check native layout on Stable. No Add Friend panel integration. |
 | friendTags | Search &tags in FrequentQuickSwitcher or the standalone tag picker. Results include friends and DM contacts. The standalone picker also opens profiles. Phoenix's native switcher has no tag filter. Local verification history — Settings and toolbox searches combine &tags across friends and DMs. Bridge tests cover duplicates, unknown users and stale clicks. Check live navigation and cleanup. Native quick switcher integration is missing. |
 | fullSearchContext | Windows and Linux x64 search results use the selected channel and message for jump, copy text, message ID, link, author ID and profile actions. Native reply and forward are missing. No arm64 hook or live check. |
+| fullVcPfp | Voice tiles request 1024 px avatars from Phoenix and use QuickCSS to fill the tile. The three avatar calls are pinned on Windows, Linux and macOS. Full tile coverage and speaking animation need live checks. |
 | gameActivityToggle | The user area button and Windows toolbox checkbox reflect and update the synced game activity setting. Right-click the panel button for Spotify accounts. |
 | ghosted | DM icons follow question edits. Deleting the latest DM rechecks the previous cached message. The filtered list opens DMs and clears individual entries or all entries. Group DM placement still needs a live check. Local verification history — DM row decorator and native list with open, individual clear and Clear All are present. Bridge tests pass for group clearing, replay, edits, deletion, account isolation and modal behavior. Stable DM and group row placement and interaction remain unverified. |
 | gifCollections | Image menus target the selected attachment. Collection covers and rows use video thumbnails when available and keep the original sharing link. The browser supports sending, inserting with GifPaste, rename, move, copy, remove and delete. No video playback or inline collection context menus. Local verification history — Windows Stable 2.0.102170 verified animated category tiles under native Favourites and Trending, search, separate Saved content, hold for Edit and Delete, drag reordering and opening a folder. The two-column collection view has a back arrow and hover stars. Adding and removing a test GIF was verified in native Favourites. Copy and Move were exercised before simplifying the item menu. Video preview conversion needs FFmpeg. Verify other scales, accounts with no favourites and supported hosted video. |
@@ -298,7 +299,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | Plugin | Web feature |
 | --- | --- |
 | f8break | Pauses the web client in DevTools. |
-| fullVcPfp | Native QuickCSS targets call tile avatars and their image corners. Full tile coverage needs a visual check. No high-resolution image replacement or speaking avatar variant. |
 | instantScreenshare | Voice join uses native mute and deafen controls. A configurable in-app shortcut requests a stream or stops the current user's stream. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
 | openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |

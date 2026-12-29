@@ -256,6 +256,7 @@ fn on_attach() {
         status.push(patches::volume_booster::install(host));
         status.push(patches::block_krisp::install(host));
         status.push(patches::unlocked_avatar_zoom::install(host));
+        status.push(patches::full_vc_pfp::install(host));
         status.push(patches::no_mosaic::install(host));
         status.push(patches::no_onboarding_delay::install(host));
         status.extend(patches::never_pause_previews::install(host));

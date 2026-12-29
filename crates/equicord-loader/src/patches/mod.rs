@@ -44,6 +44,7 @@ pub mod fix_codeblock_gap;
 pub mod fix_spotify_embeds;
 pub mod font_loader;
 pub mod force_owner_crown;
+pub mod full_vc_pfp;
 pub mod gate;
 pub mod gateway;
 pub mod gif_paste;
