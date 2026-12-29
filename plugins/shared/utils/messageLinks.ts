@@ -10,7 +10,7 @@ export function linkedChannel(channelId: string) {
 export function messageLinks(content: string) {
     const links = new Map<string, string>();
     if (!content.includes("/channels/")) return links;
-    const text = content.replace(/\|\|[\s\S]*?(?:\|\||$)|\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60[^\x60\n]*\x60/g, " ");
+    const text = content.replace(/\|\|[\s\S]*?(?:\|\||$)|\x60{3}[\s\S]*?(?:\x60{3}|$)|\x60{2}[^\n]*?\x60{2}|\x60[^\x60\n]*\x60/g, " ");
     for (const [, channelId, messageId] of text.matchAll(/(?<![<\\])https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/(?:\d{17,20}|@me)\/(\d{17,20})\/(\d{17,20})\b/g)) {
         if (!links.has(messageId)) links.set(messageId, channelId);
         if (links.size === 5) break;

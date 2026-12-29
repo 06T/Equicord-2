@@ -9416,6 +9416,14 @@ fn linked_previews_share_requests_and_respect_source_edits() {
             .find(|e| e.owner == plugin)
             .map(|e| e.meta["node"].clone())
     };
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        &json!({"id":"103","channel_id":CHANNEL.to_string(),"content":format!("``example ` {link}``"),"author":{"id":"300"}}).to_string(),
+    );
+    render(103);
+    rig.pump();
+    assert!(render(103).is_none());
+    assert_eq!(CALLS.load(Ordering::Relaxed), 0);
     for id in 100..=102 {
         crate::api::state::ingest("MESSAGE_CREATE",&json!({"id":id.to_string(),"channel_id":CHANNEL.to_string(),"content":format!("{link} {link}"),"author":{"id":"300"}}).to_string());
         render(id);
