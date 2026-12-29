@@ -33,6 +33,7 @@ const NOTIFICATION_LABELS: Record<number, string> = {
 };
 
 const guildSettings = new Map<string, GuildNotifState>();
+let generation = 0;
 
 function getState(guildId: string): GuildNotifState {
     return guildSettings.get(guildId) ?? {
@@ -74,15 +75,19 @@ function findFolderForGuild(guildId: string): { id: string; name: string; guildI
     return null;
 }
 
-async function patchGuilds(guildIds: string[], patch: Record<string, any>, label: string): Promise<void> {
+async function patchGuilds(session: number, guildIds: string[], patch: Partial<GuildNotifState>, label: string): Promise<void> {
     let changed = 0;
-    for (const guildId of guildIds) {
+    for (const guildId of new Set(guildIds)) {
+        if (session !== generation) return;
+        const current = getState(guildId);
+        if (Object.entries(patch).every(([key, value]) => current[key as keyof GuildNotifState] === value)) continue;
         try {
             await RestAPI.patch({ url: `/users/@me/guilds/${guildId}/settings`, body: patch });
+            if (session !== generation) return;
             ingestEntry({ guild_id: guildId, ...patch });
             changed++;
         } catch {
-            // Continue updating remaining guilds in the folder.
+            if (session !== generation) return;
         }
     }
     showToast?.(`${label} (${changed} ${changed === 1 ? "server" : "servers"}).`, changed > 0 ? "success" : "info");
@@ -93,6 +98,7 @@ const notificationSettingsContext: NavContextMenuPatchCallback = (children, { gu
     const folder = findFolderForGuild(guildId);
     if (!folder || folder.guildIds.length === 0) return;
 
+    const session = generation;
     const states = folder.guildIds.map(id => ({ id, state: getState(id) }));
     const unmutedIds = states.filter(s => !s.state.muted).map(s => s.id);
     const mutedIds = states.filter(s => s.state.muted).map(s => s.id);
@@ -114,7 +120,7 @@ const notificationSettingsContext: NavContextMenuPatchCallback = (children, { gu
             id: "vc-folderNotifications-muteFolder",
             label: "Mute Folder",
             onClick() {
-                void patchGuilds(unmutedIds, { muted: true }, `Muted ${folder.name}`);
+                void patchGuilds(session, unmutedIds, { muted: true }, `Muted ${folder.name}`);
             },
         });
     }
@@ -123,14 +129,14 @@ const notificationSettingsContext: NavContextMenuPatchCallback = (children, { gu
             id: "vc-folderNotifications-unmuteFolder",
             label: "Unmute Folder",
             onClick() {
-                void patchGuilds(mutedIds, { muted: false }, `Unmuted ${folder.name}`);
+                void patchGuilds(session, mutedIds, { muted: false }, `Unmuted ${folder.name}`);
             },
         });
     }
 
     const changeNotif = (target: UserNotificationSetting) => {
         const targets = states.filter(s => s.state.message_notifications !== target).map(s => s.id);
-        void patchGuilds(targets, { message_notifications: target }, `Updated notifications for ${folder.name}`);
+        void patchGuilds(session, targets, { message_notifications: target }, `Updated notifications for ${folder.name}`);
     };
 
     const toggleSuppression = (kind: "everyone" | "role") => {
@@ -141,7 +147,7 @@ const notificationSettingsContext: NavContextMenuPatchCallback = (children, { gu
         const body = kind === "everyone"
             ? { suppress_everyone: !current }
             : { suppress_roles: !current };
-        void patchGuilds(targets, body, `Updated suppression for ${folder.name}`);
+        void patchGuilds(session, targets, body, `Updated suppression for ${folder.name}`);
     };
 
     group.push({
@@ -204,6 +210,7 @@ definePlugin({
 
     gateway: {
         READY(data: Record<string, any>) {
+            generation++;
             guildSettings.clear();
             const settings = data?.user_guild_settings;
             const entries = Array.isArray(settings) ? settings : settings?.entries;
@@ -217,6 +224,7 @@ definePlugin({
     },
 
     stop() {
+        generation++;
         guildSettings.clear();
     },
 });

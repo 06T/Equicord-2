@@ -29422,6 +29422,27 @@ fn parity_e_and_f_plugins_run_their_core_paths() {
     assert!(out.contains("vc-folderNotifications-unmuteFolder"));
     assert!(out.contains("Folder Notifications (Mixed)"));
     assert!(out.contains("vc-folderNotifications-notificationSettings"));
+    rest.lock().unwrap().clear();
+    let mute_folder = |rig: &mut Rig| {
+        rig.click(
+            "context_menu",
+            "FolderNotificationSettings",
+            "vc-folderNotifications-muteFolder",
+            json!({"target":"guild-context","guildId":"9001"}),
+        );
+        rig.pump();
+    };
+    mute_folder(&mut rig);
+    mute_folder(&mut rig);
+    {
+        let calls = rest.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["path"], "/users/@me/guilds/9002/settings");
+        assert_eq!(calls[0]["body"], json!({"muted":true}));
+    }
+    rig.after("READY", r#"{"user_guild_settings":[]}"#);
+    mute_folder(&mut rig);
+    assert_eq!(rest.lock().unwrap().len(), 1);
     rig.after(
         "READY",
         r#"{"user_guild_settings":[{"guild_id":"9001","muted":true},{"guild_id":"9002","muted":true}]}"#,
