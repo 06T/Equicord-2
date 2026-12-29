@@ -27414,7 +27414,7 @@ fn timezones_picker_searches_saves_and_clears_a_local_zone() {
                         options.onAction("save");
                     }
                 });
-                return {close:options.onClose,update:next => equicord.storage.set("picker",next.body)};
+                return {native:true,close:options.onClose,update:next => equicord.storage.set("picker",next.body)};
             }}}
         });
         "#,
@@ -27435,6 +27435,7 @@ fn timezones_picker_searches_saves_and_clears_a_local_zone() {
     let data = rig.storage("Timezones");
     assert_valid_ui_node(&data["picker"], "Timezones");
     assert_eq!(data["timezones-local-map"][user], "America/New_York");
+    assert_eq!(data["vencord-timezones"][user], "America/New_York");
     state::ingest(
         "MESSAGE_CREATE",
         &json!({"id":"42","channel_id":"23","author":{"id":user},"timestamp":"2024-01-01T01:00:00Z"}).to_string(),
@@ -27448,6 +27449,7 @@ fn timezones_picker_searches_saves_and_clears_a_local_zone() {
     assert!(tooltip.as_str().unwrap().contains("2023"), "{tooltip}");
     click(&mut rig);
     assert_eq!(rig.storage("Timezones")["timezones-local-map"], json!({}));
+    assert_eq!(rig.storage("Timezones")["vencord-timezones"], json!({}));
     settings_model::remove("plugins.Timezones.useDatabase");
     state::reset();
 }
