@@ -30162,13 +30162,25 @@ fn permission_rows_copy_the_clicked_role_or_member_id() {
         ]
         .concat(),
     );
-    let menu = json!({"navId":"channel-context","navIds":["channel-context"],"channelId":"20","guildId":"10","children":[[{"id":"mute-channel","native":0}]]});
+    state::ingest("CHANNEL_CREATE", r#"{"id":"21","type":1}"#);
+    for (channel, expected) in [("20", true), ("21", false)] {
+        for nav in ["user-context", "channel-context"] {
+            let menu = json!({"navId":nav,"navIds":[nav],"channelId":channel,"userId":"12","children":[[]]});
+            let result = rig.before("equicord:context-menu-patch", &menu.to_string());
+            assert_eq!(
+                matches!(result, Some(Verdict::Replace(rows)) if rows.contains("perm-viewer-permissions")),
+                expected,
+                "{nav} in {channel}"
+            );
+        }
+    }
+    let menu = json!({"navId":"channel-context","navIds":["channel-context"],"channelId":"20","children":[[{"id":"mute-channel","native":0}]]});
     rig.before("equicord:context-menu-patch", &menu.to_string());
     rig.click(
         "context_menu",
         "PermissionsViewer",
         "perm-viewer-permissions",
-        json!({"target":"channel-context","channelId":"20","guildId":"10"}),
+        json!({"target":"channel-context","channelId":"20"}),
     );
     rig.pump();
     let modal = rig.storage("PermissionsViewer");
