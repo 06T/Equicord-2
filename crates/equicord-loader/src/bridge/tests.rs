@@ -23756,6 +23756,7 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
         .iter()
         .find(|(_, code)| code.starts_with("// @name FullSearchContext\n"))
         .unwrap();
+    settings_model::remove("plugins.FullSearchContext.enabled");
     settings_model::set("plugins.SearchReply.enabled", true);
     rig.load(
         plugin,
