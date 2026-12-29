@@ -30,6 +30,8 @@ pub mod better_youtube_embeds;
 pub mod block_krisp;
 pub mod blur_nsfw;
 pub mod bypass_pin_prompt;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod channel_badges;
 #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub mod channel_tabs;
 pub mod cleaner_channel_groups;

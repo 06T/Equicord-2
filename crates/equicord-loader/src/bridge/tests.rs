@@ -29982,6 +29982,33 @@ fn prepare_option_fills_display_names_down_to_the_choices() {
 }
 
 #[test]
+fn channel_badges_configure_rows_and_remove_them_on_stop() {
+    static LAST: std::sync::Mutex<Value> = std::sync::Mutex::new(Value::Null);
+    let mut rig = Rig::new();
+    plugins::natives::register("setChannelBadges", |args| {
+        *LAST.lock().unwrap() = args.clone();
+        Ok(json!(true))
+    });
+    settings_model::set("plugins.ChannelBadges.showVoiceBadge", false);
+    settings_model::put("plugins.ChannelBadges.textBadgeLabel", json!("Chat"));
+    settings_model::put("plugins.ChannelBadges.textBadgeColor", json!("#ff8800"));
+    rig.builtin("ChannelBadges");
+    let settings = LAST.lock().unwrap().clone();
+    assert_eq!(settings[0]["0"], json!({"text":"Chat","color":"#ff8800"}));
+    assert!(settings[0].get("2").is_none());
+    assert_eq!(settings[0]["11"]["text"], "Thread");
+    assert_eq!(settings[0]["nsfw"]["color"], "#e91e63");
+    assert_eq!(settings[1], false);
+    assert!(!crate::plugin_api::extensions::all_entries().iter().any(|entry| entry.owner == "ChannelBadges"));
+    rig.disable("ChannelBadges");
+    assert_eq!(*LAST.lock().unwrap(), json!([null]));
+    plugins::natives::register("setChannelBadges", |_| Ok(json!(false)));
+    for key in ["showVoiceBadge", "textBadgeLabel", "textBadgeColor"] {
+        settings_model::remove(&format!("plugins.ChannelBadges.{key}"));
+    }
+}
+
+#[test]
 fn channel_badges_read_the_current_thread_state() {
     use crate::plugin_api::extensions;
     let mut rig = Rig::new();
