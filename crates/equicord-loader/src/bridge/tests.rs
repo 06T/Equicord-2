@@ -21403,6 +21403,26 @@ fn batch13_dev_banner_quickswitcher_home_typing_and_client_tweaks() {
     assert_valid_ui_node(&dev_ui, "DiscordDevBanner.format");
     let banner = || crate::plugin_api::user_area::dev_banner_text().unwrap_or_default();
     assert_eq!(banner(), "{equicordIcon} Equicord 1.2.3 (012345678)");
+    rig.ui_action(
+        "DiscordDevBanner",
+        "format",
+        "set-format",
+        Some("{discordIcon}{devbannerIcon} {equicordIcon}{newline}{clientIcon} {electronIcon}{chromiumIcon} {unknown}"),
+    );
+    let preview = rig.render_ui("DiscordDevBanner", "format").unwrap();
+    let rows = &preview["children"];
+    for (line, names) in [
+        (2, ["discord", "devbanner", "equicord"]),
+        (3, ["client", "electron", "chromium"]),
+    ] {
+        for (index, name) in names.into_iter().enumerate() {
+            let icon = &rows[line]["children"][index];
+            let path = format!("equicord/devbanner/{name}.svg");
+            assert_eq!(icon["icon"], path);
+            assert!(crate::components::artwork::has(&path));
+        }
+    }
+    assert_eq!(rows[3]["children"][3]["text"], "{unknown}");
     assert!(
         !crate::plugin_api::extensions::all_entries()
             .into_iter()
@@ -21414,7 +21434,10 @@ fn batch13_dev_banner_quickswitcher_home_typing_and_client_tweaks() {
         "set-format",
         Some("{buildChannel} {buildNumber} ({buildHash}){newline}{clientName} {clientVersion}"),
     );
-    assert_eq!(banner(), "Stable 123456 (abc12345)\nDiscord Phoenix v2.0.123456");
+    assert_eq!(
+        banner(),
+        "Stable 123456 (abc12345)\nDiscord Phoenix v2.0.123456"
+    );
     rig.disable("DiscordDevBanner");
     assert_eq!(crate::plugin_api::user_area::dev_banner_text(), None);
     plugins::natives::register("getDebugInfo", plugins::natives::get_debug_info);

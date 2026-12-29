@@ -8,11 +8,11 @@ const DEFAULT_FMT = "{equicordIcon} Equicord {equicordVersion} ({equicordHash})"
 let formatError: string | null = null;
 let active = false;
 
-function formatBanner(template: string, keepIconTokens = false): string {
+function formatBanner(template: string): string {
     const info = getDebugInfo?.();
     const shortHash = info?.gitHash ? info.gitHash.slice(0, 9) : "unknown";
     const channel = info?.buildChannel || "Phoenix";
-    const formatted = template
+    return template
         .replace(/\{buildChannel\}/g, channel === "ptb" ? "PTB" : channel[0].toUpperCase() + channel.slice(1))
         .replace(/\{buildNumber\}/g, info?.clientVersion?.split(".").pop() || "Unknown")
         .replace(/\{buildHash\}/g, info?.buildId?.split("-")[0].slice(0, 9) || "Unknown")
@@ -27,14 +27,6 @@ function formatBanner(template: string, keepIconTokens = false): string {
         .replace(/\{electronVersion\}/g, "N/A (GPUI)")
         .replace(/\{chromiumVersion\}/g, "N/A (GPUI)")
         .replace(/\\n|\{newline\}/g, "\n");
-    if (keepIconTokens) return formatted;
-    return formatted
-        .replace(/\{discordIcon\}/g, "◈")
-        .replace(/\{devbannerIcon\}/g, "⚙")
-        .replace(/\{equicordIcon\}/g, "◆")
-        .replace(/\{clientIcon\}/g, "▣")
-        .replace(/\{electronIcon\}/g, "⚛")
-        .replace(/\{chromiumIcon\}/g, "◎");
 }
 
 const settingVariables = [
@@ -90,7 +82,17 @@ const settings = definePluginSettings({
                         color: "muted",
                     },
                     { type: "text", text: "Preview:", color: "muted" },
-                    { type: "text", text: formatBanner(current), color: "text" },
+                    ...formatBanner(current).split("\n").map((line): Equicord.UiNode => ({
+                        type: "row",
+                        gap: 5,
+                        align: "center",
+                        wrap: true,
+                        children: line.split(/\{(discord|devbanner|equicord|client|electron|chromium)Icon\}/)
+                            .flatMap((part, index): Equicord.UiNode[] => {
+                                if (index % 2) return [{ type: "icon", icon: `equicord/devbanner/${part}.svg`, size: 14 }];
+                                return part.trim() ? [{ type: "text", text: part.trim(), weight: 600 }] : [];
+                            }),
+                    })),
                     {
                         type: "input",
                         id: "dev-banner-fmt",
@@ -119,7 +121,7 @@ const settings = definePluginSettings({
 
 function showBanner() {
     active = true;
-    setDevBanner?.(formatBanner(settings.store.format, true));
+    setDevBanner?.(formatBanner(settings.store.format));
 }
 
 definePlugin({
