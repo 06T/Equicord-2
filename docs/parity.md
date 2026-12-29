@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 249 are partial, 11 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 250 are partial, 10 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -213,6 +213,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | pinIcon | Bridge test confirms pinned and unpinned cached messages render correctly without gateway events. Check Stable placement in the header versus the upstream top-right icon and live pin toggles. |
 | platformIndicators | message and profile icon tooltips need live verification. colorMobileIndicator does not change the native avatar status mask |
 | previewMessage | The button follows the selected channel in bridge tests. Check channel switching on Stable. Attachment previews and arm64 support are missing. |
+| profileSets | Main and Server presets store cached text, nicknames, colors, display name styles, avatar decorations, nameplates and the main profile's primary guild. The toolbox and profile action support local editing, ordering and JSON transfer. Missing pending editor changes, media, profile effects, custom status and a settings tab. |
 | questify | alerts for newly excluded Quests support filtering, sound and volume. Missing native Quests page changes, mobile video compatibility, pause prevention, interrupted Quest resumption, autoCompleteQuestCombinations and hideNonAutoCompletableQuests |
 | quickReply | Ctrl+Up/Down picks a reply and Shift selects edits in a separate text modal. Uses cached messages and roles. Missing native composer integration, scrolling to targets and tracking native replies or edits |
 | quickThemeSwitcher | A fixture checks modifier reload, unrelated shortcuts, same-count file replacements, cycling and cleanup. Verify native key delivery, theme changes and persistence on Stable. Recent ordering uses the supplied list order. |
@@ -303,7 +304,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | f8break | Pauses the web client in DevTools. |
 | instantScreenshare | Voice join uses native mute and deafen controls. The shortcut can stop a stream already active in a call or server when the current user's voice update arrives, even without a stream creation event. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
-| profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
 | themeAttributes | no per element attributes: no data-tab-id on tabs, no data-author-id, data-author-username or data-is-self on messages, no per avatar --avatar-url vars; only sets root CSS vars for your own user id, name and avatar |

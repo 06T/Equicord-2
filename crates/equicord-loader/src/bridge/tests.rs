@@ -17636,6 +17636,71 @@ fn batch9_server_profile_tone_color_and_quote_plugins() {
 }
 
 #[test]
+fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile() {
+    let mut rig = Rig::new();
+    settings_model::set("plugins.ProfileSets.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ProfileSets\n"))
+        .unwrap();
+    rig.load(
+        "ProfileSets",
+        &[
+            "let panel; ((equicord) => {",
+            code,
+            r#"
+            })({
+                ...equicord,
+                definePlugin(plugin) {
+                    equicord.definePlugin({...plugin, async start() {
+                        await plugin.start();
+                        plugin.toolboxActions["Open Profile Sets"]();
+                        await panel.onAction("save");
+                        await panel.onAction("section:server");
+                        await panel.onAction("save");
+                    }});
+                },
+                stores: {
+                    ...equicord.stores,
+                    activeChannelId: () => "10",
+                    channel: () => ({guild_id:"20"}),
+                    me: () => ({id:"30", global_name:"Main", primary_guild:{identity_guild_id:"40"}}),
+                    profile: (_, guild) => ({
+                        user_profile: {bio:"Global", accent_color:123},
+                        user: {avatar_decoration_data:{sku_id:"50", asset:"flower"},
+                            display_name_styles:{font_id:1, effect_id:2, colors:[9]}},
+                        guild_member_profile: guild === "20" ? {bio:"Local", theme_colors:[1,2]} : null,
+                        guild_member: {nick:"Nickname", collectibles:{nameplate:{sku_id:"60", asset:"stars"}}}
+                    })
+                },
+                ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                    panel = options;
+                    return {close(){}, update(){}};
+                }}},
+                dataStore: {...equicord.dataStore, async get() { return []; },
+                    async set(key, items) { equicord.storage.set(key, items[0]); }}
+            });
+            "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    let stored = rig.storage("ProfileSets");
+    let main = &stored["ProfilePresets_v2_Main:30"];
+    let server = &stored["ProfilePresets_v2_Server:30"];
+    assert_eq!(main["globalName"], "Main");
+    assert_eq!(main["primaryGuildId"], "40");
+    assert_eq!(main["accentColor"], 123);
+    assert_eq!(main["avatarDecoration"]["skuId"], "50");
+    assert_eq!(server["globalName"], "Nickname");
+    assert_eq!(server["themeColors"], json!([1, 2]));
+    assert_eq!(server["nameplate"]["skuId"], "60");
+    assert_eq!(server["displayNameStyles"]["fontId"], 1);
+    assert!(server["primaryGuildId"].is_null() && server["avatarDecoration"].is_null());
+    rig.disable("ProfileSets");
+}
+
+#[test]
 fn batch9_gateway_and_rest_plugins_watching_typing_unreads_friends_connections_and_profilesets() {
     let mut rig = Rig::new();
     crate::api::state::reset();
