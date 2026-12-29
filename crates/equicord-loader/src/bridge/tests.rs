@@ -19787,6 +19787,12 @@ fn more_user_tags_combines_bot_and_role_badges_and_clears_the_header_rule() {
     };
     assert!(rule());
     assert_eq!(badges(&mut rig), [json!("BOT"), json!("Helper")]);
+    for (permissions, label) in [("8", "Admin"), ("8192", "Helper")] {
+        let change = json!({"guild_id":"55","role":{"id":"77","permissions":permissions}}).to_string();
+        state::ingest("GUILD_ROLE_UPDATE", &change);
+        rig.after("GUILD_ROLE_UPDATE", &change);
+        assert_eq!(badges(&mut rig), [json!("BOT"), json!(label)]);
+    }
     settings_model::set(hide, true);
     rig.engine.handle(Task::Setting(hide.to_owned()));
     assert_eq!(badges(&mut rig), [json!("Helper")]);
