@@ -25107,6 +25107,44 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
 }
 
 #[test]
+fn better_role_context_offers_native_editing_only_for_manageable_guilds() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    crate::api::state::ingest(
+        "READY",
+        &json!({
+            "user": {"id":"1","username":"test"},
+            "guilds": [
+                {"id":"100", "owner_id":"1", "roles":[{"id":"200","name":"Staff","icon":"shield"}]},
+                {"id":"101", "owner_id":"2", "roles":[{"id":"201","name":"Staff"}]}
+            ]
+        })
+        .to_string(),
+    );
+    rig.builtin("BetterRoleContext");
+    let edit = crate::plugin_api::extensions::all_entries()
+        .into_iter()
+        .find(|item| item.owner == "BetterRoleContext" && item.id == "vc-edit-role")
+        .unwrap();
+    assert_eq!(edit.meta["nativeAction"], "editRole");
+    for (guild, role, allowed) in [("100", "200", true), ("101", "201", false), ("100", "201", false)] {
+        let menu = json!({
+            "navId":"dev-context", "guildId":guild, "roleId":role,
+            "rows":[{"owner":"BetterRoleContext","target":"dev-context","id":"vc-edit-role"}], "answers":{}
+        });
+        let Some(Verdict::Replace(data)) =
+            rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string())
+        else {
+            panic!()
+        };
+        let answers = serde_json::from_str::<Value>(&data).unwrap();
+        assert_eq!(answers["answers"]["BetterRoleContext"]["vc-edit-role"].is_object(), allowed);
+    }
+    rig.disable("BetterRoleContext");
+    crate::api::state::reset();
+}
+
+#[test]
 fn role_members_use_the_server_list_and_fall_back_to_cached_roles_on_error() {
     use crate::api::{rest, state};
     use crate::components::plugin_modal::OPENED;

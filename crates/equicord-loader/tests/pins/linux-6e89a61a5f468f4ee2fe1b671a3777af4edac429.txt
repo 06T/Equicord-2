@@ -176,6 +176,7 @@ context_menu.builders.guild = 0x102b48c2
 context_menu.builders.message = 0xe9b692a
 context_menu.builders.search = 0xb642b99
 context_menu.builders.user = 0x12161aad
+context_menu.edit_role_callback = 0x1ae3f8d0
 context_menu.header.click = 0xdb4c01d
 context_menu.header.icon_offset = 0x496
 context_menu.header.reserve = 0x12a1f4c7

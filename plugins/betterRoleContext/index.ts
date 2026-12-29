@@ -56,20 +56,19 @@ definePlugin({
                 icon: "icons/Pencil.svg",
                 id: "vc-edit-role",
                 label: "Edit Role",
+                nativeAction: "editRole",
+                before: "Copy Role ID",
                 render(context) {
                     const target = roleTarget(context);
                     if (!target || !PermissionStore.can(PermissionsBits.MANAGE_ROLES, target.guild)) return null;
-                    return {
-                        onClick() {
-                            openExternal?.(`discord://-/guilds/${target.guildId}/roles/${target.role.id}`);
-                        },
-                    };
+                    return {};
                 },
             }),
             addContextMenuItem("dev-context", {
                 icon: "icons/PaintPalette.svg",
                 id: "vc-copy-role-color",
                 label: "Copy Role Color",
+                before: "Copy Role ID",
                 render(context) {
                     const target = roleTarget(context);
                     if (!target) return null;
@@ -95,7 +94,7 @@ definePlugin({
                             const { role } = target;
                             const url = `https://cdn.discordapp.com/role-icons/${role.id}/${role.icon}.${settings.store.roleIconFileFormat}`;
                             openModal({
-                                body: { type: "image", src: url, width: 128, height: 128 },
+                                body: { type: "image", src: url.replace("cdn.discordapp.com", "media.discordapp.net"), width: 128, height: 128 },
                                 footer: [{ label: "Open in Browser", variant: "secondary", action: "open" }],
                                 onAction: action => action === "open" && openExternal?.(url),
                             });

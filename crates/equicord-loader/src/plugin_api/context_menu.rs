@@ -1813,6 +1813,30 @@ fn transform_menu_slice(
             let is_submenu = ext.meta["children"].as_array().is_some_and(|c| !c.is_empty());
             let entry = if is_submenu {
                 unsafe { build_submenu_entry(item_new, cb_target, &ext.owner, &ext.id, "", 0, label, &ext.meta) }
+            } else if ext.meta["nativeAction"] == "editRole" {
+                let Some(("roleId", role)) = details.subject else {
+                    continue;
+                };
+                let Some(&vtable) = EDIT_ROLE_CALLBACK.get() else {
+                    continue;
+                };
+                if !extensions::is_snowflake(ctx.guild_id) || !extensions::is_snowflake(role) {
+                    continue;
+                }
+                let callback = gpui::allocate(8, 32).cast::<[u64; 4]>();
+                if callback.is_null() {
+                    continue;
+                }
+                let mut entry = MenuEntry([0; ENTRY_LIMIT]);
+                entry.0[..8].copy_from_slice(&2u64.to_ne_bytes());
+                entry.0[16..24].copy_from_slice(&(callback as usize).to_ne_bytes());
+                entry.0[24..32].copy_from_slice(&vtable.to_ne_bytes());
+                // SAFETY: Phoenix owns this Rc with two counts followed by the verified guild and role captures.
+                unsafe {
+                    callback.write([1, 1, ctx.guild_id, role]);
+                    build_menu_item(item_new, label, &ext.meta, entry.0[ITEM_OFFSET..].as_mut_ptr());
+                }
+                entry
             } else {
                 unsafe { build_action_entry(item_new, cb_target, &ext.owner, &ext.id, label, &ext.meta) }
             };
@@ -2526,6 +2550,107 @@ const OUTSIDE_CODE_CALLS: Callees = Callees {
 };
 
 static ROLE_CALLBACKS: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
+static EDIT_ROLE_CALLBACK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+#[cfg(target_arch = "x86_64")]
+fn locate_edit_role_callback(image: &Image, item_new: usize) -> Result<usize, String> {
+    use crate::patches::locate::functions_referencing;
+
+    let menus = functions_referencing(image, b"ROLE_MENTION_OPEN_IN_SERVER_SETTINGS");
+    let copy = functions_referencing(image, b"COPY_ID_ROLE");
+    let called = |op| match op {
+        Op::Call(Target::Direct(at)) => Some(at),
+        Op::Call(Target::Slot(slot)) => image.slot(slot, Slots::InCode),
+        _ => None,
+    };
+    let mut candidates = HashSet::new();
+    for menu in menus {
+        let Some((start, end)) = image.function_bounds(menu) else {
+            continue;
+        };
+        let mut builders = Vec::new();
+        let mut copies_role = false;
+        flow::walk::<()>(image, start, end, |ins, state| {
+            if let Some(callee) = called(ins.op) {
+                if copy.contains(&callee) && state.argument(1) == Value::Argument(3) {
+                    copies_role = true;
+                }
+                if state.argument(4) == Value::Argument(2) && state.argument(5) == Value::Argument(3) {
+                    builders.push(callee);
+                }
+            }
+            ControlFlow::Continue(())
+        });
+        if !copies_role {
+            continue;
+        }
+        for builder in builders {
+            let Some((from, to)) = image.function_bounds(builder) else {
+                continue;
+            };
+            if !image.callees(builder, Callees::CODE_CALLS).contains(&item_new) {
+                continue;
+            }
+            let mut captures = None;
+            let mut stored = false;
+            flow::walk::<()>(image, from, to, |ins, state| {
+                match ins.op {
+                    Op::Call(_)
+                        if state.argument(0) == Value::Argument(4) && state.argument(1) == Value::Argument(5) =>
+                    {
+                        captures = called(ins.op);
+                    }
+                    Op::Store { mem, src, size: 8, .. }
+                        if mem.base.is_some_and(|reg| state.value(reg) == Value::Argument(0)) =>
+                    {
+                        let value = state.operand(src);
+                        if mem.accessed() == 16 && captures.is_some() && value == Value::Returned(captures) {
+                            stored = true;
+                        }
+                        if stored
+                            && mem.accessed() == 24
+                            && let Value::Address(vt) = value
+                        {
+                            candidates.insert(vt);
+                        }
+                    }
+                    _ => {}
+                }
+                ControlFlow::Continue(())
+            });
+        }
+    }
+    let [vt] = candidates.into_iter().collect::<Vec<_>>()[..] else {
+        return Err("no unique Edit Role callback".into());
+    };
+    let call = image.slot(vt + 40, Slots::InCode).ok_or("missing Edit Role handler")?;
+    if image.read_uint(vt, 8) != Some(0)
+        || image.read_uint(vt + 8, 8) != Some(16)
+        || image.read_uint(vt + 16, 8) != Some(8)
+        || image.slot(vt + 24, Slots::InCode) != Some(call)
+        || image.slot(vt + 32, Slots::InCode) != Some(call)
+    {
+        return Err("unexpected Edit Role capture layout".into());
+    }
+    let (start, end) = image.function_bounds(call).ok_or("missing Edit Role bounds")?;
+    let verified = flow::walk(image, start, end, |ins, state| {
+        if let Op::Call(_) | Op::Jump(Target::Slot(_)) = ins.op {
+            return ControlFlow::Break([0, 8].into_iter().enumerate().all(|(i, offset)| {
+                state.argument(i + 1)
+                    == Value::Loaded {
+                        from: Holder::Argument(0),
+                        offset,
+                        size: 8,
+                    }
+            }));
+        }
+        ControlFlow::Continue(())
+    });
+    if verified != Some(true) {
+        return Err("unrecognized Edit Role handler".into());
+    }
+    Ok(vt)
+}
 
 fn locate_role_callbacks(image: &Image, item_new: usize) -> Result<Vec<usize>, String> {
     let mut callbacks = Vec::new();
@@ -4408,6 +4533,12 @@ pub fn install(image: &Image) -> String {
         }
         Err(err) => hooked.push(format!("role menu off: {err}")),
     }
+    match locate_edit_role_callback(image, menu_item_new) {
+        Ok(callback) => {
+            let _ = EDIT_ROLE_CALLBACK.set(callback);
+        }
+        Err(err) => hooked.push(format!("Edit Role off: {err}")),
+    }
     let search = locate_search_menu(image, entry_size).map(|(target, offset)| {
         SEARCH_IDS.store(offset, Ordering::Release);
         target
@@ -4998,6 +5129,10 @@ mod tests {
             pins.address("builders.search", search);
             pins.pin("search_ids_offset", Offset(ids));
             pins.address("rows.menu_item_new", menu_item_new);
+            pins.address(
+                "edit_role_callback",
+                locate_edit_role_callback(&image, menu_item_new).unwrap(),
+            );
             for (i, callback) in locate_role_callbacks(&image, menu_item_new)
                 .unwrap()
                 .into_iter()

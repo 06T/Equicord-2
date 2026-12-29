@@ -1553,6 +1553,7 @@ declare const equicord: {
                 requires?: "guild" | "channel" | "user" | "message" | "message-deleted" | "message-history" | "message-edits" | "message-diff";
                 labelWhenDiffDisabled?: string;
                 nativeIcon?: "history" | "eye";
+                nativeAction?: "editRole";
                 children?: readonly Equicord.ContextMenuChildItem[];
                 onClick?: (event: Equicord.UiClickEvent) => void;
                 /** Asked once each time the menu opens, on the JS thread while Phoenix waits up to 100 ms. Null hides the row. */
