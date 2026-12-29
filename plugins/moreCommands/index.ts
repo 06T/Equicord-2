@@ -4,7 +4,7 @@ import { canvas, decode, encodeGif, encodePng } from "@api/Images";
 import { RestAPI } from "@api/RestAPI";
 import { definePluginSettings, migratePluginSettings } from "@api/Settings";
 import { UserStore } from "@api/Stores";
-import { commandImage } from "@utils/commandImage";
+import { commandImageFrames } from "@utils/commandImage";
 import { Devs, EquicordDevs } from "@utils/constants";
 import { getDebugInfo } from "@utils/native";
 import definePlugin, { OptionType } from "@utils/types";
@@ -204,7 +204,7 @@ async function saveFriendCloud(users: CloudUser[], token: number) {
     const width = Math.max(...layers.map(item => item.x + item.width)) + 8;
     const height = Math.max(...layers.map(item => item.y + item.height)) + 8;
     const bytes = await encodePng(await canvas(width, height, layers));
-    if (generation === token) await saveBytes("friendcloud.png", bytes);
+    if (generation === token) await saveBytes("affinities-cloud.png", bytes);
 }
 
 function calculateAffinityScore(affinity: Record<string, any>): number {
@@ -671,18 +671,29 @@ const coreCommands: Equicord.SlashCommand[] = [
         async execute(opts, ctx) {
             try {
                 const token = generation;
-                const image = await commandImage(ctx.channel.id);
-                if (!image) return;
+                const source = await commandImageFrames(ctx.channel.id);
+                if (!source?.frames.length) return;
+                const [image] = source.frames;
                 const w = findOption(opts, "width", undefined);
                 const h = findOption(opts, "height", undefined);
                 const width = w ?? (h === undefined ? image.width : Math.round(image.width * h / image.height));
                 const height = h ?? (w === undefined ? image.height : Math.round(image.height * w / image.width));
-                if (![width, height].every(n => Number.isInteger(n) && n > 0) || width * height > 4096 ** 2 || Math.max(width, height) > 65535) {
-                    throw new Error("Invalid GIF dimensions. Use positive dimensions up to 16 megapixels.");
+                if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 65535) || width * height * source.frames.length > 4096 ** 2) {
+                    throw new Error("Use positive GIF dimensions up to 16 megapixels across all frames.");
                 }
-                const frame = await canvas(width, height, [{ image, x: 0, y: 0, width, height }]);
-                const bytes = await encodeGif([frame]);
-                if (generation === token) await saveBytes("image.gif", bytes);
+                const frames: Equicord.ImageFrame[] = [];
+                for (const frame of source.frames) {
+                    if (token !== generation) return;
+                    if (frame.width === width && frame.height === height) {
+                        frames.push(frame);
+                        continue;
+                    }
+                    const resized = await canvas(width, height, [{ image: frame, x: 0, y: 0, width, height }]);
+                    frames.push({ ...resized, delay: frame.delay });
+                }
+                const bytes = await encodeGif(frames);
+                const name = source.name.split(/[\\/]/).pop()?.replace(/\.[^.]+$/, "") || "converted";
+                if (generation === token) await saveBytes(name + ".gif", bytes);
             } catch (error) {
                 sendBotMessage(ctx.channel.id, { content: String(error) });
             }
