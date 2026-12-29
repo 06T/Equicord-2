@@ -16758,6 +16758,21 @@ fn favorite_emoji_first_targets_the_clicked_emoji_and_orders_alias_choices() {
             assert!(answer.is_null());
         }
     }
+    for (alias, target) in [
+        ("cheer", "<:happy:123456789012345678>"),
+        ("cheer", "<a:renamed:123456789012345678>"),
+        ("cheer", "<:plain:223456789012345678>"),
+    ] {
+        rig.ui_action(plugin, "aliases", "draftAlias", Some(alias));
+        rig.ui_action(plugin, "aliases", "draftEmoji", Some(target));
+        rig.ui_action(plugin, "aliases", "add", None);
+    }
+    let editor = rig.render_ui(plugin, "aliases").unwrap();
+    assert_eq!(
+        editor["children"][0]["children"][0]["text"],
+        ":cheer: → <a:renamed:123456789012345678>"
+    );
+    assert_eq!(editor["children"][1]["type"], "divider");
     frecency::reset();
     crate::api::state::reset();
 }
