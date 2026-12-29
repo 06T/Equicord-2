@@ -27082,7 +27082,9 @@ fn github_repos_switches_and_sorts_groups_inside_each_profile() {
         })({
             ...equicord,
             native: { ...equicord.native, openExternal: url => equicord.storage.set("opened",url) },
-            stores: { ...equicord.stores, profile: id => ({ connected_accounts: id.endsWith("4") ? [] : [{ type:"github", name:"person" }] }) },
+            stores: { ...equicord.stores, profile: id => ({ connected_accounts: id.endsWith("4") ? [] : [
+                { type:"github", name:id.endsWith("2") && equicord.storage.get("opened") ? "other" : "person" }
+            ] }) },
         }, async url => {
             equicord.storage.set("requested", true);
             const group = url.split("/")[4];
@@ -27094,7 +27096,7 @@ fn github_repos_switches_and_sorts_groups_inside_each_profile() {
                 url.includes("/repos?") ? Array.from({length:count}, (_, i) => ({
                     name:"repo"+i, description:"Project "+i, html_url:"https://github.com/"+group+"/repo"+i,
                     language:"Rust", stargazers_count:i
-                })) : {login:"person",public_repos:30,avatar_url:"https://example.org/person.png"};
+                })) : {login:group,public_repos:30,avatar_url:"https://example.org/person.png"};
             return {ok:true, json:async()=>data};
         });
         "#,
@@ -27155,6 +27157,13 @@ fn github_repos_switches_and_sorts_groups_inside_each_profile() {
     dispatch_ext_action("profile_tab", plugin, &id, rows[1]["action"].as_str().unwrap(), None);
     rig.pump();
     assert_eq!(rig.storage(plugin)["opened"], "https://github.com/zeta/repo2");
+    test_age_tabs(user);
+    test_tabs(user);
+    rig.pump();
+    let tabs = test_tabs(user).0;
+    let rows = &tabs[0].1["children"];
+    assert_eq!(rows[0]["children"][1]["label"], "Most repos");
+    assert_eq!(rows[1]["action"], "open:https://github.com/other/repo0");
     let metadata = ["plugins.GitHubRepos.showLanguage", "plugins.GitHubRepos.showStars"];
     for key in metadata {
         settings_model::set(key, false);
