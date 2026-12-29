@@ -5461,6 +5461,25 @@ fn desktop_message_notifications_fall_back_to_cards_and_skip_muted_dms() {
 }
 
 #[test]
+fn i_love_spam_migrates_legacy_plugin_names() {
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ILoveSpam\n"))
+        .unwrap();
+    for name in ["IloveSpam", "iLoveSpam"] {
+        let mut rig = Rig::new();
+        let old = format!("plugins.{name}.enabled");
+        settings_model::remove("plugins.ILoveSpam.enabled");
+        settings_model::set(&old, true);
+        rig.loaded.push("ILoveSpam".into());
+        rig.engine.load(parse(code, false).unwrap());
+        assert!(settings_model::get_or("plugins.ILoveSpam.enabled", false));
+        assert!(!settings_model::get_or(&old, false));
+        settings_model::remove("plugins.ILoveSpam.enabled");
+    }
+}
+
+#[test]
 fn i_love_spam_preserves_high_flags_and_scrubs_cached_replies() {
     use crate::api::state;
 
@@ -5494,6 +5513,8 @@ fn i_love_spam_preserves_high_flags_and_scrubs_cached_replies() {
                 "id":"300", "channel_id":id, "content":"test",
                 "author":{"id":"200","public_flags":flags | (1 << 20)},
                 "referenced_message":{"author":{"id":"201","flags":1048577}},
+                "interaction_metadata":{"target_user":{"id":"203","flags":1048577},
+                    "triggering_interaction_metadata":{"user":{"id":"204","public_flags":1048578}}},
                 "mentions":[{"id":"202","public_flags":1048576}]
             })
             .to_string(),
@@ -5503,6 +5524,12 @@ fn i_love_spam_preserves_high_flags_and_scrubs_cached_replies() {
     let message = state::query("message", "11", "300");
     assert_eq!(message["author"]["public_flags"], flags);
     assert_eq!(message["referenced_message"]["author"]["flags"], 1);
+    let meta = &message["interaction_metadata"];
+    assert_eq!(meta["target_user"]["flags"], 1);
+    assert_eq!(
+        meta["triggering_interaction_metadata"]["user"]["public_flags"],
+        2
+    );
     assert_eq!(message["mentions"][0]["public_flags"], 0);
     assert_eq!(message["content"], "test");
     assert_eq!(

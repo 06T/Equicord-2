@@ -1,4 +1,5 @@
 import { updateMessage } from "@api/MessageUpdater";
+import { migratePluginSettings } from "@api/Settings";
 import { MessageStore } from "@api/Stores";
 import { Devs } from "@utils/constants";
 import definePlugin from "@utils/types";
@@ -24,7 +25,10 @@ function scrubMessage(msg: any): boolean {
     let changed = clearSpammerFlag(msg.author);
     if (clearSpammerFlag(msg.member?.user)) changed = true;
     if (clearSpammerFlag(msg.interaction?.user)) changed = true;
-    if (clearSpammerFlag(msg.interaction_metadata?.user)) changed = true;
+    for (let meta = msg.interaction_metadata; meta; meta = meta.triggering_interaction_metadata) {
+        if (clearSpammerFlag(meta.user)) changed = true;
+        if (clearSpammerFlag(meta.target_user)) changed = true;
+    }
     if (msg.referenced_message) {
         if (scrubMessage(msg.referenced_message)) changed = true;
     }
@@ -80,6 +84,8 @@ function scrubMerged(data: any): boolean {
     }
     return changed;
 }
+
+migratePluginSettings("ILoveSpam", "IloveSpam", "iLoveSpam");
 
 definePlugin({
     name: "ILoveSpam",
