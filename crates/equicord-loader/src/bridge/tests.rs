@@ -9103,6 +9103,20 @@ fn better_time_mention_offers_formats_for_the_last_expression() {
         .cloned()
         .unwrap();
     assert!(body["children"][1]["action"].as_str().unwrap().ends_with(":S>"));
+    let malformed = "@time UTC 2:5 and @time 03000 GMT and @time 12:15 GMT+25";
+    assert_eq!(rig.send(malformed), malformed);
+    let zoned = rig.send("Meet @time 0300 GMT+2, then @time UTC 02:45.");
+    assert_eq!(zoned.matches(":t>").count(), 2, "{zoned}");
+    rig.after("equicord:channel-select", r#"{"channelId":null}"#);
+    rig.pump();
+    assert!(
+        !extensions::list(Some("chat_button"), None)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["owner"] == "BetterTimeMention")
+    );
+    rig.after("equicord:channel-select", &json!({ "channelId": CHANNEL }).to_string());
     rig.after(
         "equicord:draft-change",
         &json!({ "channelId": CHANNEL, "draft": "@time UTC 29:99" }).to_string(),
