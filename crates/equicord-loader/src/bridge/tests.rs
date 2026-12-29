@@ -23218,8 +23218,14 @@ fn batch14_search_fix_toggle_video_theme_library_equissant_and_client_tweaks() {
 }
 
 #[test]
-fn better_youtube_embeds_updates_history_and_keeps_each_description() {
+fn better_youtube_embeds_keeps_player_urls_and_toggles_each_description() {
     let mut rig = Rig::new();
+    let source = builtin("BetterYouTubeEmbeds").unwrap();
+    assert_eq!(
+        source.search_terms,
+        ["YoutubeAdblock", "FixYoutubeEmbeds", "YoutubeDescription"]
+    );
+    assert_eq!(source.manifest["requiresRestart"], true);
     settings_model::set("plugins.BetterYouTubeEmbeds.youtubeDescription", true);
     rig.builtin("BetterYouTubeEmbeds");
     crate::api::state::ingest("MESSAGE_CREATE", &json!({
@@ -23229,16 +23235,21 @@ fn better_youtube_embeds_updates_history_and_keeps_each_description() {
     crate::plugin_api::message_accessories::resolve(91, 92, entries, || None);
     rig.pump();
     let mut message = json!({"embeds": [
-        {"type":"video","description":"🎤".repeat(20)},
+        {"type":"video","description":"🎤".repeat(10)},
         {"type":"video","rawDescription":"Long enough to need a separate button"},
         {"type":"video","description":"Another long video description"},
         {"type":"image","description":"Not a video"}
     ]});
     let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message.clone());
     assert_eq!(node["children"].as_array().unwrap().len(), 3);
-    assert_eq!(node["children"][0]["text"], "🎤".repeat(20));
+    assert_eq!(node["children"][0]["text"], "🎤".repeat(10));
+    assert_eq!(node["children"][1]["type"], "row");
     assert_eq!(node["children"][1]["action"], "91:93:1");
-    for (index, count) in [(1, 4), (2, 5), (1, 4)] {
+    for (index, first, second) in [
+        (1, "markdown", "text"),
+        (2, "markdown", "markdown"),
+        (1, "text", "markdown"),
+    ] {
         rig.after(
             "equicord:extension-action",
             &json!({
@@ -23249,15 +23260,16 @@ fn better_youtube_embeds_updates_history_and_keeps_each_description() {
         );
         rig.pump();
         let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message.clone());
-        assert_eq!(node["children"].as_array().unwrap().len(), count, "{node}");
+        assert_eq!(node["children"][1]["children"][0]["type"], first);
+        assert_eq!(node["children"][2]["children"][0]["type"], second);
     }
     message["embeds"][2]["description"] = json!("Replacement description for an edited message");
     let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message);
     assert_eq!(node["children"].as_array().unwrap().len(), 3);
-    assert_eq!(node["children"][2]["label"], "Replacement descript...");
+    assert_eq!(node["children"][2]["children"][0]["text"], "Replacement descript...");
     assert_eq!(
         crate::api::state::query("message", "91", "92")["embeds"][0]["video"]["url"],
-        "https://www.youtube-nocookie.com/embed/123456789ab?start=8"
+        "https://youtube.com/embed/123456789ab?start=8"
     );
 }
 

@@ -259,6 +259,19 @@ fn load() -> BTreeMap<String, Value> {
         Ok(bytes) => match serde_json::from_slice(&bytes) {
             Ok(mut values) => {
                 merge_message_logger(&mut values);
+                if !values.keys().any(|key| key.starts_with("plugins.BetterYouTubeEmbeds."))
+                    && ["plugins.FixYoutubeEmbeds.enabled", "plugins.YoutubeAdblock.enabled"]
+                        .iter()
+                        .any(|key| values.get(*key) == Some(&Value::Bool(true)))
+                {
+                    let descriptions =
+                        values.get("plugins.FixYoutubeEmbeds.youtubeDescription") == Some(&Value::Bool(true));
+                    values.insert("plugins.BetterYouTubeEmbeds.enabled".into(), Value::Bool(true));
+                    values.insert(
+                        "plugins.BetterYouTubeEmbeds.youtubeDescription".into(),
+                        Value::Bool(descriptions),
+                    );
+                }
                 return values;
             }
             Err(err) => {
@@ -569,6 +582,28 @@ pub(crate) mod tests {
                 }
             }
             let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn better_youtube_embeds_respects_existing_preferences() {
+        let home = Home::new("youtube-settings");
+        fs::create_dir_all(home.join("settings")).unwrap();
+        let path = home.join("settings/settings.json");
+        for old in ["FixYoutubeEmbeds", "YoutubeAdblock"] {
+            let mut values = serde_json::json!({
+                format!("plugins.{old}.enabled"): true,
+                "plugins.FixYoutubeEmbeds.youtubeDescription": true,
+            });
+            fs::write(&path, values.to_string()).unwrap();
+            let migrated = load();
+            assert_eq!(migrated["plugins.BetterYouTubeEmbeds.enabled"], true);
+            assert_eq!(migrated["plugins.BetterYouTubeEmbeds.youtubeDescription"], true);
+            values["plugins.BetterYouTubeEmbeds.enabled"] = Value::Bool(false);
+            fs::write(&path, values.to_string()).unwrap();
+            let existing = load();
+            assert_eq!(existing["plugins.BetterYouTubeEmbeds.enabled"], false);
+            assert!(!existing.contains_key("plugins.BetterYouTubeEmbeds.youtubeDescription"));
         }
     }
 
