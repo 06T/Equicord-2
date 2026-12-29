@@ -14791,6 +14791,32 @@ fn find_reply_checks_uncached_targets_and_discards_late_jumps() {
     );
     rig.pump();
     assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "14"]));
+    let include_author = "plugins.FindReply.includeAuthor";
+    settings_model::set(include_author, true);
+    rig.engine.handle(Task::Setting(include_author.to_owned()));
+    for id in ["13", "17"] {
+        crate::api::state::ingest(
+            "MESSAGE_CREATE",
+            &json!({"id":id,"channel_id":"50","author":{"id":"70"}}).to_string(),
+        );
+    }
+    render(17);
+    rig.pump();
+    rig.click(
+        POPOVER,
+        plugin,
+        plugin,
+        json!({"channelId":"50","messageId":"17","guildId":"9"}),
+    );
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["after"], "17");
+    rig.after(
+        "test:reply",
+        r#"{"id":"18","channel_id":"50","message_reference":{"message_id":"13"}}"#,
+    );
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "18"]));
+    settings_model::remove(include_author);
     settings_model::remove(key);
     crate::api::state::reset();
 }

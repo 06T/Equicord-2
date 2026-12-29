@@ -111,7 +111,12 @@ function compareSnowflakes(a: string, b: string): number {
     return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function findRepliesInList(allInput: Record<string, any>[], targetId: string, target?: Record<string, any>): Record<string, any>[] {
+function findRepliesInList(
+    allInput: Record<string, any>[],
+    targetId: string,
+    target?: Record<string, any>,
+    cached: Record<string, any>[] = [],
+): Record<string, any>[] {
     const all = allInput
         .filter(m => m && !m.deleted && typeof m.id === "string")
         .sort((a, b) => {
@@ -123,6 +128,9 @@ function findRepliesInList(allInput: Record<string, any>[], targetId: string, ta
 
     const targetAuthor = target?.author?.id;
     const byId = new Map<string, Record<string, any>>();
+    for (const m of cached) {
+        if (m?.id && !m.deleted) byId.set(m.id, m);
+    }
     for (const m of all) byId.set(m.id, m);
 
     const found: Record<string, any>[] = [];
@@ -144,7 +152,7 @@ function findRepliesInList(allInput: Record<string, any>[], targetId: string, ta
         if (!matched && settings.store.includeAuthor && targetAuthor) {
             const refId = other.message_reference?.message_id;
             const ref = other.referenced_message ?? (refId ? byId.get(refId) : undefined);
-            if (ref?.author?.id === targetAuthor) matched = true;
+            if (!ref?.deleted && ref?.author?.id === targetAuthor) matched = true;
         }
 
         if (matched && !seen.has(other.id)) {
@@ -203,7 +211,9 @@ definePlugin({
                                 query: { after: event.messageId, limit: 100 },
                             });
                             if (Array.isArray(res.body) && res.body.length > 0) {
-                                replies = findRepliesInList(res.body, event.messageId, target);
+                                if (pending !== request) return;
+                                const cached = settings.store.includeAuthor ? MessageStore.getMessages(event.channelId, 200) : [];
+                                replies = findRepliesInList(res.body, event.messageId, target, cached);
                             }
                         } catch {
                             // Fall through to "Couldn't find a reply."
