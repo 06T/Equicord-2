@@ -20568,10 +20568,10 @@ fn declutter_updates_boost_and_account_rows_independently() {
     ] {
         assert!(first.contains(selector), "{selector}");
     }
-    assert!(!first.contains("#account-inventory-menu") && !first.contains("#acct-orbs-row"));
+    assert!(!declutter_hides(&first, "#account-inventory-menu") && !first.contains("#acct-orbs-row"));
     settings_model::set(orbs, true);
     rig.engine.handle(Task::Setting(orbs.to_owned()));
-    assert!(css().contains("#account-inventory-menu"));
+    assert!(declutter_hides(&css(), "#account-inventory-menu"));
     for key in [badges, boost] {
         settings_model::set(key, false);
         rig.engine.handle(Task::Setting(key.to_owned()));
@@ -20581,7 +20581,7 @@ fn declutter_updates_boost_and_account_rows_independently() {
         assert!(second.contains(selector), "{selector}");
     }
     assert!(!second.contains("#boost-goal-row") && !second.contains("#acct-badges-row"));
-    assert!(!second.contains("#account-inventory-menu"));
+    assert!(!declutter_hides(&second, "#account-inventory-menu"));
     rig.disable("Declutter");
     assert!(css().is_empty());
     for key in [badges, orbs, boost] {
@@ -20758,6 +20758,7 @@ fn declutter_unregisters_an_empty_sheet_and_recreates_it_on_demand() {
         "removeClanTag",
         "alwaysShowUsername",
         "removeAudioMenus",
+        "removeServerBoostInfo",
     ];
     for option in options {
         settings_model::set(&format!("plugins.Declutter.{option}"), false);
@@ -20999,7 +21000,6 @@ fn declutter_defers_avatar_removal_to_decor() {
     rig.builtin("Declutter");
     assert_eq!(settings_model::value(REMOVE), Some(json!(false)));
 
-    // Starting Declutter clears a conflict. Toggling Decor later only disables the control.
     for (step, enabled) in [true, false, true, false].into_iter().enumerate() {
         settings_model::set(DECOR, enabled);
         rig.engine.handle(Task::Setting(DECOR.to_owned()));
@@ -21017,6 +21017,15 @@ fn declutter_defers_avatar_removal_to_decor() {
             rig.engine.handle(Task::Setting(REMOVE.to_owned()));
         }
         assert_eq!(settings_model::value(REMOVE), Some(json!(step > 0)));
+        let styles = crate::api::styles::list_styles();
+        let hidden = styles.as_array().unwrap().iter().any(|style| {
+            style["owner"] == "Declutter"
+                && style["css"]
+                    .as_str()
+                    .unwrap()
+                    .contains("#decoration-sprite")
+        });
+        assert_eq!(hidden, !enabled, "Decor enabled: {enabled}");
     }
     settings_model::remove(REMOVE);
     settings_model::remove(DECOR);
