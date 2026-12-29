@@ -859,8 +859,16 @@ function toggleBookmark(channelId: string) {
         else if (item.channelId !== channelId) next.push(item);
     }
     if (!exists) {
-        const guildId = ChannelStore.getChannel(channelId)?.guild_id ?? null;
-        next.push({ channelId, guildId, name: resolveChannelName(channelId) });
+        const channel = ChannelStore.getChannel(channelId);
+        let name = "Bookmark";
+        if (channelId.startsWith("__")) name = SPECIAL_PAGES[channelId]?.name ?? "Special Page";
+        else if (channel?.name) name = `#${channel.name}`;
+        else if (channel?.recipients || channel?.recipient_ids) {
+            const recipient = channel.recipients?.[0] ?? channel.recipient_ids?.[0];
+            const id = typeof recipient === "string" ? recipient : recipient?.id;
+            name = (id && UserStore.getUser(id)?.username) || recipient?.username || "Unknown User";
+        }
+        next.push({ channelId, guildId: channel?.guild_id ?? null, name });
     }
     settings.store.bookmarks = { ...settings.store.bookmarks, [accountKey()]: next };
 }

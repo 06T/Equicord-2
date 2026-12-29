@@ -21237,6 +21237,54 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
 }
 
 #[test]
+fn channel_tabs_name_new_bookmarks_without_renaming_saved_ones() {
+    use crate::api::state;
+    use crate::plugin_api::extensions;
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("READY", r#"{"user":{"id":"100"}}"#);
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"300000000000000321","type":0,"guild_id":"20","name":"general"}"#,
+    );
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"300000000000000322","type":1,"recipients":[{"id":"1","username":"nobody","global_name":"Display"}]}"#,
+    );
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"300000000000000323","type":0,"guild_id":"20"}"#,
+    );
+    let key = "plugins.ChannelTabs.bookmarks";
+    settings_model::put(key, json!({"100":[{"channelId":"123","name":"Saved"}]}));
+    plugins::natives::register("hasNativeChannelTabs", |_| Ok(Value::Bool(true)));
+    rig.builtin("ChannelTabs");
+    plugins::natives::register("hasNativeChannelTabs", |_| Ok(Value::Bool(false)));
+    rig.pump();
+    for id in [300000000000000321, 300000000000000322, 300000000000000323] {
+        extensions::record_active_channel(id);
+        rig.after("equicord:render-header-bar", "{}");
+        rig.after(
+            "equicord:extension-action",
+            r#"{"slot":"header_bar","owner":"ChannelTabs","id":"channel-bookmarks","action":"bookmark"}"#,
+        );
+        rig.pump();
+    }
+    let saved = settings_model::value(key).unwrap();
+    let names = saved["100"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| &v["name"])
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["Saved", "#general", "nobody", "Bookmark"]);
+    rig.disable("ChannelTabs");
+    settings_model::remove(key);
+    extensions::clear_active_channel();
+    state::reset();
+}
+
+#[test]
 fn channel_tabs_keep_bookmarks_without_a_second_tab_bar() {
     let mut rig = Rig::new();
     crate::api::state::reset();
