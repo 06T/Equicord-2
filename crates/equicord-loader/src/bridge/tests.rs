@@ -1578,6 +1578,8 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
                     options.onAction("copy-name");
                     options.onAction("copy-path");
                     options.onAction("copy-color");
+                    const copy = options.body.children[2].children.find(button => button.id === "copy-code");
+                    options.onAction(copy.action);
                 });
                 return {update({body}) { equicord.storage.set("preview", body.children[0].children); }};
             }}}
@@ -1600,7 +1602,8 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
             "link",
             "ClockPlus",
             "icons/ClockPlus.svg",
-            "#112233"
+            "#112233",
+            r##"const icon: Equicord.UiNode = { type: "icon", icon: "icons/ClockPlus.svg", size: 16, color: "#112233" };"##
         ])
     );
     let preview = state["preview"].as_array().unwrap();

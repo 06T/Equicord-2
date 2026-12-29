@@ -16,7 +16,7 @@ definePlugin({
         return {
             type: "stack", gap: 6, children: [
                 { type: "heading", title: "Features" },
-                { type: "text", text: "Preview icons in different sizes and colors, then copy their names or paths." },
+                { type: "text", text: "Preview icons in different sizes and colors, then copy their names, paths or plugin code." },
                 { type: "heading", title: "Special thanks" },
                 { type: "text", text: "krystalskullofficial._.\ndavr1\nsuffocate" },
             ],
@@ -61,6 +61,7 @@ definePlugin({
                                     { type: "button", id: "prev", label: "Previous", action: "prev" },
                                     { type: "color", id: "preview-color", value: color, action: "color" },
                                     { type: "button", id: "next", label: "Next", action: "next" },
+                                    { type: "button", id: "copy-code", label: "Copy Code", action: "copy-code" },
                                 ],
                             },
                         ],
@@ -81,7 +82,13 @@ definePlugin({
                             const index = colors.indexOf(color);
                             color = key === "next" ? colors[(index + 1) % colors.length] : colors[index > 0 ? index - 1 : colors.length - 1];
                         } else {
-                            const text = key === "copy-name" ? name : key === "copy-path" ? action : key === "copy-color" ? color : "";
+                            let text: string;
+                            if (key === "copy-name") text = name;
+                            else if (key === "copy-path") text = action;
+                            else if (key === "copy-color") text = color;
+                            else if (key === "copy-code") {
+                                text = `const icon: Equicord.UiNode = { type: "icon", icon: ${JSON.stringify(action)}, size: 16, color: ${JSON.stringify(color)} };`;
+                            } else return;
                             if (text && copyToClipboard?.(text)) showToast?.("Copied", "success");
                             return;
                         }
