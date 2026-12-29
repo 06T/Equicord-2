@@ -2974,11 +2974,16 @@
             const message = typeof args[0] === "string" ? args[0] : "";
             const source = /^\[([^\]]+)\]/.exec(message)?.[1] ?? manifest.name;
             if (filter.disableSpotifyLogger !== false && source === "Spotify") return;
+            const text = message.replace(/^\[[^\]]+\]\s*/, "");
             if (level === "warn" && (message === "Unable to determine render window for element"
+                || message === "Window state not initialized"
+                || text === "Tried getting Dispatch instance before instantiated"
                 || message === 'react-spring: The "interpolate" function is deprecated in v10 (use "to" instead)')) return;
-            if (level === "error" && (source === "RPCServer:WSS" && message.includes("EADDRINUSE")
-                || /^\S+ is not a valid locale\.$/.test(message))) return;
-            if (/^(?:Window state not initialized|AppCrashedFatalReport: getLastCrash not supported\.|Tried getting Dispatch instance before instantiated|Slow dispatch on |\[analytics\] failed to send analytics events query: )/.test(message)) return;
+            if (level === "error" && (source === "RPCServer:WSS" && text.startsWith("Error: ") && text.includes("EADDRINUSE")
+                || /^\S+ is not a valid locale\.$/.test(text)
+                || message.startsWith("[analytics] failed to send analytics events query: "))) return;
+            if (level === "log" && message === "AppCrashedFatalReport: getLastCrash not supported.") return;
+            if (level === "debug" && text.startsWith("Slow dispatch on ")) return;
             if (filter.disableLoggers && !(filter.allowLevel?.[level] ?? (level === "error"))) {
                 const allowed = filter.whitelistedLoggers ?? "GatewaySocket; Routing/Utils";
                 if (!allowed.split(";").some(name => name.trim() === source)) return;

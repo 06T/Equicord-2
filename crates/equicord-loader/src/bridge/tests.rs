@@ -23879,6 +23879,17 @@ fn console_janitor_filters_known_noise_without_silencing_other_errors() {
             ["warn", "Unable to determine render window for element"],
             ["error", "Unable to determine render window for element"],
             ["error", "xx-XX is not a valid locale."],
+            ["error", "[Locale] xx-XX is not a valid locale."],
+            ["warn", "Window state not initialized"],
+            ["error", "Window state not initialized"],
+            ["warn", "Window state not initialized after reload"],
+            ["warn", "[Dispatch] Tried getting Dispatch instance before instantiated"],
+            ["debug", "[Dispatch] Slow dispatch on READY"],
+            ["error", "Slow dispatch on READY"],
+            ["error", "[analytics] failed to send analytics events query: x"],
+            ["info", "[analytics] failed to send analytics events query: x"],
+            ["log", "AppCrashedFatalReport: getLastCrash not supported."],
+            ["error", "AppCrashedFatalReport: getLastCrash not supported."],
             ["log", "[Spotify] state"]
         ]) console[level](text, { toJSON() { logged.push(text); } });
         equicord.storage.set("logged", logged);
@@ -23890,7 +23901,12 @@ fn console_janitor_filters_known_noise_without_silencing_other_errors() {
         json!([
             "[RPCServer:WSS] Error: EACCES",
             "[Other] Error: EADDRINUSE",
-            "Unable to determine render window for element"
+            "Unable to determine render window for element",
+            "Window state not initialized",
+            "Window state not initialized after reload",
+            "Slow dispatch on READY",
+            "[analytics] failed to send analytics events query: x",
+            "AppCrashedFatalReport: getLastCrash not supported."
         ])
     );
     rig.disable("ConsoleJanitor");
