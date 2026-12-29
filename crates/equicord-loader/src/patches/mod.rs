@@ -14,6 +14,8 @@ pub mod banners_everywhere;
 pub mod better_activities;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod better_blocked_users;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod better_commands;
 pub mod better_folders;
 pub mod better_gif_picker;
 pub mod better_mutual_servers;

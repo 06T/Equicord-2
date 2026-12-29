@@ -110,6 +110,7 @@ better_activities.style = 0x1255182f
 better_activities.tooltip = 0xafb1500
 better_blocked_users.prompt = 0x8f60b8c
 better_blocked_users.render_call = 0x8fb41f1
+better_commands.prefill_comparison = 0xd0926ea
 better_folders.collapse_all = 0xc65a080
 better_folders.set_expanded = 0xc65a1a0
 better_folders.toggle = 0xc65a050
