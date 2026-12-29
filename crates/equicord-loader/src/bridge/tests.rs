@@ -6647,6 +6647,61 @@ fn scheduled_messages_keep_phantom_reactions_local() {
 }
 
 #[test]
+fn better_sessions_dismisses_new_without_saving_a_discarded_name() {
+    let mut rig = Rig::new();
+    const NAME: &str = "BetterSessions";
+    settings_model::set("plugins.BetterSessions.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterSessions\n"))
+        .unwrap();
+    rig.load(NAME, &[
+        "((equicord) => {\n", code,
+        r#"
+        })((() => {
+            let count = 0;
+            return {
+                ...equicord,
+                stores: { ...equicord.stores, me: () => ({ id: "100" }) },
+                dataStore: {
+                    ...equicord.dataStore,
+                    get: async () => ({ first: { name: "Desk", isNew: true } }),
+                    set: async (key, value) => equicord.storage.set(key, value)
+                },
+                RestAPI: { get: async () => ({ ok: true, body: { user_sessions: [
+                    { id_hash: "first", client_info: { os: "Linux", platform: "Firefox" } }
+                ] } }) },
+                ui: { ...equicord.ui, modals: { ...equicord.ui.modals, open(options) {
+                    const index = ++count;
+                    equicord.storage.set("row" + index, options.body.children[0].children[0].children[1]);
+                    Promise.resolve().then(() => {
+                        options.onAction("name-0", "  Work  ");
+                        if (index === 1) options.onClose();
+                        else options.onAction("save");
+                    });
+                    return { native: true, close() {} };
+                } } }
+            };
+        })());
+        "#,
+    ].concat());
+    rig.pump();
+    for (index, title, saved) in [(1, "Desk* · NEW", "Desk"), (2, "Desk*", "Work")] {
+        rig.ui_action(NAME, "", "devices", None);
+        rig.pump();
+        let data = rig.storage(NAME);
+        let row = &data[format!("row{index}")];
+        assert_eq!(row["text"], title, "{data}");
+        assert_eq!(row["tooltip"], "Linux · Firefox");
+        assert_eq!(
+            data["BetterSessions_savedSessions_100"]["first"],
+            json!({"name":saved,"isNew":false})
+        );
+    }
+    rig.disable(NAME);
+}
+
+#[test]
 fn scheduled_messages_better_sessions_and_status_while_active_drive_rest_and_timers() {
     static TOASTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut rig = Rig::new();
