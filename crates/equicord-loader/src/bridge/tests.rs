@@ -16651,6 +16651,15 @@ fn global_badges_filter_cached_clients_and_keep_endpoints_separate() {
         assert_eq!(rows.len(), usize::from(description.is_some()), "{base} {badges}");
         assert_eq!(rows.first().and_then(|b| b["description"].as_str()), description);
     }
+    let filter = "plugins.GlobalBadges.showAero";
+    for enabled in [false, true] {
+        settings_model::set(filter, enabled);
+        rig.engine.handle(Task::Setting(filter.to_owned()));
+        rig.after("equicord:badges", r#"{"userId":"700","guildId":""}"#);
+        let badges = crate::plugin_api::badges::get_for_user("700", "");
+        assert_eq!(badges.as_array().unwrap().len(), usize::from(enabled));
+    }
+    settings_model::remove(filter);
     settings_model::remove(key);
     rig.disable(plugin);
 }
