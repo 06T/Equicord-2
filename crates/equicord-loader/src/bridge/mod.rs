@@ -165,6 +165,7 @@ pub enum Task {
         result: Result<crate::plugin_api::images::Output, String>,
         slot: crate::plugin_api::images::Slot,
     },
+    UserSettingsLoaded(Result<String, String>),
     Settled {
         plugin: String,
         id: u32,

@@ -23866,6 +23866,44 @@ fn batch16_mle_dragify_xsoverlay_music_controls_and_final_desktop_parity() {
 }
 
 #[test]
+fn plugins_share_the_settings_request_and_keep_newer_gateway_settings() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let sink = calls.clone();
+    crate::api::rest::set_test_mock(Some(move |req: &Value| {
+        sink.lock().unwrap().push(req.clone());
+        let text = json!({ "settings": "WgoKCAoGb25saW5l" }).to_string();
+        Ok(crate::api::rest::Response {
+            status: 200,
+            headers: BTreeMap::new(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    let reader = r#"equicord.definePlugin({
+        start() {
+            equicord.userSettings.onChange(() => equicord.storage.set("notified", true));
+            equicord.userSettings.getSetting("status", "status");
+        }
+    })"#;
+    rig.load("FirstReader", reader);
+    rig.load("SecondReader", reader);
+    crate::api::state::ingest(
+        "USER_SETTINGS_PROTO_UPDATE",
+        r#"{"settings":{"type":1,"proto":"WgcKBQoDZG5k"}}"#,
+    );
+    rig.pump();
+    crate::api::rest::clear_test_mock();
+    assert_eq!(crate::plugin_api::user_settings::get_setting("status", "status"), "dnd");
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    for name in ["FirstReader", "SecondReader"] {
+        assert!(rig.storage(name)["notified"].is_null());
+    }
+    crate::api::state::reset();
+}
+
+#[test]
 fn user_settings_load_over_rest_when_ready_leaves_the_proto_out() {
     let mut rig = Rig::new();
     crate::api::state::reset();
@@ -23904,6 +23942,15 @@ fn user_settings_load_over_rest_when_ready_leaves_the_proto_out() {
     crate::api::state::ingest("READY", &json!({ "user": { "id": "100" } }).to_string());
 
     rig.load(
+        "SettingsReader",
+        r#"equicord.definePlugin({
+            start() {
+                equicord.userSettings.onChange((_, event) => equicord.storage.set("notified", event));
+                equicord.userSettings.getSetting("status", "status");
+            }
+        })"#,
+    );
+    rig.load(
         "UserSettingsRestTester",
         r#"
         const { definePlugin, userSettings, storage } = equicord;
@@ -23922,6 +23969,7 @@ fn user_settings_load_over_rest_when_ready_leaves_the_proto_out() {
     rig.pump();
 
     let st = rig.storage("UserSettingsRestTester");
+    assert_eq!(rig.storage("SettingsReader")["notified"], "USER_SETTINGS_PROTO_UPDATE");
     assert_eq!(st["before"], Value::Null);
     assert_eq!(st["notified"], "USER_SETTINGS_PROTO_UPDATE");
     assert_eq!(st["after"], "dnd");

@@ -598,7 +598,7 @@
     };
     const cloudRequest = (op, payload) => new Promise((resolve, reject) => {
         const id = host.requestId();
-        requests.set(id, { resolve, reject, cloud: true });
+        requests.set(id, { resolve, reject, valueOnly: true });
         host.cloudRequest(op, id, JSON.stringify(payload ?? {}));
     });
     const settingsSync = Object.freeze({
@@ -1311,10 +1311,13 @@
     const loadUserSettings = () => {
         if (userSettingsProto()) return Promise.resolve();
         if (Date.now() - userSettingsFailedAt < 10000) return Promise.reject(new Error("User settings are not loaded yet"));
-        return userSettingsLoading ??= request("GET")("/users/@me/settings-proto/1")
-            .then(res => {
-                host.userSettingsOp("setProto", JSON.stringify({ proto: String(res.body?.settings ?? "") }));
-                if (!userSettingsProto()) throw new Error("User settings are not loaded yet");
+        return userSettingsLoading ??= new Promise((resolve, reject) => {
+            const id = host.requestId();
+            requests.set(id, { resolve, reject, valueOnly: true });
+            host.userSettingsOp("loadProto", String(id));
+        })
+            .then(loaded => {
+                if (!loaded) return;
                 for (const handler of userSettingsListeners) {
                     try { handler({}, "USER_SETTINGS_PROTO_UPDATE"); } catch { }
                 }
@@ -3341,12 +3344,12 @@
             else request?.resolve(result);
         },
         settled(id, json) {
-            const { resolve, reject, url, file, cloud } = requests.get(id) ?? {};
+            const { resolve, reject, url, file, valueOnly } = requests.get(id) ?? {};
             requests.delete(id);
             if (!resolve) return;
             const parsed = JSON.parse(json);
             const { error, status, headers, text } = parsed;
-            if (cloud) return error === undefined ? resolve(parsed.value ?? undefined) : reject(new Error(error));
+            if (valueOnly) return error === undefined ? resolve(parsed.value ?? undefined) : reject(new Error(error));
             if (file) {
                 if (error !== undefined) return reject(new Error(error));
                 if (file === "pick") return resolve(parsed.cancelled ? null : (text ?? null));

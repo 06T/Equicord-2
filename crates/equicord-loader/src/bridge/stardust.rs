@@ -783,6 +783,7 @@ impl Engine {
                     self.call_worker(index, "imageDone", &args, TASK_LIMIT);
                 }
             }
+            Task::UserSettingsLoaded(result) => host::finish_user_settings(&self.shared, result),
             Task::Settled { plugin, id, json } => {
                 let is_file = serde_json::from_str::<Value>(&json)
                     .ok()
