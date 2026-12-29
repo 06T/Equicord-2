@@ -254,12 +254,7 @@ definePlugin({
     start() {
         addMessageAccessory("InvisibleChat", ({ message }) => {
             if (typeof message.content !== "string" || !STEGO_RE.test(message.content)) return null;
-            return {
-                type: "row", align: "center", gap: 4, children: [
-                    { type: "icon", icon: "icons/Lock.svg", size: 14 },
-                    { type: "text", text: "Hidden message", size: 12, color: "muted" },
-                ],
-            };
+            return { type: "icon", icon: "icons/Lock.svg", size: 20, tooltip: "This message has a hidden message! (InvisibleChat)" };
         });
         cleanups.push(
             addChatBarButton("invisible-chat", {

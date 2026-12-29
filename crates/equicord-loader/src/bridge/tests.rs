@@ -14814,7 +14814,10 @@ fn invisible_chat_only_marks_messages_with_hidden_content() {
         21,
         json!({"content":"hello\u{2060}\u{200c}\u{2061} world"}),
     );
-    assert_eq!(indicator["children"][0]["icon"], "icons/Lock.svg");
+    assert_eq!(indicator["type"], "icon");
+    assert_eq!(indicator["icon"], "icons/Lock.svg");
+    assert_eq!(indicator["size"], 20);
+    assert!(indicator["tooltip"].as_str().unwrap().contains("InvisibleChat"));
     state::ingest(
         "MESSAGE_CREATE",
         r#"{"id":"22","channel_id":"11","content":"plain text"}"#,
