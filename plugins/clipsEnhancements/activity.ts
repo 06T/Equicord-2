@@ -10,25 +10,24 @@ export function getApplicationId(activityName: string, tagging: string): string 
         : (PresenceStore.getStatus()?.activities ?? []);
 
     const validActivities = rawActivities.filter(
-        activity => activity && activity.type === 0 && activity.application_id != null,
+        activity => activity?.type === 0 && /^[1-9]\d*$/.test(String(activity.application_id)),
     );
     if (!validActivities.length) return null;
 
-    const splitName = activityName.trim().split(/\s+/).filter(Boolean);
-    if (splitName.length > 0) {
-        const first = splitName[0];
-        const last = splitName[splitName.length - 1];
-        const matchedActivities = validActivities.filter(
-            activity => typeof activity.name === "string" && (activity.name.endsWith(last) || activity.name.startsWith(first)),
-        );
-        if (matchedActivities.length > 0) {
-            return String(matchedActivities[0].application_id);
+    const title = activityName.trim().toLowerCase().replace(/\s+/g, " ");
+    if (title) {
+        const words = title.split(" ");
+        let match: string | null = null;
+        for (const activity of validActivities) {
+            if (typeof activity.name !== "string") continue;
+            const name = activity.name.trim().toLowerCase().replace(/\s+/g, " ");
+            if (name === title) return String(activity.application_id);
+            if (name.startsWith(words[0]) || name.endsWith(words[words.length - 1])) {
+                match ??= String(activity.application_id);
+            }
         }
+        if (match) return match;
     }
 
-    if (tagging === "always") {
-        return validActivities[0]?.application_id != null ? String(validActivities[0].application_id) : null;
-    }
-
-    return null;
+    return tagging === "always" ? String(validActivities[0].application_id) : null;
 }

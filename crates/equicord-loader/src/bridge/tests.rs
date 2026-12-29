@@ -21508,7 +21508,8 @@ fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
             code,
             r#"
         })({...equicord, stores:{...equicord.stores,me:()=>({id:"10"}),presence:()=>({activities:[
-            {name:"Other Game",type:0,application_id:"11"},
+            {name:"Space Quest",type:0,application_id:"0"},
+            {name:"Space Flight",type:0,application_id:"11"},
             {name:"Space Quest",type:0,application_id:"22"}
         ]})}});
     "#,
@@ -21519,9 +21520,12 @@ fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
         {"is_clip":true,"filename":"Replay Quest.MP4","title":" "},
         {"is_clip":true,"filename":"Replay Quest.m4v","application_id":"33"},
         {"filename":"Replay Quest.mp4"},
-        {"is_clip":true,"title":"Unrelated","filename":"Replay Quest.mp4"}
+        {"is_clip":true,"title":"Unrelated","filename":"Replay Quest.mp4"},
+        {"is_clip":true,"title":" SPACE   quest "},
+        {"is_clip":true,"title":"Space Odyssey"}
     ]}});
-    let Some(Verdict::Replace(out)) = rig.before("equicord:rest-before", &request.to_string()) else {
+    let Some(Verdict::Replace(out)) = rig.before("equicord:rest-before", &request.to_string())
+    else {
         panic!("missing clip game");
     };
     let files = &serde_json::from_str::<Value>(&out).unwrap()["body"]["files"];
@@ -21529,6 +21533,8 @@ fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
     assert_eq!(files[1]["application_id"], "33");
     assert!(files[2]["application_id"].is_null());
     assert!(files[3]["application_id"].is_null());
+    assert_eq!(files[4]["application_id"], "22");
+    assert_eq!(files[5]["application_id"], "11");
     rig.disable(plugin);
 }
 
