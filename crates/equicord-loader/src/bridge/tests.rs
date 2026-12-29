@@ -2022,6 +2022,61 @@ fn settings_tabs_follow_plugin_lifetimes_and_route_actions() {
 
 #[cfg(windows)]
 #[test]
+fn custom_rpc_toolbox_selects_profiles_by_id_and_checks_the_active_one() {
+    let mut rig = Rig::new();
+    settings_model::set("plugins.CustomRPC.enablePresence", false);
+    settings_model::put(
+        "plugins.CustomRPC.profiles",
+        json!([
+            {"id":"a","label":"Game"}, {"id":"b","label":"Game"}, {"id":"c","label":""}
+        ]),
+    );
+    settings_model::put("plugins.CustomRPC.selectedProfileId", json!("missing"));
+    rig.builtin("CustomRPC");
+    rig.pump();
+    let plugin = plugins::all()
+        .into_iter()
+        .find(|plugin| plugin.name == "CustomRPC")
+        .unwrap();
+    assert_eq!(
+        &*toolbox_rows(plugin),
+        [("Show Custom RPC", Some(false)), ("RPC profile", None)]
+    );
+    let choices = toolbox_choices(plugin, "RPC profile");
+    assert_eq!(
+        choices
+            .iter()
+            .map(|&(_, label, checked)| (label, checked))
+            .collect::<Vec<_>>(),
+        [("Game", true), ("Game", false), ("Unnamed profile", false)]
+    );
+    toolbox_click(plugin, choices[1].0);
+    rig.pump();
+    assert_eq!(
+        settings_model::value("plugins.CustomRPC.selectedProfileId"),
+        Some(json!("b"))
+    );
+    let choices = toolbox_choices(plugin, "RPC profile");
+    assert!(!choices[0].2 && choices[1].2);
+    toolbox_click(plugin, "Show Custom RPC");
+    rig.pump();
+    assert_eq!(toolbox_rows(plugin)[0], ("Show Custom RPC", Some(true)));
+    let key = "plugins.CustomRPC.profiles";
+    settings_model::put(key, json!([]));
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    rig.engine.handle(Task::ToolboxRefresh);
+    assert_eq!(&*toolbox_rows(plugin), [("Show Custom RPC", Some(true))]);
+    assert!(toolbox_choices(plugin, "RPC profile").is_empty());
+    toolbox_click(plugin, choices[0].0);
+    rig.pump();
+    assert_eq!(
+        settings_model::value("plugins.CustomRPC.selectedProfileId"),
+        Some(json!("b"))
+    );
+}
+
+#[cfg(windows)]
+#[test]
 fn toolbox_labels_from_a_function_are_read_again_after_a_click_and_on_refresh() {
     let mut rig = Rig::new();
     rig.load(

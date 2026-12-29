@@ -246,9 +246,13 @@ fn send(task: Task) -> bool {
 type ToolboxRow = (&'static str, Option<bool>);
 
 #[cfg(windows)]
+type ToolboxChoice = (&'static str, &'static str, bool);
+
+#[cfg(windows)]
 struct ToolboxActions {
     owner: &'static plugins::Plugin,
     rows: Arc<[ToolboxRow]>,
+    groups: BTreeMap<&'static str, Arc<[ToolboxChoice]>>,
 }
 
 #[cfg(windows)]
@@ -256,45 +260,81 @@ static TOOLBOX: Mutex<BTreeMap<&'static str, ToolboxActions>> = Mutex::new(BTree
 
 #[cfg(windows)]
 fn update_toolbox(owner: &'static plugins::Plugin, data: &str) {
-    let Ok(items) = serde_json::from_str::<Vec<(String, Option<bool>)>>(data) else {
+    use crate::components::gpui::interned;
+    type Item = (String, Option<bool>, Vec<(String, String, bool)>);
+    let Ok(items) = serde_json::from_str::<Vec<Item>>(data) else {
         return;
     };
+    let mut groups = BTreeMap::new();
     let rows: Arc<[ToolboxRow]> = items
         .into_iter()
-        .filter_map(|(label, checked)| Some((crate::components::gpui::interned(&label).ok()?, checked)))
+        .filter_map(|(label, checked, choices)| {
+            let label = interned(&label).ok()?;
+            if !choices.is_empty() {
+                let options: Arc<[ToolboxChoice]> = choices
+                    .into_iter()
+                    .filter_map(|(id, text, selected)| Some((interned(&id).ok()?, interned(&text).ok()?, selected)))
+                    .collect();
+                if options.is_empty() {
+                    return None;
+                }
+                groups.insert(label, options);
+            }
+            Some((label, checked))
+        })
         .collect();
     let mut toolbox = TOOLBOX.lock().unwrap_or_else(|error| error.into_inner());
     if toolbox
         .get(owner.name)
         .filter(|actions| std::ptr::eq(actions.owner, owner))
-        .map_or(&[][..], |actions| &actions.rows[..])
-        == &rows[..]
+        .map_or(rows.is_empty(), |actions| {
+            actions.rows == rows && actions.groups == groups
+        })
     {
         return;
     }
     if rows.is_empty() {
         toolbox.remove(owner.name);
     } else {
-        toolbox.insert(owner.name, ToolboxActions { owner, rows });
+        toolbox.insert(owner.name, ToolboxActions { owner, rows, groups });
     }
     drop(toolbox);
     let _ = crate::plugin_api::notifications::on_app(crate::components::gpui::Gpui::notify_current_view);
 }
 
 #[cfg(windows)]
-pub(crate) fn toolbox_rows(plugin: &plugins::Plugin) -> Arc<[ToolboxRow]> {
+fn with_toolbox<T: Default>(plugin: &plugins::Plugin, read: impl FnOnce(&ToolboxActions) -> T) -> T {
     TOOLBOX
         .lock()
         .unwrap_or_else(|error| error.into_inner())
         .get(plugin.name)
         .filter(|actions| std::ptr::eq(actions.owner, plugin) && plugin.enabled())
-        .map(|actions| actions.rows.clone())
+        .map(read)
         .unwrap_or_default()
 }
 
 #[cfg(windows)]
+pub(crate) fn toolbox_rows(plugin: &plugins::Plugin) -> Arc<[ToolboxRow]> {
+    with_toolbox(plugin, |actions| actions.rows.clone())
+}
+
+#[cfg(windows)]
+pub(crate) fn toolbox_choices(plugin: &plugins::Plugin, label: &str) -> Arc<[ToolboxChoice]> {
+    with_toolbox(plugin, |actions| actions.groups.get(label).cloned().unwrap_or_default())
+}
+
+#[cfg(windows)]
 pub(crate) fn toolbox_click(owner: &'static plugins::Plugin, label: &'static str) {
-    if toolbox_rows(owner).iter().any(|row| row.0 == label) {
+    if with_toolbox(owner, |actions| {
+        actions
+            .rows
+            .iter()
+            .any(|row| row.0 == label && !actions.groups.contains_key(label))
+            || actions
+                .groups
+                .values()
+                .any(|options| options.iter().any(|choice| choice.0 == label))
+    }) {
         send(Task::ToolboxClick { owner, label });
     }
 }

@@ -128,7 +128,7 @@ Import the API like Equicord does. The `@api/*` and `@utils/*` modules are in `p
 | Talk to a desktop app on localhost | `connectWs` and `sendUdp` from `@api/LocalSocket` | `plugins/musicControls` |
 | Show a built-in settings tab | `settingsTab` with `render()` and optional `onAction(action, value)`. On Windows, `equicord.openSettingsTab()` opens the tab content in a modal from the toolbox. Call `equicord.refreshSettingsTab()` after async updates. Only IconViewer, ThemeLibrary and the native StartupTimings page have sidebar slots. | `plugins/iconViewer`, `plugins/themeLibrary` |
 | Ask to join a server by invite code | `openInviteModal` from `@utils/discord` | `plugins/globalBadges` |
-| Add quick actions to Equicord Toolbox | `toolboxActions` in the manifest, or a function returning them to change labels each time the toolbox opens | `plugins/globalBadges`, `plugins/idleAutoRestart` |
+| Add quick actions to Equicord Toolbox | `toolboxActions` in the manifest or a function returning actions, checkboxes or radio submenus with stable choice IDs | `plugins/globalBadges`, `plugins/customRPC` |
 | Call into Rust | `@utils/native` | `plugins/silentTyping` |
 | Patch Phoenix's code | `patches` in the manifest | `plugins/noAccountGate` |
 

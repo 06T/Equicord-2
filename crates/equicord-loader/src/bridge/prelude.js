@@ -3143,10 +3143,23 @@
             toolboxActions.clear();
             const rows = [];
             for (const [label, item] of Object.entries((typeof source === "function" ? source() : source) ?? {})) {
+                if (!label.trim() || label.startsWith("\x1f")) continue;
+                if (Array.isArray(item?.choices)) {
+                    const choices = [];
+                    for (const choice of item.choices) {
+                        if (typeof choice?.id !== "string" || typeof choice.label !== "string" || typeof choice.action !== "function") continue;
+                        const key = "\x1f" + JSON.stringify([label, choice.id]);
+                        if (toolboxActions.has(key)) continue;
+                        toolboxActions.set(key, choice.action);
+                        choices.push([key, choice.label, !!choice.checked]);
+                    }
+                    if (choices.length) rows.push([label, null, choices]);
+                    continue;
+                }
                 const run = typeof item === "function" ? item : item?.action;
-                if (!label.trim() || typeof run !== "function") continue;
+                if (typeof run !== "function") continue;
                 toolboxActions.set(label, run);
-                rows.push([label, typeof item.checked === "boolean" ? item.checked : null]);
+                rows.push([label, typeof item.checked === "boolean" ? item.checked : null, []]);
             }
             return JSON.stringify(rows);
         },

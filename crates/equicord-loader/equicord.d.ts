@@ -352,7 +352,11 @@ declare namespace Equicord {
     /** Return new data to replace it, false to drop the event, nothing to leave it alone. Answer at once: a promise is ignored. */
     type Interceptor = (data: any, event: string) => unknown;
 
-    type ToolboxActions = Record<string, (() => void) | { checked: boolean; action: () => void }>;
+    type ToolboxActions = Record<string,
+        | (() => void)
+        | { checked: boolean; action: () => void }
+        | { choices: { id: string; label: string; checked: boolean; action: () => void }[] }
+    >;
 
     interface Plugin extends Manifest {
         settings?: Settings<any>;
