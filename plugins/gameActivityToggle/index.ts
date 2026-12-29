@@ -31,7 +31,7 @@ let started = false;
 let removeSlot: (() => void) | undefined;
 let removeSettingsListener: (() => void) | undefined;
 let spotifyAccounts: Connection[] = [];
-const spotifyOverrides = new Map<string, boolean>();
+let spotifyRequest = 0;
 
 function toggleActivity() {
     void ShowCurrentGame.updateSetting(old => old === false);
@@ -54,34 +54,34 @@ function refreshButton() {
     if (started && removeSlot) updateUserAreaButton(BUTTON_ID, buttonState());
 }
 
-async function loadSpotifyAccounts(): Promise<void> {
-    try {
-        const { body } = await RestAPI.get<Connection[]>("/users/@me/connections");
-        if (!started || !Array.isArray(body)) return;
-        spotifyAccounts = body.filter(c => c.type === "spotify" && !c.revoked);
-    } catch {}
+function resetSpotifyAccounts() {
+    spotifyRequest++;
+    spotifyAccounts = [];
 }
 
 function spotifyMenu(): Equicord.UiMenuItem[] {
     return spotifyAccounts.map(account => {
-        const checked = spotifyOverrides.get(account.id) ?? Boolean(account.show_activity);
+        const checked = Boolean(account.show_activity);
         return {
             id: `vc-toggle-spotify-${account.id}`,
             label: spotifyAccounts.length === 1 ? "Share Spotify Activity" : `Share Spotify Activity (${account.name})`,
             checked,
             action() {
-                spotifyOverrides.set(account.id, !checked);
+                if (!started || !removeSlot || !spotifyAccounts.includes(account) || Boolean(account.show_activity) !== checked) return;
+                account.show_activity = !checked;
                 RestAPI.patch({ url: `/users/@me/connections/${account.type}/${account.id}`, body: { show_activity: !checked } })
-                    .catch(() => spotifyOverrides.delete(account.id));
+                    .catch(() => { account.show_activity = checked; });
             },
         };
     });
 }
 
 async function openSpotifyMenu(): Promise<void> {
-    if (spotifyAccounts.length) void loadSpotifyAccounts();
-    else await loadSpotifyAccounts();
-    if (started && removeSlot && spotifyAccounts.length) openUserAreaButtonMenu(BUTTON_ID, spotifyMenu);
+    const request = ++spotifyRequest;
+    const response = await RestAPI.get<Connection[]>("/users/@me/connections").catch(() => null);
+    if (!started || !removeSlot || request !== spotifyRequest || !Array.isArray(response?.body)) return;
+    spotifyAccounts = response.body.filter(c => c.type === "spotify" && !c.revoked);
+    if (spotifyAccounts.length) openUserAreaButtonMenu(BUTTON_ID, spotifyMenu);
 }
 
 function registerButton() {
@@ -122,7 +122,11 @@ definePlugin({
         started = true;
         registerButton();
         removeSettingsListener = onUserSettingsChange(refreshButton);
-        void loadSpotifyAccounts();
+    },
+
+    gateway: {
+        READY: resetSpotifyAccounts,
+        USER_CONNECTIONS_UPDATE: resetSpotifyAccounts,
     },
 
     stop() {
@@ -131,7 +135,6 @@ definePlugin({
         removeSlot = undefined;
         removeSettingsListener?.();
         removeSettingsListener = undefined;
-        spotifyAccounts = [];
-        spotifyOverrides.clear();
+        resetSpotifyAccounts();
     },
 });

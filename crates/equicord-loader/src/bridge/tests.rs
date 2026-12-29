@@ -15373,6 +15373,65 @@ fn custom_idle_disabled_preserves_manual_status_and_phone_notifications() {
 }
 
 #[test]
+fn game_activity_toggle_discards_stale_spotify_accounts() {
+    let mut rig = Rig::new();
+    let plugin = "GameActivityToggle";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name GameActivityToggle\n"))
+        .unwrap();
+    settings_model::set("plugins.GameActivityToggle.enabled", true);
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord,
+            RestAPI: {
+                get: () => new Promise(resolve => { finish = resolve; }),
+                patch: async req => equicord.storage.set("patch", req)
+            },
+            ui: {...equicord.ui, userArea: {
+                add(id, options) { open = options.onContextMenu; return () => {}; },
+                update() {}, remove() {}, list() {},
+                openMenu(id, build) {
+                    const rows = build();
+                    equicord.storage.set("rows", rows.map(row => row.id));
+                    select = rows[0].action;
+                }
+            }}
+        });
+        var open, finish, select;
+        equicord.gateway.on("test:open", () => open());
+        equicord.gateway.on("test:select", () => select());
+        equicord.gateway.on("test:accounts", body => finish({body}));
+        "#,
+        ]
+        .concat(),
+    );
+    rig.after("test:open", "{}");
+    rig.after("READY", "{}");
+    rig.after("test:accounts", r#"[{"type":"spotify","id":"old"}]"#);
+    rig.pump();
+    assert!(rig.storage(plugin)["rows"].is_null());
+    rig.after("test:open", "{}");
+    rig.after(
+        "test:accounts",
+        r#"[{"type":"spotify","id":"one"},{"type":"spotify","id":"two","revoked":true}]"#,
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage(plugin)["rows"],
+        json!(["vc-toggle-spotify-one"])
+    );
+    rig.after("USER_CONNECTIONS_UPDATE", "{}");
+    rig.after("test:select", "{}");
+    rig.pump();
+    assert!(rig.storage(plugin)["patch"].is_null());
+}
+
+#[test]
 fn batch5_presence_and_rpc_plugins_intercept_and_send_outbound_frames() {
     let mut rig = Rig::new();
     crate::api::state::reset();
