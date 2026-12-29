@@ -4411,6 +4411,48 @@ fn history_filters_keep_independent_hides_without_changing_content() {
 }
 
 #[test]
+fn keyword_filter_keeps_edits_and_uses_the_original_author() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    state::reset();
+    settings_model::put("plugins.BlockKeywords.blockedWords", json!("spoiler"));
+    settings_model::set("plugins.BlockKeywords.ignoreBlockedMessages", true);
+    rig.builtin("BlockKeywords");
+    rig.after("READY", r#"{"user":{"id":"100"}}"#);
+    for (id, author) in [(51, "100"), (52, "200")] {
+        state::ingest(
+            "MESSAGE_CREATE",
+            &json!({
+                "channel_id":"10", "id":id.to_string(), "author":{"id":author}, "content":"before"
+            })
+            .to_string(),
+        );
+        for (content, hidden) in [("spoiler", author != "100"), ("after", false)] {
+            let edit = json!({"id":id.to_string(),"channel_id":"10","content":content}).to_string();
+            assert!(!matches!(
+                rig.before("MESSAGE_UPDATE", &edit),
+                Some(Verdict::Drop)
+            ));
+            state::ingest("MESSAGE_UPDATE", &edit);
+            rig.after("MESSAGE_UPDATE", &edit);
+            rig.pump();
+            assert_eq!(
+                state::query("message", "10", &id.to_string())["content"],
+                content
+            );
+            assert_eq!(
+                state::message_override(id).is_some_and(|row| row.hidden),
+                hidden
+            );
+        }
+    }
+    rig.disable("BlockKeywords");
+    settings_model::remove("plugins.BlockKeywords.blockedWords");
+    state::reset();
+}
+
+#[test]
 fn keyword_collapse_keeps_messages_and_reveals_only_the_requested_row() {
     use crate::api::state;
 
@@ -4485,9 +4527,7 @@ fn block_keywords_drops_matching_messages_and_renders_regex_helper() {
     let ignore = "plugins.BlockKeywords.ignoreBlockedMessages";
     settings_model::set(ignore, false);
     rig.engine.handle(Task::Setting(ignore.to_owned()));
-    for event in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
-        assert!(matches!(rig.before(event, &embed_msg), Some(Verdict::Pass)));
-    }
+    assert!(matches!(rig.before("MESSAGE_CREATE", &embed_msg), Some(Verdict::Pass)));
     rig.load(
         "HoverWarning",
         r#"equicord.definePlugin({
