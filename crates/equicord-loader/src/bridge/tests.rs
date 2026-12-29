@@ -6059,6 +6059,25 @@ fn message_burst_keeps_queued_text_when_an_earlier_edit_arrives() {
         rig.storage(plugin)["edits"],
         json!(["one two", "one two three four", "one two five"])
     );
+    rig.after(
+        "MESSAGE_CREATE",
+        r#"{"id":"20","channel_id":"1","author":{"id":"200"},"content":"new"}"#,
+    );
+    for part in ["first", "second"] {
+        let message = json!({"channelId":"1","content":part}).to_string();
+        assert!(matches!(rig.before("equicord:send", &message), Some(Verdict::Drop)));
+    }
+    rig.after(
+        "MESSAGE_CREATE",
+        r#"{"id":"21","channel_id":"1","author":{"id":"300"},"content":"other"}"#,
+    );
+    rig.after("MESSAGE_DELETE_BULK", r#"{"channel_id":"1","ids":["19","20"]}"#);
+    rig.after("test:finish", "{}");
+    rig.pump();
+    let stored = rig.storage(plugin);
+    assert_eq!(stored["edits"].as_array().unwrap().len(), 4);
+    assert_eq!(stored["edits"][3], "new first");
+    assert_eq!(stored["toast"], "Could not merge into a deleted message.");
 }
 
 #[test]
