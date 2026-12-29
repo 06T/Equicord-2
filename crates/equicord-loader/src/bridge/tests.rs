@@ -19626,6 +19626,15 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
             r#"
         })({
             ...equicord,
+            native: { ...equicord.native,
+                downloadAttachments(id, files) {
+                    equicord.storage.set("download", [id, files]);
+                    if (files[0].name === "a.txt") delete this.downloadAttachments;
+                    return files[0].name === "b.txt";
+                },
+                showToast: text => equicord.storage.set("toast", text),
+                openExternal: url => equicord.storage.set("external", url)
+            },
             files: { ...equicord.files, saveBytes: (name, bytes) => equicord.storage.set("saved", [name, ...bytes]) }
         }, async url => ({ ok: true, bytes: () => new Uint8Array([url.endsWith("/b.txt") ? 2 : 1]) }));"#,
         ]
@@ -19635,7 +19644,7 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
         "MESSAGE_CREATE",
         r#"{"id":"m","channel_id":"1","attachments":[
         {"id":"1","filename":"a.txt","url":"https://cdn.discordapp.com/attachments/1/1/a.txt"},
-        {"id":"2","filename":"b.txt","url":"https://media.discordapp.net/attachments/1/2/b.txt"},
+        {"id":"2","filename":"b.txt","size":41943040,"url":"https://media.discordapp.net/attachments/1/2/b.txt"},
         {"id":"3","filename":"c.txt","url":"https://cdn.discordapp.com.example.org/c.txt"}
     ]}"#,
     );
@@ -19643,14 +19652,17 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
         "navId":"message","navIds":["message"],"channelId":"1","messageId":"m","attachmentId":"3",
         "children":[[{"id":"download","native":0}]]
     });
-    if let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string()) {
+    if let Some(Verdict::Replace(data)) =
+        rig.before("equicord:context-menu-patch", &menu.to_string())
+    {
         assert_eq!(
             serde_json::from_str::<Value>(&data).unwrap()["children"],
             menu["children"]
         );
     }
     menu["attachmentId"] = json!("2");
-    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
+    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string())
+    else {
         panic!("missing download action");
     };
     assert_eq!(
@@ -19664,14 +19676,20 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
         json!({"target":"message","channelId":"1","messageId":"m"}),
     );
     rig.pump();
-    assert_eq!(rig.storage("DirectFileDownload")["saved"], json!(["b.txt", 2]));
+    let data = rig.storage("DirectFileDownload");
+    assert_eq!(
+        data["download"],
+        json!(["m", [{"name":"b.txt","urls":["https://media.discordapp.net/attachments/1/2/b.txt"]}]])
+    );
+    assert!(data["saved"].is_null() && data["toast"].is_null());
     menu["attachmentId"] = Value::Null;
     menu["children"] = json!([[
         {"id":"save-attachment-2","label":"Save second","native":0},
         {"id":"save-attachment-3","native":1},
         {"id":"save-attachment-1","label":"Save first","native":2}
     ]]);
-    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
+    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string())
+    else {
         panic!("missing per-file downloads");
     };
     let groups = &serde_json::from_str::<Value>(&data).unwrap()["children"];
@@ -19687,7 +19705,25 @@ fn direct_file_download_uses_the_selected_discord_attachment() {
         json!({"target":"message"}),
     );
     rig.pump();
-    assert_eq!(rig.storage("DirectFileDownload")["saved"], json!(["a.txt", 1]));
+    let data = rig.storage("DirectFileDownload");
+    assert_eq!(data["download"][1][0]["name"], "a.txt");
+    assert_eq!(
+        data["toast"],
+        "An attachment download is already in progress."
+    );
+    assert!(data["saved"].is_null() && data["external"].is_null());
+    rig.before("equicord:context-menu-patch", &menu.to_string());
+    rig.click(
+        "context_menu",
+        "DirectFileDownload",
+        "download-file-1",
+        json!({"target":"message"}),
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage("DirectFileDownload")["saved"],
+        json!(["a.txt", 1])
+    );
     rig.disable("DirectFileDownload");
     crate::api::state::reset();
 }
