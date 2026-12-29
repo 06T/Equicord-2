@@ -23719,6 +23719,94 @@ fn clips_enhancements_tags_the_first_matching_activity() {
 }
 
 #[test]
+fn clip_upload_retries_after_an_invalid_slot_and_sends_the_reserved_attachment() {
+    let mut rig = Rig::new();
+    let plugin = "ClipUpload";
+    settings_model::set("plugins.ClipUpload.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ClipUpload\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord,fetch)=>{\n",
+            code,
+            r#"
+    })((store=>{
+        let attempt = 0;
+        const notices = [];
+        return {...equicord,
+            stores:{...equicord.stores,activeChannelId:()=>"44",me:()=>({id:"10"}),channel:()=>({type:1})},
+            files:{...equicord.files,pickFiles:async()=>[{name:"test.m4v",bytes:new Uint8Array([1,2,3])}]},
+            native:{...equicord.native,showToast(text){notices.push(text);store.set("notices",notices)}},
+            RestAPI:{async post({url,body}){
+                if(url==="/channels/44/attachments"){
+                    store.set("reservation",body);
+                    if(++attempt===1) return {ok:true,body:{}};
+                    const slot = {upload_url:"https://upload.invalid/fixture",upload_filename:"stored.m4v"};
+                    return {ok:true,text:JSON.stringify({attachments:[slot]})};
+                }
+                if(url!=="/channels/44/messages") throw new Error("wrong endpoint");
+                store.set("sent",body);
+                return {ok:true};
+            }},
+            ui:{...equicord.ui,modals:{...equicord.ui.modals,open(options){
+                Promise.resolve().then(async()=>{
+                    await options.onAction("Message","Replay");
+                    await options.onAction("Spoiler");
+                    await options.onAction("Application ID","11111111111111111");
+                    await options.onAction("upload");
+                    await options.onAction("upload");
+                });
+                return {update(){},close(){store.set("closed",true)}};
+            }}}
+        };
+    })(equicord.storage),async(url,{method,headers,body})=>{
+        equicord.storage.set("transfer",[url,method,headers["Content-Type"],...body]);
+        return {ok:true};
+    });
+    "#,
+        ]
+        .concat(),
+    );
+    rig.before(
+        "equicord:context-menu-patch",
+        r#"{"navId":"channel-attach","navIds":["channel-attach"],"channelId":"44","children":[]}"#,
+    );
+    rig.click(
+        "context_menu",
+        plugin,
+        "upload-clip",
+        json!({"target":"channel-attach","channelId":"44"}),
+    );
+    rig.pump();
+    let data = rig.storage(plugin);
+    assert_eq!(
+        data["transfer"],
+        json!(["https://upload.invalid/fixture", "PUT", "video/mp4", 1, 2, 3]),
+        "{data}"
+    );
+    assert_eq!(
+        data["notices"],
+        json!(["Discord did not return an upload slot.", "Clip uploaded."])
+    );
+    assert_eq!(data["closed"], true);
+    assert_eq!(data["reservation"]["files"][0]["file_size"], 3);
+    let sent = &data["sent"];
+    assert_eq!(sent["channel_id"], "44");
+    assert_eq!(sent["content"], "Replay");
+    assert_eq!(sent["type"], 0);
+    assert_eq!(sent["sticker_ids"], json!([]));
+    assert!(sent["nonce"].as_str().unwrap().parse::<u64>().is_ok());
+    let attachment = &sent["attachments"][0];
+    assert_eq!(attachment["is_spoiler"], true);
+    assert_eq!(attachment["uploaded_filename"], "stored.m4v");
+    assert_eq!(attachment["application_id"], "11111111111111111");
+    rig.disable(plugin);
+}
+
+#[test]
 fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
     let mut rig = Rig::new();
     let plugin = "ClipUpload";
