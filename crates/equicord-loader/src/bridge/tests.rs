@@ -3986,25 +3986,35 @@ fn timestamp_picker_clamps_leap_days_and_keeps_local_time() {
         .find(|(_, code)| code.starts_with("// @name SendTimestamps\n"))
         .unwrap();
     settings_model::set("plugins.SendTimestamps.enabled", true);
-    rig.load(plugin, &["((equicord) => {\n",code,r#"
+    rig.load(plugin, &["((equicord, Date) => {\n",code,r#"
         })({...equicord,ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
             Promise.resolve().then(() => {
-                for(const [action,value] of [["year","2028"],["month","1"],["day","31"],["month","2"],["hour","14"],["minute","5"],["format:R"],["year","2029"]]) opts.onAction(action,value);
+                opts.onAction("day:31");
+                opts.onAction("time","14:05");
+                opts.onAction("format:R");
+                opts.onAction("month:1");
+                opts.onAction("month:12");
             });
-            return {update({body}) {
+            return {native:true,update({body}) {
                 const [date,time] = body.children;
-                const [year,month,day] = date.children;
+                const title = date.children[0].children[2].title;
+                if (!title.startsWith("February ")) return;
+                const year = title.slice(-4);
+                const days = date.children.slice(2).flatMap(row => row.children).filter(cell => cell.action);
+                const day = days.find(cell => cell.background === "brand");
                 const stamp = body.children.at(-1).children[1].text;
-                equicord.storage.set(year.value,[month.value,day.value,day.options.length,time.children[0].value,time.children[2].value,stamp]);
-                equicord.storage.set("expected"+year.value,"<t:"+ new Date(Number(year.value),1,year.value==="2028"?29:28,14,5).getTime()/1000 +":R>");
+                equicord.storage.set(year,[day.action,days.length,time.children[1].value,stamp]);
+                equicord.storage.set("expected"+year,"<t:"+ new Date(Number(year),1,year==="2028"?29:28,14,5).getTime()/1000 +":R>");
             }};
-        }}}});
+        }}}}, class extends Date {
+            constructor(...args) { super(...(args.length ? args : [2028,0,1,12])); }
+        });
     "#].concat());
     rig.click("chat_button", plugin, "send-timestamp", json!({}));
     rig.pump();
     let data = rig.storage(plugin);
-    assert_eq!(data["2028"], json!(["2", "29", 29, "14", "5", data["expected2028"]]));
-    assert_eq!(data["2029"], json!(["2", "28", 28, "14", "5", data["expected2029"]]));
+    assert_eq!(data["2028"], json!(["day:29", 29, "14:05", data["expected2028"]]));
+    assert_eq!(data["2029"], json!(["day:28", 28, "14:05", data["expected2029"]]));
 }
 
 #[test]
