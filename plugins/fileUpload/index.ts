@@ -201,16 +201,26 @@ function uploadName(name: string) {
     return settings.store.preserveOriginalFilename ? name : "upload." + (getUrlExtension(name) ?? "bin");
 }
 
+function remoteFilename(url: string): string {
+    const segment = URL.parse(url)?.pathname.split("/").pop() || "upload";
+    let name: string;
+    try {
+        name = decodeURIComponent(segment);
+    } catch {
+        return uploadName(segment);
+    }
+    return uploadName(name === "." || name === ".." || /[\/\\\p{Cc}]/u.test(name) ? segment : name);
+}
+
 let generation = 0;
 
 async function fileFromUrl(url: string): Promise<UploadFile> {
     const session = generation;
     const response = await fetch(url);
     if (!response.ok) throw new Error("Could not download the selected attachment");
-    const name = URL.parse(url)?.pathname.split("/").pop() || "upload";
     const bytes = await response.bytes();
     if (generation !== session) throw new Error("Upload canceled");
-    return { name: uploadName(name), bytes };
+    return { name: remoteFilename(url), bytes };
 }
 
 function required(value: string, label: string) {
@@ -230,7 +240,7 @@ async function shareX(source: UploadSource): Promise<string> {
     const mode = (cfg.Body || "MultipartFormData").toLowerCase();
     const method = (cfg.RequestMethod || "POST").toUpperCase();
     if (method !== "POST" && method !== "PUT" && method !== "PATCH") throw new Error("Unsupported ShareX request method");
-    const name = typeof source === "string" ? uploadName(URL.parse(source)?.pathname.split("/").pop() || "upload") : source.name;
+    const name = typeof source === "string" ? remoteFilename(source) : source.name;
     const resolve = (value: string | number | boolean) => String(value)
         .replace(/\$filename\$|\{filename\}/g, () => name)
         .replace(/\$input\$|\{input\}/g, () => typeof source === "string" ? source : name);

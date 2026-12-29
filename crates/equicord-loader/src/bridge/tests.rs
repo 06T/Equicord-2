@@ -18374,7 +18374,11 @@ fn file_upload_uses_the_selected_host_and_shares_only_the_uploaded_path() {
                 native: {...equicord.native, showToast(text) { equicord.storage.set("toast", text); },
                     copyToClipboard(text) { equicord.storage.set("copied",text); return true; }},
                 composer:{insertText() {throw new Error("unexpected insert");}}
-            }, async (url, {method, headers, body}) => {
+            }, async (url, {method, headers, body} = {}) => {
+                if (url.startsWith("https://source.invalid/")) {
+                    equicord.storage.set("calls", []);
+                    return {ok:true, bytes:async () => new Uint8Array([65,66,67])};
+                }
                 const text = typeof body === "string" ? body : new TextDecoder().decode(body);
                 const calls = equicord.storage.get("calls");
                 calls.push({url, method, headers, text});
@@ -18408,6 +18412,28 @@ fn file_upload_uses_the_selected_host_and_shares_only_the_uploaded_path() {
     assert_eq!(request["headers"]["Authorization"], "example");
     assert!(request["text"].as_str().unwrap().contains("filename=\"a b.png\""));
     assert_eq!(pixel["copied"], "https://media.invalid/item");
+    for (segment, expected) in [
+        ("a%20b.png", "a b.png"),
+        ("a%2520b.png", "a%20b.png"),
+        ("bad%xx.png", "bad%xx.png"),
+        ("a%2Fb.png", "a%2Fb.png"),
+        ("a%0Db.png", "a%0Db.png"),
+    ] {
+        rig.before(
+            "equicord:context-menu-patch",
+            r#"{"navId":"image-context","navIds":["image-context"],"children":[]}"#,
+        );
+        rig.click(
+            "context_menu",
+            plugin,
+            "file-upload",
+            json!({"target":"image-context","value":format!("https://source.invalid/{segment}?size=100")}),
+        );
+        rig.pump();
+        let stored = rig.storage(plugin);
+        let body = stored["calls"][0]["text"].as_str().unwrap();
+        assert!(body.contains(&format!("filename=\"{expected}\"")), "{body}");
+    }
     settings_model::put("plugins.FileUpload.serviceType", json!("encryptinghost"));
     settings_model::put("plugins.FileUpload.encryptingHostKey", json!("example"));
     let encrypted = upload(&mut rig);
