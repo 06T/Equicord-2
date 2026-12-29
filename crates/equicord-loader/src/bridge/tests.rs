@@ -21498,13 +21498,21 @@ fn reaction_timestamps_only_show_observed_reactions_still_on_the_message() {
         .iter()
         .find(|(_, code)| code.starts_with("// @name ReactionTimestamps\n"))
         .unwrap();
-    rig.load("ReactionTimestamps",&[
-        "((equicord) => {\n",code,
-        r#"
+    rig.load(
+        "ReactionTimestamps",
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
         })({...equicord,stores:{...equicord.stores,user:id => ({username:"user"+id})},
-            ui:{...equicord.ui,modals:{...equicord.ui.modals,open:opts => equicord.storage.set("rows",opts.body.children)}}});
+            ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
+                equicord.storage.set("rows",opts.body.children);
+                return {native:true, close:opts.onClose, update:({body}) => equicord.storage.set("body",body)};
+            }}}});
         "#,
-    ].concat());
+        ]
+        .concat(),
+    );
     let event = json!({"channel_id":"7","message_id":"8","user_id":"3","emoji":{"name":"star","id":"45"}});
     rig.after("MESSAGE_REACTION_ADD", &event.to_string());
     rig.after("MESSAGE_REACTION_ADD", &event.to_string());
@@ -21521,14 +21529,33 @@ fn reaction_timestamps_only_show_observed_reactions_still_on_the_message() {
     rig.click(
         "context_menu",
         "ReactionTimestamps",
-        "reaction-times",
+        "reaction-timestamps",
         json!({"target":"message"}),
     );
     let saved = rig.storage("ReactionTimestamps");
     let rows = saved["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["children"][1]["text"], ":star:  user3");
-    assert!(!rows[0]["children"][2]["text"].as_str().unwrap().is_empty());
+    assert_eq!(rows[0]["children"][1]["name"], "user3");
+    assert_eq!(rows[0]["children"][1]["userId"], "3");
+    let detail = rows[0]["children"][2]["text"].as_str().unwrap();
+    assert!(!detail.strip_prefix(":star: · ").unwrap().is_empty());
+    rig.after("MESSAGE_DELETE_BULK", r#"{"channel_id":"7","ids":["8","10"]}"#);
+    assert_eq!(
+        rig.storage("ReactionTimestamps")["body"]["text"],
+        "No observed reactions remain."
+    );
+    let other = menu.replace(r#""messageId":"8""#, r#""messageId":"9""#);
+    rig.before("equicord:context-menu-patch", &other);
+    rig.click(
+        "context_menu",
+        "ReactionTimestamps",
+        "reaction-timestamps",
+        json!({"target":"message"}),
+    );
+    assert_eq!(
+        rig.storage("ReactionTimestamps")["body"]["children"][0]["children"][1]["userId"],
+        "5"
+    );
     for removal in [
         "MESSAGE_REACTION_REMOVE",
         "MESSAGE_REACTION_REMOVE_EMOJI",
