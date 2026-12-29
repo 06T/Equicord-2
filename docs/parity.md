@@ -310,7 +310,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 | voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
-| whitelistedEmojis | Unicode and custom emoji autocomplete filters still need a Phoenix suggestion hook. The whitelist has guild and expression picker menus. Stable picker ID and cleanup checks pending. Bridge tests confirm incoming messages stay unchanged. |
+| whitelistedEmojis | Guild and expression picker menus manage the whitelist. Manual entries resolve cached server emoji IDs and Unicode aliases. Import and Reset ask for confirmation. Bridge tests cover cancellation, replacement and unchanged incoming messages. Native autocomplete filtering and live picker checks remain open. |
 
 ### No upstream
 

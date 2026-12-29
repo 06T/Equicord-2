@@ -9106,18 +9106,79 @@ fn better_time_mention_client_side_block_hide_servers_whitelisted_emojis_and_url
     let em = json!({ "content": "ok <:keep:111> <:drop:222> 🔥" }).to_string();
     assert!(!matches!(rig.before("MESSAGE_CREATE", &em), Some(Verdict::Replace(_))));
     rig.ui_action("WhitelistedEmojis", "resetEmojis", "reset", None);
-    assert!(
-        !rig.render_ui("WhitelistedEmojis", "whiteListedEmojis")
-            .unwrap()
-            .to_string()
-            .contains("we-del-111")
-    );
+    assert_eq!(rig.render_ui(owner, list).unwrap().to_string(), expanded);
     plugins::unregister("WhitelistedEmojis");
 
     rig.builtin("NoMaskedUrlPaste");
     let authored = "[https://example.org](https://example.org)";
     assert_eq!(rig.send(authored), authored);
     plugins::unregister("NoMaskedUrlPaste");
+}
+
+#[test]
+fn whitelisted_emojis_resolve_aliases_and_confirm_replacing_the_list() {
+    let mut rig = Rig::new();
+    let plugin = "WhitelistedEmojis";
+    let list = "whiteListedEmojis";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name WhitelistedEmojis\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({
+                ...equicord,
+                native: {
+                    emojiForShortcode: name => name === "flame" ? "🔥" : null,
+                    shortcodeForEmoji: emoji => emoji === "🔥" ? "fire" : null
+                },
+                files: {
+                    ...equicord.files,
+                    pickJson: async () => JSON.stringify({ emojis: [{ name: "wave", id: "123" }] })
+                },
+                ui: {
+                    ...equicord.ui,
+                    modals: {
+                        ...equicord.ui.modals,
+                        confirm(options) {
+                            if (equicord.storage.get("last") === options.confirmText) options.onConfirm();
+                            equicord.storage.set("last", options.confirmText);
+                        }
+                    }
+                }
+            });
+            "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    crate::api::state::ingest(
+        "GUILD_CREATE",
+        r#"{"id":"901","name":"Test","emojis":[{"id":"902","name":"cat","animated":true}]}"#,
+    );
+    for draft in [":flame:", "🔥", "902", "<a:cat:902>"] {
+        rig.ui_action(plugin, list, "draft", Some(draft));
+        rig.ui_action(plugin, list, "add", None);
+    }
+    let saved = rig.render_ui(plugin, list).unwrap().to_string();
+    assert!(saved.contains("🔥 fire") && saved.contains("Default (1)"), "{saved}");
+    assert!(saved.contains("Test (1)") && saved.contains("/emojis/902.gif") && saved.contains("we-del-cat"), "{saved}");
+    rig.ui_action(plugin, "importEmojis", "import", None);
+    rig.pump();
+    assert_eq!(rig.render_ui(plugin, list).unwrap().to_string(), saved);
+    rig.ui_action(plugin, "importEmojis", "import", None);
+    rig.pump();
+    let imported = rig.render_ui(plugin, list).unwrap().to_string();
+    assert!(imported.contains("we-del-wave") && !imported.contains("we-del-fire"), "{imported}");
+    rig.ui_action(plugin, "resetEmojis", "reset", None);
+    assert_eq!(rig.render_ui(plugin, list).unwrap().to_string(), imported);
+    rig.ui_action(plugin, "resetEmojis", "reset", None);
+    assert!(rig.render_ui(plugin, list).unwrap().to_string().contains("No emojis"));
+    crate::api::state::reset();
 }
 
 #[test]
