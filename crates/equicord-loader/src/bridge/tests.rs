@@ -21774,6 +21774,37 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
     assert_eq!(saved["request"]["url"], "/channels/11/messages");
     assert_eq!(saved["copy"], "found");
     assert_eq!(saved["profile"], "31");
+    for (id, expected) in [
+        ("vc-full-search-copy-id", "21"),
+        ("vc-full-search-copy-link", "https://discord.com/channels/10/11/21"),
+    ] {
+        rig.click(
+            "context_menu",
+            plugin,
+            id,
+            json!({"target":"message","messageId":"999"}),
+        );
+        assert_eq!(rig.storage(plugin)["copy"], expected);
+    }
+    menu["guildId"] = Value::Null;
+    menu["channelId"] = json!("12");
+    menu["children"] = json!([[{"native":0,"label":"Copy Message ID "}]]);
+    let Some(Verdict::Replace(out)) = rig.before(event, &menu.to_string()) else {
+        panic!("missing DM search menu")
+    };
+    assert!(!out.contains("vc-full-search-copy-id"));
+    rig.click(
+        "context_menu",
+        plugin,
+        "vc-full-search-copy-link",
+        json!({"target":"message"}),
+    );
+    assert_eq!(rig.storage(plugin)["copy"], "https://discord.com/channels/@me/12/21");
+    menu["children"] = json!([[{"native":0,"label":"Copy Message Link"}]]);
+    let Some(Verdict::Replace(out)) = rig.before(event, &menu.to_string()) else {
+        panic!("missing message actions")
+    };
+    assert!(!out.contains("vc-full-search-copy-link"));
 }
 
 #[test]
