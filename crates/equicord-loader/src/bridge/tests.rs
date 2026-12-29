@@ -19236,6 +19236,55 @@ fn batch10_experiments_spotifycrack_tables_blur_and_quickreact_plugins() {
 }
 
 #[test]
+fn equicord_helper_does_not_reverse_a_completed_support_action() {
+    use crate::plugin_api::{extensions, message_accessories};
+
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    rig.builtin("DragFavoriteEmotes");
+    rig.builtin("EquicordHelper");
+    let message = json!({
+        "id":"116","channel_id":"123","guild_id":"1173279886065029291",
+        "author":{"id":"1"},"member":{"roles":["1509542478905213088"]},
+        "content":"Disable `DragFavoriteEmotes`"
+    });
+    crate::api::state::ingest("MESSAGE_CREATE", &message.to_string());
+    let render = || {
+        message_accessories::resolve(
+            123,
+            116,
+            extensions::visible_for_slot("message_accessory"),
+            || None,
+        )
+    };
+    render();
+    rig.pump();
+    let button = render()
+        .into_iter()
+        .filter_map(|row| row.entry)
+        .find(|entry| entry.owner == "EquicordHelper")
+        .unwrap();
+    assert!(
+        button.meta["node"]
+            .to_string()
+            .contains("disable:DragFavoriteEmotes")
+    );
+    rig.disable("DragFavoriteEmotes");
+    rig.click(
+        "message_accessory",
+        "EquicordHelper",
+        "EquicordHelper",
+        json!({"action":"disable:DragFavoriteEmotes"}),
+    );
+    assert_eq!(
+        settings_model::value("plugins.DragFavoriteEmotes.enabled"),
+        Some(json!(false))
+    );
+    rig.disable("EquicordHelper");
+    crate::api::state::reset();
+}
+
+#[test]
 fn equicord_helper_only_offers_plugin_cards_from_support_members_or_equibot() {
     use crate::plugin_api::{extensions, message_accessories};
 

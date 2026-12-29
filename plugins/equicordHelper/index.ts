@@ -99,7 +99,7 @@ definePlugin({
                         variant: !actionable ? "secondary" : (isEnabled ? "danger" : "positive"),
                         size: "small",
                         disabled: !actionable,
-                        action: `toggle:${matchedName}`,
+                        action: `${startsWithEnable ? "enable" : "disable"}:${matchedName}`,
                     });
                 }
             }
@@ -140,22 +140,27 @@ definePlugin({
                 openModal({ title: name, size: "lg", body: { type: "plugin_settings", name } });
                 return;
             }
-            if ((kind !== "toggle" && kind !== "card") || isPluginRequired(name)) return;
+            if (!["enable", "disable", "card"].includes(kind) || isPluginRequired(name)) return;
             const wasEnabled = isPluginEnabled(name);
-            if (kind === "toggle" && pluginRequiresRestart(plugins[name])) {
+            const enabled = kind === "card" ? !wasEnabled : kind === "enable";
+            if (enabled === wasEnabled) {
+                if (event.channelId && event.messageId) updateMessage(event.channelId, event.messageId);
+                return;
+            }
+            if (kind !== "card" && pluginRequiresRestart(plugins[name])) {
                 confirmAction({
                     title: "Restart Required",
-                    body: "Some plugins require a restart to fully disable.\n\nWould you like to restart now?",
+                    body: `Restart to ${kind} ${name}?`,
                     confirmText: "Restart Now",
                     onConfirm() {
-                        Settings.plugins[name].enabled = !wasEnabled;
+                        Settings.plugins[name].enabled = enabled;
                         relaunch?.();
                     },
                 });
                 return;
             }
-            Settings.plugins[name].enabled = !wasEnabled;
-            if (kind === "toggle") showToast?.(`${wasEnabled ? "Disable" : "Enable"} ${name}`, "success");
+            Settings.plugins[name].enabled = enabled;
+            if (kind !== "card") showToast?.(`${enabled ? "Enabled" : "Disabled"} ${name}`, "success");
             else if (pluginRequiresRestart(plugins[name])) showToast?.("A restart is required for the change to take effect!");
             if (event.channelId && event.messageId) updateMessage(event.channelId, event.messageId);
         });
