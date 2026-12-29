@@ -11130,6 +11130,74 @@ fn show_hidden_channels_forgets_a_voice_channel_the_filter_skips_on_update() {
 }
 
 #[test]
+fn better_activities_confirm_web_links_and_resolve_missing_button_metadata() {
+    let mut rig = Rig::new();
+    let plugin = "BetterActivities";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterActivities\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({...equicord,
+                native:{...equicord.native, showToast(){}, openExternal(url) {
+                    equicord.storage.set("opened", url);
+                }},
+                RestAPI:{async get({url}) {
+                    equicord.storage.set("request", url);
+                    return {body:{button_urls:["https://example.org/first","https://example.org/second"]}};
+                }},
+                ui:{...equicord.ui, modals:{...equicord.ui.modals, confirm(options) {
+                    equicord.storage.set("prompt", options.body);
+                    equicord.gateway.on("test:confirm", options.onConfirm);
+                }}}
+            });
+            "#,
+        ]
+        .concat(),
+    );
+    let click = "equicord:activity-button";
+    for url in [
+        "file:///private",
+        "discord://-/settings",
+        "https://user@example.org",
+        "https://",
+    ] {
+        rig.after(click, &json!({"url":url}).to_string());
+    }
+    rig.after(
+        click,
+        r#"{"userId":"100","activityId":"../test","sessionId":"s1","index":0}"#,
+    );
+    rig.pump();
+    assert!(rig.storage(plugin)["prompt"].is_null());
+    assert!(rig.storage(plugin)["request"].is_null());
+    rig.after(click, r#"{"url":"https://example.org/cached"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["prompt"], "https://example.org/cached");
+    assert!(rig.storage(plugin)["request"].is_null());
+    assert!(rig.storage(plugin)["opened"].is_null());
+    rig.after(
+        click,
+        r#"{"userId":"100","activityId":"test-app","sessionId":"s1","index":1}"#,
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage(plugin)["request"],
+        "/users/100/sessions/s1/activities/test-app/metadata"
+    );
+    assert_eq!(rig.storage(plugin)["prompt"], "https://example.org/second");
+    assert!(rig.storage(plugin)["opened"].is_null());
+    rig.after("test:confirm", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["opened"], "https://example.org/second");
+}
+
+#[test]
 fn copy_status_urls_matches_the_activity_and_original_button_index() {
     use crate::api::state;
 

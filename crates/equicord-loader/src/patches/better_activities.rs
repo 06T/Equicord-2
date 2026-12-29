@@ -496,17 +496,20 @@ fn activity_start(activity: &Value) -> Option<u64> {
     activity["timestamps"]["start"].as_u64().filter(|&s| s > 0)
 }
 
-fn activity_button(activity: &Value) -> Option<String> {
+fn activity_buttons(activity: &Value) -> impl Iterator<Item = (usize, &str, Option<&str>)> {
     activity["buttons"]
-        .as_array()?
-        .iter()
-        .find_map(|item| {
-            item.as_str()
-                .or_else(|| item["label"].as_str())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(index, item)| {
+            let label = item.as_str().or_else(|| item["label"].as_str())?.trim();
+            let url = activity["metadata"]["button_urls"][index]
+                .as_str()
+                .or_else(|| item["url"].as_str());
+            (!label.is_empty()).then_some((index, label, url))
         })
-        .map(str::to_owned)
+        .take(2)
 }
 
 fn activity_card_fields(activity: &Value) -> (String, Option<String>, Option<String>) {
@@ -865,9 +868,20 @@ pub(crate) fn profile(
             lines = g.child(lines, elapsed_row);
         }
         card = g.child(card, g.child(body, lines));
-        if let Some(label) = activity_button(activity) {
+        for (position, label, url) in activity_buttons(activity) {
+            if url.is_none() && !(activity["id"].is_string() && activity["session_id"].is_string()) {
+                continue;
+            }
+            let data = json!({
+                "userId": user.to_string(),
+                "sessionId": activity["session_id"],
+                "activityId": activity["id"],
+                "index": position,
+                "url": url,
+            });
             let btn = g.style(g.flex(g.div()), |style| {
                 style.width(1.0);
+                style.put(style.layout.mouse_cursor, 5u8);
                 style.put(style.layout.align_items, 4u8);
                 style.put(style.layout.justify_content, 4u8);
                 style.px::<1>(style.layout.padding, 6.0);
@@ -878,7 +892,11 @@ pub(crate) fn profile(
                 style.background([0.0, 0.0, if light { 0.0 } else { 1.0 }, 0.08]);
                 style.border_with_color([0.0, 0.0, if light { 0.0 } else { 1.0 }, 0.10]);
             });
-            card = g.child(card, g.child(btn, g.text(&label, 12.5, 600.0, fg_primary)));
+            let btn = g.child(btn, g.text(label, 12.5, 600.0, fg_primary));
+            let btn = g.attach_left_click_owned(btn, &data.to_string(), |data, _| {
+                crate::api::gateway::emit("equicord:activity-button", data);
+            });
+            card = g.child(card, btn);
         }
         column = g.child(column, card);
     }
@@ -1024,7 +1042,7 @@ mod tooltip {
             tertiary,
             start_ms: times.map(|(s, _)| s).or_else(|| activity_start(activity)),
             end_ms: times.map(|(_, e)| e),
-            button: activity_button(activity),
+            button: activity_buttons(activity).next().map(|(_, label, _)| label.to_owned()),
         };
         CARDS.with_borrow_mut(|cards| {
             if cards.get(text.as_str()).is_some_and(|existing| *existing == card) {
@@ -1332,6 +1350,25 @@ mod tooltip {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn better_activities_keep_button_metadata_aligned_with_labels() {
+        let activity = json!({
+            "buttons": [" ", " Listen ", {"label":"Play","url":"https://example.org/play"}, "Extra"],
+            "metadata": {"button_urls":["https://example.org/wrong", "https://example.org/listen"]}
+        });
+        assert_eq!(
+            activity_buttons(&activity).collect::<Vec<_>>(),
+            [
+                (1, "Listen", Some("https://example.org/listen")),
+                (2, "Play", Some("https://example.org/play"))
+            ]
+        );
+        assert_eq!(
+            activity_buttons(&json!({"buttons":["Join"]})).next(),
+            Some((0, "Join", None))
+        );
+    }
 
     #[test]
     fn spotify_titles_leave_custom_status_and_other_activities_alone() {
