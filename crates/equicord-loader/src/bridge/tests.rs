@@ -9996,6 +9996,53 @@ fn rest_and_command_batch3_stop_auto_unread_status_presets_read_all_unsuppress_p
 }
 
 #[test]
+fn better_forwards_shows_private_channel_icons_and_names() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "READY",
+        r#"{"user":{"id":"1"},"users":[{"id":"8","username":"Ava","avatar":"a_pic"}],"relationships":[{"id":"8","type":1,"nickname":"Av"}]}"#,
+    );
+    rig.builtin("BetterForwards");
+    for (channel, label, image) in [
+        (
+            json!({"id":"21","type":1,"recipient_ids":["8"]}),
+            "Av",
+            "/avatars/8/a_pic.gif",
+        ),
+        (
+            json!({"id":"22","type":3,"icon":"group","recipients":[{"id":"8"},{"id":"9","username":"Sam"}]}),
+            "Av, Sam",
+            "/channel-icons/22/group.png",
+        ),
+        (
+            json!({"id":"23","type":3,"name":"Team","icon":"photo"}),
+            "Team",
+            "/channel-icons/23/photo.png",
+        ),
+    ] {
+        state::ingest("CHANNEL_CREATE", &channel.to_string());
+        let id = channel["id"].as_str().unwrap();
+        let footer = rig.message_accessory(
+            "BetterForwards",
+            2,
+            8,
+            json!({
+                "message_reference":{"type":1,"channel_id":id,"message_id":"1200000000000000000"}
+            }),
+        );
+        let row = &footer["children"][0];
+        assert_eq!(row["action"], format!(":{id}:1200000000000000000"));
+        assert_eq!(row["children"][1]["text"], label);
+        assert!(row["children"][0]["src"].as_str().unwrap().contains(image));
+    }
+    rig.disable("BetterForwards");
+    state::reset();
+}
+
+#[test]
 fn image_zoom_clips_the_selected_attachment_and_respects_session_settings() {
     use crate::api::state;
 

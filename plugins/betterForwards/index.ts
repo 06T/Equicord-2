@@ -1,8 +1,9 @@
 import { addMessageAccessory, removeMessageAccessory } from "@api/MessageAccessories";
 import { RestAPI } from "@api/RestAPI";
 import { definePluginSettings, migratePluginSettings } from "@api/Settings";
-import { ChannelStore, GuildStore, MessageStore, UserStore } from "@api/Stores";
+import { ChannelStore, GuildStore, MessageStore, RelationshipStore, UserStore } from "@api/Stores";
 import { Devs, EquicordDevs } from "@utils/constants";
+import { avatarUrlFor } from "@utils/mentionAccessory";
 import { openModal } from "@utils/modal";
 import { openChannel, showToast } from "@utils/native";
 import definePlugin, { OptionType } from "@utils/types";
@@ -114,12 +115,28 @@ definePlugin({
             const guildId = ref.guild_id ?? source?.guild_id;
             const targetGuild = channel?.guild_id ?? message.guild_id;
             const guild = guildId && guildId !== targetGuild ? GuildStore.getGuild(guildId) : null;
-            const recipient = !guildId && source?.type === 1
-                ? source.recipients?.[0] ?? UserStore.getUser(source.recipient_ids?.[0] ?? "")
-                : null;
-            const name = guildId
-                ? source?.name ? `#${source.name}` : "Unknown channel"
-                : source?.name || recipient?.global_name || recipient?.username || "Direct message";
+            let name = guildId ? "Unknown channel" : "Direct message";
+            let image: string | undefined;
+            if (guildId && source?.name) {
+                name = `#${source.name}`;
+            } else if (!guildId && (source?.type === 1 || source?.type === 3)) {
+                const group = source.type === 3;
+                const names: string[] = [];
+                if (group && source.icon) image = `https://cdn.discordapp.com/channel-icons/${source.id}/${source.icon}.png?size=64`;
+                const recipients = source.recipients?.length ? source.recipients : source.recipient_ids;
+                for (const recipient of group && source.name ? [] : recipients ?? []) {
+                    const id = typeof recipient === "string" ? recipient : recipient?.id;
+                    if (!id) continue;
+                    const user = UserStore.getUser(id) ?? (typeof recipient === "object" ? recipient : undefined);
+                    const label = RelationshipStore.getRelationship(id)?.nickname || user?.global_name || user?.username;
+                    if (label) names.push(label);
+                    if (!group) {
+                        image = avatarUrlFor(id, user).url;
+                        break;
+                    }
+                }
+                name = source.name || names.join(", ") || (group ? "Group DM" : "Direct message");
+            }
             const sent = new Date(timestampFromSnowflake(ref.message_id));
             const children: Equicord.UiNode[] = [];
             if (guildId && guildId !== targetGuild) {
@@ -131,8 +148,9 @@ definePlugin({
                 });
             }
             children.push({
-                type: "row", gap: 4, action: `${guildId ?? ""}:${ref.channel_id}:${ref.message_id}`,
+                type: "row", align: "center", gap: 4, action: `${guildId ?? ""}:${ref.channel_id}:${ref.message_id}`,
                 children: [
+                    ...image ? [{ type: "image" as const, src: image, size: 16, radius: 8 }] : [],
                     { type: "text", text: name, size: 12, color: "link" },
                     { type: "text", text: sent.toLocaleString(), size: 12, color: "muted" },
                 ],
