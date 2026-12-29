@@ -2,7 +2,7 @@ import { ApplicationCommandInputType, ApplicationCommandOptionType, findOption }
 import { addGifPickerButton, updateGifPickerButton } from "@api/GifPicker";
 import { isPluginEnabled } from "@api/PluginManager";
 import { RestAPI } from "@api/RestAPI";
-import { definePluginSettings } from "@api/Settings";
+import { definePluginSettings, migrateSettingsFromPlugin, Settings } from "@api/Settings";
 import { FrecencyStore, SelectedChannelStore } from "@api/Stores";
 import * as Storage from "@api/Storage";
 import { getLegacyUserSetting } from "@api/UserSettings";
@@ -100,7 +100,7 @@ function getGiphyLang(): string {
 }
 
 function selectedProviders(): Provider[] {
-    const saved = Storage.get<Provider | Provider[]>("provider", ["tenor"]);
+    const saved = Storage.get<Provider | Provider[]>("provider", Settings.plugins.GifProviderSwitcher?.provider ?? ["tenor"]);
     const configured = Array.isArray(saved) ? saved : [saved];
     const valid = new Set<string>(providerOptions.map(o => o.value));
     const ordered: Provider[] = [];
@@ -603,6 +603,8 @@ const settings = definePluginSettings({
         },
     },
 });
+
+migrateSettingsFromPlugin("GifProviderSwitcher", "TenorGifSearch", "enabled", "provider");
 
 definePlugin({
     name: "GifProviderSwitcher",

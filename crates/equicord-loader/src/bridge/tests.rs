@@ -17274,9 +17274,12 @@ fn tenor_command_interleaves_providers_and_only_inserts_in_the_original_channel(
         .iter()
         .find(|(_, code)| code.starts_with("// @name GifProviderSwitcher\n"))
         .unwrap();
+    settings_model::remove("plugins.GifProviderSwitcher.provider");
+    settings_model::put("plugins.TenorGifSearch.provider", json!(["tenor", "giphy"]));
+    settings_model::set("plugins.TenorGifSearch.enabled", false);
     settings_model::set("plugins.GifProviderSwitcher.enabled", true);
     rig.load("GifProviderSwitcher", &[
-        "((equicord,fetch) => {equicord.storage.set('provider',['tenor','giphy']);\n", code,
+        "((equicord,fetch) => {\n", code,
         r#"
         })({
             ...equicord,
@@ -17312,6 +17315,13 @@ fn tenor_command_interleaves_providers_and_only_inserts_in_the_original_channel(
         );
     }
     assert!(rest.lock().unwrap().is_empty());
+    assert!(settings_model::get_or("plugins.GifProviderSwitcher.enabled", false));
+    assert_eq!(
+        settings_model::value("plugins.GifProviderSwitcher.provider"),
+        Some(json!(["tenor", "giphy"]))
+    );
+    settings_model::remove("plugins.TenorGifSearch.enabled");
+    settings_model::remove("plugins.GifProviderSwitcher.provider");
     rig.disable("GifProviderSwitcher");
 }
 
