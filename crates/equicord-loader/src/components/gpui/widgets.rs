@@ -626,6 +626,8 @@ unsafe extern "C-unwind" fn on_slide_up(
         let handler: fn(&str, f32, *mut c_void) = unsafe { transmute(handler) };
         handler(&arg, fraction, app);
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    crate::patches::vc_panel_settings::finish(handler, app);
     Gpui::notify_view(app, view);
 }
 
@@ -1649,7 +1651,7 @@ impl Gpui {
 
     pub fn slider<S: AsRef<str>>(
         &self,
-        value: f32,
+        value: impl Into<Option<f32>>,
         marks: &[(f32, S)],
         disabled: bool,
         shown: &str,
@@ -1704,7 +1706,10 @@ impl Gpui {
         let mut track = self.style(self.div(), |style| style.px::<1>(style.layout.size + 8, 20.0));
         track = self.child(track, bar(1.0, [0.0, 0.0, 0.35, 1.0]));
         let fill = if disabled { [0.0, 0.0, 0.45, 1.0] } else { BRAND };
-        track = self.child(track, bar(at(value), fill));
+        let value = value.into();
+        if let Some(value) = value {
+            track = self.child(track, bar(at(value), fill));
+        }
         for (mark, label) in marks {
             let text = self.style(self.text(label.as_ref(), 12.0, 0.0, MUTED), |style| {
                 style.put(style.layout.white_space, 1u8);
@@ -1712,39 +1717,41 @@ impl Gpui {
             labels = self.child(labels, pin(at(*mark), text));
             track = self.child(track, pin(at(*mark), block(2.0, 16.0, 1.0, [0.0, 0.0, 0.55, 1.0])));
         }
-        let mut thumb = block(16.0, 16.0, 8.0, if disabled { MUTED } else { TEXT });
-        if !disabled {
-            let dragging = SLIDING
-                .lock()
-                .unwrap_or_else(|err| err.into_inner())
-                .as_ref()
-                .is_some_and(|(sliding, text, ..)| *sliding == handler as usize && text == arg);
-            let bubble = self.style(self.text(shown, 12.0, 600.0, TEXT), |style| {
-                style.put(style.layout.white_space, 1u8);
-                style.px::<4>(style.layout.padding, 4.0);
-                style.px::<1>(style.layout.padding + 8, 8.0);
-                style.px::<1>(style.layout.padding + 24, 8.0);
-                style.px::<4>(style.layout.corner_radii, 4.0);
-                style.background([0.63, 0.08, 0.07, 1.0]);
-                style.border_with_color(MENU_OUTLINE);
-            });
-            let mut tip = self.style(pin(0.5, bubble), |style| {
-                style.px::<1>(style.layout.inset, -30.0);
-                style.px::<1>(style.layout.size + 8, 24.0);
-                if !dragging {
-                    style.put(style.layout.opacity, 1u32);
-                    style.put(style.layout.opacity + 4, 0.0f32);
-                }
-            });
-            if !dragging {
-                tip = self.group_hover(tip, SLIDER_THUMB, |style| {
-                    style.put(style.layout.opacity, 1u32);
-                    style.put(style.layout.opacity + 4, 1.0f32);
+        if let Some(value) = value {
+            let mut thumb = block(16.0, 16.0, 8.0, if disabled { MUTED } else { TEXT });
+            if !disabled {
+                let dragging = SLIDING
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .as_ref()
+                    .is_some_and(|(sliding, text, ..)| *sliding == handler as usize && text == arg);
+                let bubble = self.style(self.text(shown, 12.0, 600.0, TEXT), |style| {
+                    style.put(style.layout.white_space, 1u8);
+                    style.px::<4>(style.layout.padding, 4.0);
+                    style.px::<1>(style.layout.padding + 8, 8.0);
+                    style.px::<1>(style.layout.padding + 24, 8.0);
+                    style.px::<4>(style.layout.corner_radii, 4.0);
+                    style.background([0.63, 0.08, 0.07, 1.0]);
+                    style.border_with_color(MENU_OUTLINE);
                 });
+                let mut tip = self.style(pin(0.5, bubble), |style| {
+                    style.px::<1>(style.layout.inset, -30.0);
+                    style.px::<1>(style.layout.size + 8, 24.0);
+                    if !dragging {
+                        style.put(style.layout.opacity, 1u32);
+                        style.put(style.layout.opacity + 4, 0.0f32);
+                    }
+                });
+                if !dragging {
+                    tip = self.group_hover(tip, SLIDER_THUMB, |style| {
+                        style.put(style.layout.opacity, 1u32);
+                        style.put(style.layout.opacity + 4, 1.0f32);
+                    });
+                }
+                thumb = self.child(self.group(thumb, SLIDER_THUMB), tip);
             }
-            thumb = self.child(self.group(thumb, SLIDER_THUMB), tip);
+            track = self.child(track, pin(at(value), thumb));
         }
-        track = self.child(track, pin(at(value), thumb));
         if !disabled {
             // CursorStyle::PointingHand
             track = self.style(track, |style| style.put(style.layout.mouse_cursor, 5u8));

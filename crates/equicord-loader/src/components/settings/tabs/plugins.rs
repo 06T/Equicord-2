@@ -2148,7 +2148,7 @@ pub(in crate::components::settings) fn render_ui_node(
                 let shown = channel.to_string();
                 let marks = [(0.0, label), (255.0, shown.as_str())];
                 let arg = color_slider_arg(token, hex, offset);
-                let slider = g.slider(channel.into(), &marks, false, &shown, &arg, |arg, fraction, _| {
+                let slider = g.slider(f32::from(channel), &marks, false, &shown, &arg, |arg, fraction, _| {
                     let Some((id, hex)) = picked_color(arg, fraction) else {
                         return;
                     };

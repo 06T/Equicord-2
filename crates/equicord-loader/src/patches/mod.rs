@@ -89,6 +89,8 @@ pub mod typing;
 pub mod unlimited_accounts;
 pub mod unlocked_avatar_zoom;
 pub mod vc_double_click;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod vc_panel_settings;
 pub mod volume_booster;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod whitelisted_emojis;

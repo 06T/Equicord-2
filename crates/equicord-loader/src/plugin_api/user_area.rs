@@ -1328,7 +1328,7 @@ fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrac
     });
     wrapper = g.block_mouse(wrapper);
     let capped = banner.is_some();
-    let tuck_banner = tuck_behind_host && music.is_none();
+    let tuck_banner = tuck_behind_host && music.is_none() && !volume_panel_visible();
     if let Some(text) = banner {
         wrapper = g.child(wrapper, build_dev_banner_div(g, text, tuck_banner));
     }
@@ -1338,7 +1338,18 @@ fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrac
             build_music_player_content(g, track, show_player, show_lyrics, capped),
         );
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if volume_panel_visible() {
+        wrapper = g.child(wrapper, crate::patches::vc_panel_settings::render(g));
+    }
     wrapper
+}
+
+fn volume_panel_visible() -> bool {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    return crate::patches::vc_panel_settings::visible();
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    false
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -1672,7 +1683,7 @@ pub fn attach_user_panels_overlays(orig_any: [u64; 4], app: *mut c_void) {
     }
     let music = active_music_track();
     let banner = active_dev_banner();
-    if music.is_none() && banner.is_none() {
+    if music.is_none() && banner.is_none() && !volume_panel_visible() {
         return;
     }
     let g = Gpui;
@@ -2177,7 +2188,7 @@ extern "C-unwind" fn panels_child_detour(out: *mut Div, host: *mut Div, child: u
 fn attach_overlays(out: *mut Div) {
     let music = pending_overlays(core::ptr::null_mut());
     let banner = active_dev_banner();
-    if music.is_none() && banner.is_none() {
+    if music.is_none() && banner.is_none() && !volume_panel_visible() {
         return;
     }
     let g = Gpui;

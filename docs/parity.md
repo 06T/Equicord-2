@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 254 are partial, 6 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 255 are partial, 5 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -286,6 +286,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | validUser | Resolves cached mentions in history and shows up to five separate hover or click icons for unknown users. Live messages still prefetch. Missing profile badge, banner, accent and premium updates. |
 | vcDoubleClick | Independent 500 ms windows for cached voice and stage channels at the native join check. No separate handling for invite auto-join or Active Now navigation. |
 | vcNarrator | Windows lists installed speech voices, groups large lists by language and warns about missing voices. Other platforms still use a text field. |
+| vcPanelSettings | Windows x64 adds a collapsible panel above the voice controls. Input and output sliders respect the visibility and header settings and call Phoenix on release. Positions show the last selection in this panel. Initial levels, changes from other menus, device and camera selectors, other platforms and live checks remain open. |
 | viewIcons | Opens image modals from profile buttons, DM and group DM toolbars and context menus. Native avatars, banners and header images are not directly clickable. |
 | viewRaw | code blocks have JSON colors and full copy buttons, but text cannot be selected |
 | voiceButtons | Per-user member and DM list actions for voice participants, including separate hide and disable modes. Missing voice panel placement, position control, local controls for others, soundboard and video toggles. Self chat opens the DM page externally. |
@@ -310,7 +311,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noDevtoolsWarning | Hides the web console warning. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
-| vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 
 ### No upstream
 

@@ -302,6 +302,8 @@ fn on_attach() {
         status.extend(patches::at_someone::install(host));
         status.push(patches::mic_loopback_tester::install(host));
         status.push(crate::plugin_api::self_voice::install(host));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        status.push(patches::vc_panel_settings::install(host));
         status.push(crate::plugin_api::speaking::install(host));
         status.push(crate::plugin_api::messages_loaded::install(host));
         status.push(patches::font_loader::install(host));

@@ -650,6 +650,11 @@ fn record_guild_settings(state: &mut ClientState, settings: &Value) {
     state.guild_settings.insert(id.to_owned(), compact(settings));
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn in_voice() -> bool {
+    with_state(|s| s.me_id.as_ref().is_some_and(|id| s.voice_states.contains_key(id))).unwrap_or(false)
+}
+
 fn record_voice_state(state: &mut ClientState, vs: &Value, guild_id: Option<&str>) {
     let Some(uid) = vs.get("user_id").and_then(Value::as_str) else {
         return;
