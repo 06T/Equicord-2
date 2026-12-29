@@ -6631,6 +6631,24 @@ fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
         false
     );
 
+    rig.after(
+        "MESSAGE_CREATE",
+        r#"{"id":"m6","guild_id":"g1","author":{"id":"400"},"referenced_message":{"id":"m7","author":{"id":"1"},"member":{"roles":["900"]}}}"#,
+    );
+    assert_eq!(
+        reply_to(&mut rig, "m7")["body"]["allowed_mentions"]["replied_user"],
+        true
+    );
+    rig.after("GUILD_ROLE_DELETE", r#"{"guild_id":"g1","role_id":"900"}"#);
+    assert_eq!(
+        reply_to(&mut rig, "m7")["body"]["allowed_mentions"]["replied_user"],
+        false
+    );
+    assert_eq!(
+        reply_to(&mut rig, "m2")["body"]["allowed_mentions"]["replied_user"],
+        false
+    );
+
     // Flip mode to "Do not ping listed"
     settings_model::put("plugins.NoReplyMention.shouldPingListed", json!(false));
     assert_eq!(
