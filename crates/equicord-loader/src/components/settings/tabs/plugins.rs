@@ -507,6 +507,7 @@ struct CardMeta {
     name_lower: String,
     acronym_lower: String,
     desc_lower: String,
+    terms_lower: Vec<String>,
 }
 
 static CARD_META_CACHE: RwLock<Option<HashMap<usize, &'static CardMeta>>> = RwLock::new(None);
@@ -538,6 +539,7 @@ fn build_card_meta(plugin: &'static Plugin) -> &'static CardMeta {
         name_lower: plugin.name.to_lowercase(),
         acronym_lower: acronym,
         desc_lower: plugin.description.to_lowercase(),
+        terms_lower: plugin.search_terms.iter().map(|term| term.to_lowercase()).collect(),
     }))
 }
 
@@ -847,28 +849,18 @@ pub(crate) fn plugin_cards_column(g: &Gpui, plugins: &[&'static Plugin]) -> Div 
 }
 
 #[cfg(test)]
-fn shown(plugin: &Plugin, enabled: bool, search: &str, status: &str, tags: &[&str]) -> bool {
-    let state = match status {
-        SHOW_ENABLED => enabled,
-        SHOW_DISABLED => !enabled,
-        SHOW_FAVORITES => is_favorite(plugin.name),
-        SHOW_USERPLUGINS => plugin.userplugin,
-        _ => true,
-    };
-    if !state || tags.iter().any(|tag| !plugin.tags.contains(tag)) {
-        return false;
-    }
-    if search.is_empty() {
-        return true;
-    }
+fn shown(plugin: &'static Plugin, enabled: bool, search: &str, status: &str, tags: &[&str]) -> bool {
     let search = search.to_lowercase();
-    let acronym: String = plugin.name.chars().filter(char::is_ascii_uppercase).collect();
-    plugin
-        .name
-        .to_lowercase()
-        .contains(&search.split_whitespace().collect::<String>())
-        || acronym.to_lowercase().contains(&search)
-        || plugin.description.to_lowercase().contains(&search)
+    shown_fast(
+        plugin,
+        build_card_meta(plugin),
+        enabled,
+        &search,
+        &search.split_whitespace().collect::<String>(),
+        status,
+        tags,
+        &HashSet::new(),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -894,6 +886,7 @@ fn shown_fast(
     }
     search_lower.is_empty()
         || meta.name_lower.contains(search_nospace)
+        || meta.terms_lower.iter().any(|term| term.contains(search_nospace))
         || meta.acronym_lower.contains(search_lower)
         || meta.desc_lower.contains(search_lower)
 }
@@ -3137,12 +3130,13 @@ mod tests {
         name: "BetterFolders",
         description: "Shows server folders in a sidebar",
         tags: &["Servers", "Organisation"],
+        search_terms: &["FolderSidebar"],
         ..Plugin::DEFAULT
     };
 
     #[test]
-    fn search_matches_name_acronym_and_description() {
-        for search in ["", "better", "Better Folders", "bf", "SIDEBAR", "server folders"] {
+    fn search_matches_name_acronym_description_and_aliases() {
+        for search in ["", "better", "Better Folders", "bf", "SIDEBAR", "server folders", "folder side"] {
             assert!(shown(&PLUGIN, true, search, SHOW_ALL, &[]), "{search}");
         }
         for search in ["bfx", "folders better", "Servers"] {
@@ -3152,7 +3146,7 @@ mod tests {
 
     #[test]
     fn status_and_tag_filter() {
-        let user = Plugin {
+        const USER: Plugin = Plugin {
             userplugin: true,
             ..PLUGIN
         };
@@ -3161,7 +3155,7 @@ mod tests {
         assert!(shown(&PLUGIN, false, "", SHOW_DISABLED, &[]));
         assert!(!shown(&PLUGIN, true, "", SHOW_DISABLED, &[]));
         assert!(!shown(&PLUGIN, true, "", SHOW_USERPLUGINS, &[]));
-        assert!(shown(&user, false, "", SHOW_USERPLUGINS, &[]));
+        assert!(shown(&USER, false, "", SHOW_USERPLUGINS, &[]));
         assert!(shown(&PLUGIN, true, "", SHOW_ALL, &["Servers"]));
         assert!(shown(&PLUGIN, true, "", SHOW_ALL, &["Servers", "Organisation"]));
         assert!(!shown(&PLUGIN, true, "", SHOW_ALL, &["Chat"]));

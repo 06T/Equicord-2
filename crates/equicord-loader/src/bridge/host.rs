@@ -828,6 +828,7 @@ pub(super) fn plugin_info(shared: &Shared, name: Option<&str>) -> String {
         "description": plugin.description,
         "authors": plugin.authors.iter().map(|dev| json!({ "name": dev.name, "id": dev.id.to_string() })).collect::<Vec<_>>(),
         "tags": plugin.tags,
+        "searchTerms": plugin.search_terms,
         "required": plugin.required,
         "enabledByDefault": plugin.enabled_by_default,
         "requiresRestart": plugin.restart_needed,

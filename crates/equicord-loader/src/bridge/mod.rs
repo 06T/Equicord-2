@@ -217,6 +217,7 @@ pub struct Source {
     manifest: Value,
     authors: &'static [Dev],
     tags: &'static [&'static str],
+    search_terms: &'static [&'static str],
     enabled: bool,
     required: bool,
     vencord: bool,
@@ -589,6 +590,7 @@ fn parse_cow(code: Cow<'static, str>, userplugin: bool) -> Result<Source, String
     let mut modified = false;
     let mut patches = Vec::new();
     let mut tags: Vec<&'static str> = Vec::new();
+    let mut search_terms = Vec::new();
     for line in code
         .lines()
         .map(str::trim)
@@ -611,14 +613,19 @@ fn parse_cow(code: Cow<'static, str>, userplugin: bool) -> Result<Source, String
             "vencord" => vencord = value == "true",
             "modified" => modified = value == "true",
             "patch" => patches.push(serde_json::from_str(value).map_err(|err| format!("a @patch is not JSON: {err}"))?),
-            "tags" => {
-                tags = value
+            "tags" | "searchTerms" => {
+                let items: Vec<_> = value
                     .split(',')
                     .map(str::trim)
                     .filter(|tag| !tag.is_empty())
                     .map(|tag| &*Box::leak(tag.to_owned().into_boxed_str()))
                     .collect();
-                manifest["tags"] = Value::from(tags.clone());
+                manifest[field] = Value::from(items.clone());
+                if field == "tags" {
+                    tags = items;
+                } else {
+                    search_terms = items;
+                }
             }
             "author" => {
                 let (name, id) = value.rsplit_once(' ').unwrap_or((value, ""));
@@ -644,6 +651,7 @@ fn parse_cow(code: Cow<'static, str>, userplugin: bool) -> Result<Source, String
         manifest,
         authors: Vec::leak(authors),
         tags: Vec::leak(tags),
+        search_terms: Vec::leak(search_terms),
         enabled,
         required,
         vencord,

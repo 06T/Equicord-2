@@ -36,6 +36,7 @@ declare namespace Equicord {
         version?: string;
         authors: { name: string; id?: string; }[];
         tags?: string[];
+        searchTerms?: string[];
         enabledByDefault?: boolean;
         requiresRestart?: boolean;
         required?: boolean;
@@ -337,6 +338,7 @@ declare namespace Equicord {
         readonly description: string;
         readonly authors: readonly { readonly name: string; readonly id: string; }[];
         readonly tags: readonly string[];
+        readonly searchTerms: readonly string[];
         readonly required: boolean;
         readonly enabledByDefault: boolean;
         readonly requiresRestart: boolean;
