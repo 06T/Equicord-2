@@ -23645,7 +23645,7 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
         .iter()
         .find(|(_, code)| code.starts_with("// @name FullSearchContext\n"))
         .unwrap();
-    settings_model::set("plugins.FullSearchContext.enabled", true);
+    settings_model::set("plugins.SearchReply.enabled", true);
     rig.load(
         plugin,
         &[
@@ -23667,6 +23667,8 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
         ]
         .concat(),
     );
+    assert!(settings_model::get_or("plugins.FullSearchContext.enabled", false));
+    assert!(!settings_model::get_or("plugins.SearchReply.enabled", false));
     let mut menu = json!({
         "navId":"message","navIds":["message","message-actions"],"channelId":"11","guildId":"10","messageId":"21",
         "children":[[{"native":0,"label":"Copy Author ID"},{"native":1,"label":"Mark Unread"}]]
@@ -23727,6 +23729,17 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
         panic!("missing message actions")
     };
     assert!(!out.contains("vc-full-search-copy-link"));
+    menu["userId"] = json!("31");
+    menu["children"] = json!([[
+        {"native":0,"id":"devmode-copy-id-21","label":"Copier l’identifiant du message"},
+        {"native":1,"id":"devmode-copy-id-31","label":"Copier l’identifiant de l’auteur"}
+    ]]);
+    let Some(Verdict::Replace(out)) = rig.before(event, &menu.to_string()) else {
+        panic!("missing localized search actions")
+    };
+    assert!(out.contains("vc-full-search-jump"));
+    assert!(!out.contains("vc-full-search-copy-id"));
+    assert!(!out.contains("vc-full-search-copy-author-id"));
 }
 
 #[test]
