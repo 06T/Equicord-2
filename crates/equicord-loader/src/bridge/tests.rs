@@ -12604,6 +12604,44 @@ fn copy_status_urls_matches_the_activity_and_original_button_index() {
 }
 
 #[test]
+fn copy_file_contents_leaves_the_native_preview_as_the_only_copy_control() {
+    use crate::plugin_api::extensions::visible_for_slot;
+    use crate::plugin_api::message_accessories::{POPOVER, resolve_nodes};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    let mut rig = Rig::new();
+    plugins::natives::register("setCopyFileContents", |args| {
+        ACTIVE.store(args[0].as_bool().unwrap(), Ordering::Relaxed);
+        Ok(json!(true))
+    });
+    rig.builtin("CopyFileContents");
+    rig.pump();
+    assert!(ACTIVE.load(Ordering::Relaxed));
+    assert!(
+        !visible_for_slot("message_accessory")
+            .iter()
+            .any(|entry| entry.owner == "CopyFileContents")
+    );
+    crate::api::state::reset();
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"2","channel_id":"1","author":{"id":"3"},"attachments":[{"id":"4","filename":"test.txt","url":"https://example.org/test.txt"}]}"#,
+    );
+    resolve_nodes(POPOVER, 1, 2, visible_for_slot(POPOVER));
+    rig.pump();
+    assert!(
+        !resolve_nodes(POPOVER, 1, 2, visible_for_slot(POPOVER))
+            .iter()
+            .any(|entry| entry.owner == "CopyFileContents")
+    );
+    rig.disable("CopyFileContents");
+    assert!(!ACTIVE.load(Ordering::Relaxed));
+    plugins::natives::register("setCopyFileContents", |_| Ok(json!(false)));
+    crate::api::state::reset();
+}
+
+#[test]
 fn copy_file_contents_tracks_each_attachment_until_its_own_timer_expires() {
     let mut rig = Rig::new();
     let plugin = "CopyFileContents";

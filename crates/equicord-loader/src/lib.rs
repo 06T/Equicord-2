@@ -291,6 +291,8 @@ fn on_attach() {
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::content_warning::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
+        status.push(patches::copy_file_contents::install(host));
+        #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::clips_enhancements::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::clip_experiments::install(host));

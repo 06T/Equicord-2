@@ -47,6 +47,8 @@ pub mod clips_enhancements;
 pub mod color_sighted;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod content_warning;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod copy_file_contents;
 #[cfg(windows)]
 pub mod ctrl_q;
 pub mod custom_folder_icons;
