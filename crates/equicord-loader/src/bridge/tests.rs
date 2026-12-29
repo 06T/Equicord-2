@@ -9524,7 +9524,10 @@ fn custom_status_timeouts_merge_presets_and_apply_them_only_to_the_same_account(
         .unwrap();
     settings_model::set("plugins.CustomStatusTimeouts.enabled", true);
     let fields = ["extraSeconds", "extraMinutes", "extraHours", "extraDays"];
-    for (key, value) in fields.into_iter().zip(["60,0,-2", "1,15,30", "", ""]) {
+    for (key, value) in fields
+        .into_iter()
+        .zip(["60,0,-2,0.0001", "1,15,30", "1.5", ""])
+    {
         settings_model::put(&format!("plugins.{plugin}.{key}"), json!(value));
     }
     rig.load(
@@ -9545,7 +9548,8 @@ fn custom_status_timeouts_merge_presets_and_apply_them_only_to_the_same_account(
         ]
         .concat(),
     );
-    let menu = r#"{"navId":"account","navIds":["account"],"children":[[{"label":"Idle","native":0}]]}"#;
+    let menu =
+        r#"{"navId":"account","navIds":["account"],"children":[[{"label":"Idle","native":0}]]}"#;
     let top = "plugins.CustomStatusTimeouts.showForeverOnTop";
     for first in [true, false] {
         settings_model::set(top, first);
@@ -9554,26 +9558,38 @@ fn custom_status_timeouts_merge_presets_and_apply_them_only_to_the_same_account(
         };
         let rows: Value = serde_json::from_str(&rows).unwrap();
         assert_eq!(rows["children"][0][0]["native"], 0);
-        let mut items = rows["children"][1][0]["children"].as_array().unwrap().clone();
+        let mut items = rows["children"][1][0]["children"]
+            .as_array()
+            .unwrap()
+            .clone();
         assert_eq!(
             items.remove(if first { 0 } else { items.len() - 1 })["label"],
             "Forever"
         );
-        let ids: Vec<_> = items.iter().map(|row| row["id"].as_str().unwrap()).collect();
+        let ids: Vec<_> = items
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
         assert_eq!(
-            &ids[..7],
+            &ids[..8],
             [
                 "status-duration-60000",
                 "status-duration-900000",
                 "status-duration-1800000",
                 "status-duration-3600000",
+                "status-duration-5400000",
                 "status-duration-28800000",
                 "status-duration-86400000",
                 "status-duration-259200000",
             ]
         );
     }
-    for (user, duration, expected) in [("1", 900000, "905000"), ("2", 0, "905000"), ("1", 0, "0")] {
+    for (user, duration, expected) in [
+        ("1", 900000, "905000"),
+        ("2", 0, "905000"),
+        ("1", 5400000, "5405000"),
+        ("1", 0, "0"),
+    ] {
         rig.after("test:clock", &json!({"user":user,"now":5000}).to_string());
         rig.click(
             "context_menu",
@@ -12748,7 +12764,7 @@ fn status_timeout_presets_are_sorted_unique_and_do_not_write_on_open() {
     let rest = rig.record_rest();
     settings_model::put(
         "plugins.CustomStatusTimeouts.extraSeconds",
-        json!("60,invalid,-1,30,30"),
+        json!("60,invalid,-1,30,30,0.5,0.0001"),
     );
     settings_model::put("plugins.CustomStatusTimeouts.extraMinutes", json!("1,5"));
     settings_model::set("plugins.CustomStatusTimeouts.showForeverOnTop", false);
@@ -12759,6 +12775,7 @@ fn status_timeout_presets_are_sorted_unique_and_do_not_write_on_open() {
         panic!("missing status duration submenu");
     };
     assert_eq!(rows.matches("For 30 Seconds").count(), 1);
+    assert!(rows.contains("For 0.5 Seconds") && !rows.contains("0.0001"));
     assert!(!rows.contains("For 60 Seconds") && !rows.contains("For -1"));
     assert!(rows.find("For 30 Seconds").unwrap() < rows.find("For 1 Minute").unwrap());
     assert!(rows.find("For 4 Months").unwrap() < rows.find("Forever").unwrap());
