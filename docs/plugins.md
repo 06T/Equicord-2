@@ -326,3 +326,11 @@ Copy your bundle from `dist/plugins` into that folder. A file there replaces the
 ## Testing GIF video previews
 
 GIF Collections uses FFmpeg to convert video previews. Add the directory containing the FFmpeg executable to your PATH, verify it with `ffmpeg -version`, then restart Phoenix so it inherits the updated PATH.
+
+## Voice message transcription
+
+Add FFmpeg and [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases)'s `whisper-cli` to your PATH and restart Phoenix. Select **Voice Transcript** on an Ogg message. The first use of each model asks before downloading it from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Equicord checks the size and SHA-256 before saving it under `models/whisper` in the Equicord data folder. You can also place the requested file there yourself.
+
+Choose a language code or leave it on `auto`. Translation produces English text. GPU mode needs a compatible CLI build. Turn GPU mode off to use a quantized CPU model. Clearing transcripts leaves downloaded models in place.
+
+For the offline test, set `EQUICORD_TEST_WHISPER` to a folder containing `ggml-tiny-q5_1.bin` and an `input.ogg` recording that says "blue umbrella". Run `cargo test -p equicord-loader --lib voice_message_transcriber -- --test-threads=1` after bundling the plugins.

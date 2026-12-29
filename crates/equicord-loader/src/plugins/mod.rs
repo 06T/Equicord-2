@@ -15,6 +15,7 @@ pub mod equicord_toolbox;
 pub mod natives;
 pub mod notrack;
 pub mod settings;
+mod voice_message_transcriber;
 
 use std::sync::RwLock;
 

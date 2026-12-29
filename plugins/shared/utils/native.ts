@@ -9,6 +9,7 @@ export const toggleSelfVideo = equicord.native.toggleSelfVideo?.bind(equicord.na
 export const showToast = equicord.native.showToast?.bind(equicord.native);
 export const speak = equicord.native.speak?.bind(equicord.native);
 export const requestSpeechVoices = equicord.native.requestSpeechVoices?.bind(equicord.native);
+export const transcribeVoiceMessage = equicord.native.transcribeVoiceMessage?.bind(equicord.native);
 export const openExternal = equicord.native.openExternal?.bind(equicord.native);
 export const spawnMpv = equicord.native.spawnMpv?.bind(equicord.native);
 export const downloadToDownloads = equicord.native.downloadToDownloads?.bind(equicord.native);

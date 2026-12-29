@@ -7603,6 +7603,86 @@ fn who_reacted_renders_profiles_and_caches_history() {
 }
 
 #[test]
+fn voice_message_transcriber_confirms_downloads_and_ignores_unrelated_results() {
+    use crate::plugin_api::extensions::visible_for_slot;
+    use crate::plugin_api::message_accessories::{POPOVER, resolve_nodes};
+
+    let mut rig = Rig::new();
+    let plugin = "VoiceMessageTranscriber";
+    let channel = 234567890123456789;
+    let message = 123456789012345678;
+    let url = "https://cdn.discordapp.com/attachments/1/2/voice-message.ogg";
+    let data = json!({
+        "channel_id":channel.to_string(), "id":message.to_string(), "flags":8192,
+        "attachments":[{"url":url, "content_type":"audio/ogg"}]
+    });
+    crate::api::state::reset();
+    crate::api::state::ingest("MESSAGE_CREATE", &data.to_string());
+    settings_model::set("plugins.VoiceMessageTranscriber.embed", true);
+    settings_model::set("plugins.VoiceMessageTranscriber.translate", true);
+    settings_model::put("plugins.VoiceMessageTranscriber.language", json!("es"));
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name VoiceMessageTranscriber\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            native: {
+                transcribeVoiceMessage(request) {
+                    if (!request.download) return { file: "ggml-base.bin", bytes: 147951465 };
+                    equicord.storage.set("request", request);
+                    return true;
+                }
+            },
+            ui: {
+                ...equicord.ui,
+                modals: {
+                    ...equicord.ui.modals,
+                    confirm(options) {
+                        if (equicord.storage.get("asked")) options.onConfirm();
+                        equicord.storage.set("asked", options.body);
+                    }
+                }
+            }
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    resolve_nodes(POPOVER, channel, message, visible_for_slot(POPOVER));
+    rig.pump();
+    let click = json!({"channelId":channel.to_string(),"messageId":message.to_string()});
+    rig.click(POPOVER, plugin, plugin, click.clone());
+    assert!(rig.storage(plugin)["asked"].as_str().unwrap().contains("ggml-base.bin"));
+    assert!(rig.storage(plugin)["request"].is_null());
+    rig.click(POPOVER, plugin, plugin, click);
+    let request = rig.storage(plugin)["request"].clone();
+    assert_eq!(request["url"], url);
+    assert_eq!(request["download"], "ggml-base.bin");
+    assert_eq!(request["translate"], true);
+    assert_eq!(request["language"], "es");
+    rig.after("equicord:voice-transcript", r#"{"id":"other","text":"unrelated"}"#);
+    assert!(rig.storage(plugin)["whisperCache"].is_null());
+    let event = json!({"id":request["id"],"text":"Blue umbrella"});
+    rig.after("equicord:voice-transcript", &event.to_string());
+    let node = rig.message_accessory(plugin, channel, message, data);
+    assert_eq!(node["children"][0]["text"], "Blue umbrella");
+    rig.ui_action(plugin, "deleteModalFiles", "clear", None);
+    rig.after("equicord:voice-transcript", &event.to_string());
+    assert_eq!(rig.storage(plugin)["whisperCache"], json!({}));
+    for key in ["embed", "translate", "language"] {
+        settings_model::remove(&format!("plugins.VoiceMessageTranscriber.{key}"));
+    }
+    crate::api::state::reset();
+}
+
+#[test]
 fn voice_message_transcriber_shows_full_cached_history_and_clears_it() {
     let mut rig = Rig::new();
     let plugin = "VoiceMessageTranscriber";

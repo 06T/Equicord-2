@@ -90,7 +90,7 @@ fn collect<R: Read>(
     Ok(result)
 }
 
-fn temporary_file() -> io::Result<File> {
+pub(super) fn temporary_file() -> io::Result<File> {
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(|e| io::Error::other(e.to_string()))?;
     let path = std::env::temp_dir().join(format!("equicord-{:032x}", u128::from_le_bytes(random)));

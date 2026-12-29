@@ -719,6 +719,7 @@ try {
     register("spawnMpv", spawn_mpv);
     register("downloadToDownloads", download_to_downloads);
     register("downloadAttachments", super::download_all_attachments::download);
+    register("transcribeVoiceMessage", super::voice_message_transcriber::start);
     register("showItemInFolder", show_item_in_folder);
     register("copyToClipboard", copy_to_clipboard);
     register("readClipboard", read_clipboard);

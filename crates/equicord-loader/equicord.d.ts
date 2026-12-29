@@ -846,6 +846,16 @@ declare namespace Equicord {
         showToast?(text: string, kind?: number | "info" | "success" | "warning" | "danger" | "critical"): void;
         speak?(text: string, rate?: number, volume?: number, voice?: string): void;
         requestSpeechVoices?(): void;
+        transcribeVoiceMessage?(request: {
+            id: string;
+            url: string;
+            model: string;
+            gpu: boolean;
+            quantized: boolean;
+            language: string;
+            translate: boolean;
+            download?: string;
+        }): boolean | { file: string; bytes: number };
         openExternal?(url: string): void;
         spawnMpv?(url: string): boolean;
         downloadToDownloads?(url: string, filename?: string): boolean;

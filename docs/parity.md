@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 253 are partial, 7 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 254 are partial, 6 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -292,6 +292,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | voiceChannelLog | Mocked channel menu tests cover Play, Save, volume scaling and filename extension. Check native controls and playback on Stable. Save changes the filename extension without converting the audio format. |
 | voiceMessages | Uploads an existing Ogg Opus file with duration from the final granule and a flat fallback waveform. Missing recording, waveform analysis, reply and silent-send integration. Clipboard links remain a separate option. |
 | voiceMessagesInBackground | Separate popover playback with header pause and a controls modal via right-click or toolbox. Simulated seek, six speeds, stop and cleanup pass. The timer estimates progress. Native playback handoff and Discord rate sync remain open. Stable audio, focus and channel changes pending. |
+| voiceMessageTranscriber | [FFmpeg and whisper-cli](plugins.md#voice-message-transcription) transcribe Ogg voice messages locally. Supports language detection, language codes, translation to English, confirmed model downloads and cached modal or inline text. Windows CPU inference passed with synthetic speech. Live attachment downloads, GPU and other platforms are unverified. Model cleanup, progress and cancellation remain open. |
 | voiceRejoin | Checks the saved account, waits up to five seconds for the channel and honors ended DM calls. Rejoin queues gateway op 4. Phoenix audio connection remains unverified. |
 | waitForSlot | Intercepts outbound joins to full channels and offers a queue. Rechecks capacity on notice clicks. An open slot can queue gateway op 4, but Phoenix audio connection remains unverified. |
 | whitelistedEmojis | Windows x64 filters suggestions before Phoenix ranks and limits them. Unicode entries match names or glyphs, server emoji match IDs. Guild and picker menus manage the whitelist. Manual entries resolve cached IDs and Unicode aliases. Import and Reset ask for confirmation. Name-only custom entries, other platforms and live picker checks remain open. |
@@ -310,7 +311,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
-| voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
 
 ### No upstream
 
