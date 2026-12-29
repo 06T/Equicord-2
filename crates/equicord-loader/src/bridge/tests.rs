@@ -10485,10 +10485,14 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
             json!({
                 "code": "equicord", "guild": { "id": "777", "name": "Equicord", "description": "Test server" },
                 "approximate_member_count": 50, "approximate_presence_count": 12, "channel": {"name": "welcome"},
-                "inviter": { "id": "100000000000000200", "username": "thororen" },
+                "inviter": { "id": "100000000000000200", "username": "thororen", "avatar": "a_inviter" },
                 "expires_at": "2030-02-01T00:00:00Z"
             })
             .to_string()
+        } else if path.starts_with("/invites/public") {
+            json!({"code":"public","guild":{"id":"888","name":"Public","features":["DISCOVERABLE"]}}).to_string()
+        } else if path == "/guilds/888/preview" {
+            json!({"id":"888","description":"Preview details","icon":"logo","approximate_member_count":75,"approximate_presence_count":0}).to_string()
         } else {
             "{}".to_owned()
         };
@@ -10551,6 +10555,7 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     let row = &invite["children"][0];
     assert_eq!(row["action"], "100000000000000200");
     assert_eq!(row["children"][0]["userId"], row["action"]);
+    assert!(row["children"][0]["src"].as_str().unwrap().contains("a_inviter.gif"));
     assert!(invite["children"][1]["text"].as_str().unwrap().contains("2030"));
     assert!(invite["children"][1]["tooltip"].as_str().unwrap().starts_with("Expire"));
     assert!(OPENED.lock().unwrap().is_empty());
@@ -10577,6 +10582,18 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     let channels = preview["children"][3]["children"].as_array().unwrap();
     assert_eq!(channels.len(), 1);
     assert_eq!(channels[0]["label"], "#general");
+    let public = rig.message_accessory("BetterInvites", 101, 106, json!({"content":"https://discord.gg/public"}));
+    let action = &public["children"][0]["action"];
+    assert_eq!(action, "preview:public", "{public}");
+    rig.after(
+        "equicord:extension-action",
+        &json!({ "slot": "message_accessory", "owner": "BetterInvites", "id": "BetterInvites", "action": action }).to_string(),
+    );
+    rig.pump();
+    let public = crate::components::plugin_modal::OPENED.lock().unwrap().last().cloned().unwrap();
+    assert!(public["children"][0]["src"].as_str().unwrap().contains("/icons/888/logo.webp"));
+    assert_eq!(public["children"][1]["text"], "Preview details");
+    assert_eq!(public["children"][2]["text"], "75 members · 0 online");
     crate::api::state::reset();
     assert_eq!(OPENED.lock().unwrap().len(), 1);
     plugins::unregister("TidalEmbeds");
