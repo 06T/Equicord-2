@@ -271,6 +271,8 @@ fn on_attach() {
         status.push(patches::blur_nsfw::install(host));
         status.push(patches::better_gif_picker::install(host));
         status.push(patches::better_plus_reacts::install(host));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        status.push(patches::whitelisted_emojis::install(host));
         status.push(patches::better_poll_details::install(host));
         status.push(patches::better_search::install(host));
         status.push(patches::better_sessions::install(host));

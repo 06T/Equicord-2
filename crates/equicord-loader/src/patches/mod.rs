@@ -90,3 +90,5 @@ pub mod unlimited_accounts;
 pub mod unlocked_avatar_zoom;
 pub mod vc_double_click;
 pub mod volume_booster;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod whitelisted_emojis;

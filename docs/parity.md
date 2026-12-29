@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 252 are partial, 8 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 253 are partial, 7 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -294,6 +294,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | voiceMessagesInBackground | Separate popover playback with header pause and a controls modal via right-click or toolbox. Simulated seek, six speeds, stop and cleanup pass. The timer estimates progress. Native playback handoff and Discord rate sync remain open. Stable audio, focus and channel changes pending. |
 | voiceRejoin | Checks the saved account, waits up to five seconds for the channel and honors ended DM calls. Rejoin queues gateway op 4. Phoenix audio connection remains unverified. |
 | waitForSlot | Intercepts outbound joins to full channels and offers a queue. Rechecks capacity on notice clicks. An open slot can queue gateway op 4, but Phoenix audio connection remains unverified. |
+| whitelistedEmojis | Windows x64 filters suggestions before Phoenix ranks and limits them. Unicode entries match names or glyphs, server emoji match IDs. Guild and picker menus manage the whitelist. Manual entries resolve cached IDs and Unicode aliases. Import and Reset ask for confirmation. Name-only custom entries, other platforms and live picker checks remain open. |
 | whoReacted | Windows Stable 2.0.102170 showed two adjacent native pills, each with two overlapping avatars. Images loaded within five seconds of opening the channel without hovering. Clicking avatars opened profiles without changing counts. The add button opened the emoji picker and disabling restored the original pill. Tests cover empty groups, normal and super reactions, five-avatar cap and overflow. Reaction events invalidate cached user lists. Check distinct custom emoji IDs, burst reactions and overflow live. Other platforms remain unverified. |
 | whosWatching | Own stream events drive a user area tooltip, optional count and spectator list with native mentions. Bridge checks cover stream isolation, updates and cleanup. Stable events, profile opening and placement on the screenshare icon and panel remain open. |
 | wigglyText | Windows x64 handles whole plain messages in one wiggle span up to 128 characters. Native character offsets follow the intensity slider and respect reduced motion. Mixed markdown, other platforms and live verification remain open. |
@@ -310,7 +311,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 | voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
-| whitelistedEmojis | Guild and expression picker menus manage the whitelist. Manual entries resolve cached server emoji IDs and Unicode aliases. Import and Reset ask for confirmation. Bridge tests cover cancellation, replacement and unchanged incoming messages. Native autocomplete filtering and live picker checks remain open. |
 
 ### No upstream
 
