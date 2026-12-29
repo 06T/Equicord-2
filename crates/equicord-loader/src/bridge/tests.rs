@@ -27511,11 +27511,19 @@ fn fake_profile_themes_copy_the_colors_shown_on_each_card() {
     rig.load(
         plugin,
         &[
-            "((equicord) => {\n",
+            r#"
+            let finish;
+            equicord.gateway.on("test:theme", () => finish({body: {user_profile: {
+                bio: Array.from("[#aabbcc,#ddeeff]", c => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("")
+            }}}));
+            ((equicord) => {
+            "#,
             code,
             r#"
             })({...equicord,
+                RestAPI: {get: () => new Promise(resolve => { finish = resolve; })},
                 stores: {...equicord.stores,
+                    me: () => ({id:"848339671629299742"}),
                     activeChannelId: () => "11",
                     profile() {
                         const tags = value => Array.from(value, c => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
@@ -27548,6 +27556,18 @@ fn fake_profile_themes_copy_the_colors_shown_on_each_card() {
         rig.click("profile_section", plugin, plugin, json!({"action":action}));
         assert_eq!(rig.storage(plugin)["copied"], expected);
     }
+    rig.ui_action(plugin, "", "load", None);
+    rig.ui_action(plugin, "", "primary", Some("#ffffff"));
+    rig.ui_action(plugin, "", "accent", Some("#000000"));
+    rig.after("test:theme", "{}");
+    rig.pump();
+    rig.ui_action(plugin, "", "copy", None);
+    assert_eq!(rig.storage(plugin)["copied"], "[#ffffff,#000000]");
+    rig.ui_action(plugin, "", "load", None);
+    rig.after("test:theme", "{}");
+    rig.pump();
+    rig.ui_action(plugin, "", "copy", None);
+    assert_eq!(rig.storage(plugin)["copied"], "[#aabbcc,#ddeeff]");
     crate::api::state::reset();
 }
 

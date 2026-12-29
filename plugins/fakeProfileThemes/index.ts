@@ -83,6 +83,7 @@ const settings = definePluginSettings({
 let primaryColor = 0x5865f2;
 let accentColor = 0xeb459e;
 let loadedSelf = false;
+let pickerRevision = 0;
 
 function loadSelfColorsFromCache(): void {
     if (loadedSelf) return;
@@ -152,6 +153,7 @@ definePlugin({
             const parsed = parseHex(value);
             if (parsed !== null) {
                 primaryColor = parsed;
+                pickerRevision++;
                 loadedSelf = true;
                 equicord.refreshSettingsTab();
             }
@@ -159,6 +161,7 @@ definePlugin({
             const parsed = parseHex(value);
             if (parsed !== null) {
                 accentColor = parsed;
+                pickerRevision++;
                 loadedSelf = true;
                 equicord.refreshSettingsTab();
             }
@@ -169,8 +172,9 @@ definePlugin({
         } else if (action === "load") {
             const me = UserStore.getCurrentUser();
             if (!me?.id) return;
+            const revision = ++pickerRevision;
             void RestAPI.get<Record<string, any>>({ url: `/users/${me.id}/profile` }).then(res => {
-                if (UserStore.getCurrentUser()?.id !== me.id) return;
+                if (revision !== pickerRevision || UserStore.getCurrentUser()?.id !== me.id) return;
                 const entry = profileTheme(res.body);
                 profileCache.set(me.id, entry);
                 const decoded = entry.themeColors;
@@ -182,7 +186,9 @@ definePlugin({
                 loadedSelf = true;
                 equicord.refreshSettingsTab();
                 showToast?.("Loaded 3y3 colors from your bio.", "success");
-            }).catch(() => showToast?.("Could not load your profile.", "critical"));
+            }).catch(() => {
+                if (revision === pickerRevision) showToast?.("Could not load your profile.", "critical");
+            });
         }
     },
 
@@ -245,6 +251,7 @@ definePlugin({
 
     gatewayBefore: {
         READY(data: Record<string, any>) {
+            pickerRevision++;
             profileCache.clear();
             loadedSelf = false;
             primaryColor = 0x5865f2;
@@ -263,6 +270,7 @@ definePlugin({
     },
 
     stop() {
+        pickerRevision++;
         profileCache.clear();
         loadedSelf = false;
     },
