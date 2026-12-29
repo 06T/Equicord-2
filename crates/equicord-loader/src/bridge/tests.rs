@@ -5781,6 +5781,32 @@ fn message_logger_clears_only_the_selected_dm() {
 }
 
 #[test]
+fn message_logger_keeps_new_attachments_in_place_after_later_edits() {
+    let mut rig = Rig::new();
+    settings_model::set("plugins.MessageLogger.logDeletedAttachments", true);
+    settings_model::set("plugins.MessageLogger.logEdits", true);
+    rig.builtin("MessageLogger");
+    rig.before(
+        "MESSAGE_CREATE",
+        r#"{"id":"600","channel_id":"500","author":{"id":"200"},"attachments":[]}"#,
+    );
+    rig.before(
+        "MESSAGE_UPDATE",
+        r#"{"id":"600","channel_id":"500","attachments":[{"id":"1"},{"id":"2"},{"id":"3"}]}"#,
+    );
+    let Some(Verdict::Replace(out)) = rig.before(
+        "MESSAGE_UPDATE",
+        r#"{"id":"600","channel_id":"500","attachments":[{"id":"1","filename":"new"},{"id":"3"},{"id":"4"}]}"#,
+    ) else {
+        panic!("missing attachment history");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap()["attachments"],
+        json!([{"id":"1","filename":"new"},{"id":"2"},{"id":"3"},{"id":"4"}])
+    );
+}
+
+#[test]
 fn message_logger_keeps_deletes_records_inline_edits_and_normalizes_nonces() {
     let mut rig = Rig::new();
     settings_model::set("plugins.MessageLogger.logDeletes", true);

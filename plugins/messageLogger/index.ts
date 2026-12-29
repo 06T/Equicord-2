@@ -1199,6 +1199,7 @@ definePlugin({
             let mutated = false;
             let visualChanged = false;
 
+            if (ignore && typeof data.content === "string") prev.content = data.content;
             if (!ignore && typeof data.content === "string" && data.content !== prev.content) {
                 const ts = parseTimestampMs(data.edited_timestamp);
                 if (prev.history.length === 0) {
@@ -1209,17 +1210,23 @@ definePlugin({
                 visualChanged = true;
             }
 
-            if (!ignore && settings.store.logDeletedAttachments && Array.isArray(data.attachments) && prev.attachments.length > 0) {
-                const currentIds = new Set(data.attachments.map((a: any) => a?.id));
-                const missing = prev.attachments.filter(a => a && !currentIds.has(a.id));
-                if (missing.length > 0) {
-                    for (const a of missing) {
-                        if (a?.id) prev.deletedAttachmentIds.add(String(a.id));
+            if (Array.isArray(data.attachments)) {
+                const deleted = new Set<string>();
+                if (!ignore && settings.store.logDeletedAttachments && prev.attachments.length) {
+                    const current = new Map(data.attachments.map((a: any) => [a.id, a] as const));
+                    const merged = prev.attachments.map(old => {
+                        if (!current.has(old.id)) deleted.add(String(old.id));
+                        const file = current.get(old.id) ?? old;
+                        current.delete(old.id);
+                        return file;
+                    });
+                    if (deleted.size) {
+                        data.attachments = merged.concat([...current.values()]);
+                        mutated = true;
                     }
-                    data.attachments = [...missing, ...data.attachments];
-                    mutated = true;
-                    visualChanged = true;
                 }
+                visualChanged ||= deleted.size > 0 || prev.deletedAttachmentIds.size > 0;
+                prev.deletedAttachmentIds = deleted;
                 prev.attachments = data.attachments.slice();
             }
 
