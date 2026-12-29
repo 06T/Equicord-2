@@ -6360,21 +6360,14 @@ fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
 }
 
 #[test]
-fn crash_handler_reports_failed_dialogs_once_and_respects_opt_out() {
+fn crash_handler_keeps_recovery_notices_out_of_notification_history() {
     use crate::plugin_api::notifications;
     let mut rig = Rig::new();
     notifications::clear_log();
     rig.builtin("CrashHandler");
     rig.after("equicord:modal-failed", r#"{"owner":"Example"}"#);
-    let key = "plugins.CrashHandler.attemptToPreventCrashes";
-    settings_model::set(key, false);
-    rig.engine.handle(Task::Setting(key.to_owned()));
-    rig.after("equicord:modal-failed", r#"{"owner":"Skipped"}"#);
     rig.pump();
-    let log = notifications::log_entries();
-    assert_eq!(log.as_array().unwrap().len(), 1);
-    assert_eq!(log[0]["title"], "Example");
-    notifications::clear_log();
+    assert_eq!(notifications::log_entries(), json!([]));
 }
 
 #[test]
@@ -6386,6 +6379,7 @@ fn crash_handler_limits_repeated_notices_per_plugin_and_opens_home_on_click() {
         .find(|(_, code)| code.starts_with("// @name CrashHandler\n"))
         .unwrap();
     settings_model::set("plugins.CrashHandler.enabled", true);
+    settings_model::set("plugins.CrashHandler.attemptToPreventCrashes", true);
     settings_model::set("plugins.CrashHandler.attemptToNavigateToHome", true);
     rig.load(
         plugin,
@@ -6426,6 +6420,14 @@ fn crash_handler_limits_repeated_notices_per_plugin_and_opens_home_on_click() {
     rig.pump();
     assert_eq!(rig.storage(plugin)["owners"], json!(["A", "B", "A"]));
     assert_eq!(rig.storage(plugin)["opened"], "discord://-/channels/@me");
+    let key = "plugins.CrashHandler.attemptToPreventCrashes";
+    settings_model::set(key, false);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    rig.after("equicord:modal-failed", r#"{"owner":"Skipped"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["owners"], json!(["A", "B", "A"]));
+    settings_model::set(key, true);
+    rig.disable(plugin);
 }
 
 #[test]

@@ -36,6 +36,7 @@ definePlugin({
             const home = settings.store.attemptToNavigateToHome && openExternal;
             showNotification({
                 title: owner,
+                noPersist: true,
                 body: "The dialog closed because an action failed." + (home ? " Click to open Discord Home." : ""),
                 onClick: home ? () => home("discord://-/channels/@me") : undefined,
             });
