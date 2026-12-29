@@ -853,24 +853,21 @@ fn remix_opens_the_selected_attachment_and_exports_the_rotated_crop() {
             images:{
                 decode:async () => [{width:800,height:600}],
                 text:async (width,caption) => ({width,height:60,caption}),
-                canvas:async (width,height,layers) => ({width,height,layers}),
+                canvas:async (width,height,layers) => ({width,height,layers,data:new Uint8Array(width*height*4)}),
                 encodePng:async frame => {
-                    if (frame.width===600) equicord.storage.set("result",frame);
+                    if (frame.width===480) equicord.storage.set("result",{height:frame.height,layers:frame.layers});
                     return new Uint8Array([1]);
                 }
             },
             files:{...equicord.files,saveBytes:async name => equicord.storage.set("filename",name)},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
-                return {update({body}) {
-                    equicord.storage.set("preview",body.children[0]);
-                    Promise.resolve().then(async () => {
-                        await opts.onAction("rotate");
-                        await opts.onAction("zoom","150");
-                        await opts.onAction("mirror");
-                        await opts.onAction("caption","Example");
-                        await opts.onAction("save");
-                        opts.onClose();
-                    });
+                const actions = [["rotate"],["crop","10"],["flip"],["caption","Example"],["save"]];
+                return {native:true,close:opts.onClose,previewPng:() => "preview.png",update({body}) {
+                    const preview = body.children[0].children[0];
+                    if (preview.src !== "preview.png" || body.children.at(-1).children[0].children[0].disabled) return;
+                    if (actions.length === 5) equicord.storage.set("preview",preview);
+                    const action = actions.shift();
+                    if (action) Promise.resolve().then(() => opts.onAction(...action));
                 }};
             }}}
         },async url => {
@@ -894,14 +891,16 @@ fn remix_opens_the_selected_attachment_and_exports_the_rotated_crop() {
     rig.pump();
     let saved = rig.storage("RemixRevived");
     assert_eq!(saved["url"], "https://cdn.discordapp.com/b.png");
-    assert_eq!(saved["preview"]["height"], 240);
+    assert_eq!(saved["preview"]["width"], 347);
+    assert_eq!(saved["preview"]["height"], 260);
     assert_eq!(saved["filename"], "remix.png");
     let result = &saved["result"];
-    assert_eq!(result["height"], 800);
+    assert_eq!(result["height"], 640);
     let image = &result["layers"][0];
     assert_eq!(image["rotate"], 90);
     assert_eq!(image["flipX"], true);
-    assert_eq!(image["x"], -150);
+    assert_eq!(image["x"], -60);
+    assert_eq!(image["y"], -80);
     assert_eq!(result["layers"][1]["image"]["caption"], "Example");
 }
 
