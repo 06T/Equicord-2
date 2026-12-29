@@ -649,6 +649,13 @@ fn is_crash_reporter() -> bool {
 }
 
 #[cfg(windows)]
+fn is_phoenix_runtime(path: &Path) -> bool {
+    let Some(build) = path.parent() else { return false };
+    patches::repatch::packaging::runtime_executable(build)
+        .is_ok_and(|exe| exe.as_os_str().eq_ignore_ascii_case(path.as_os_str()))
+}
+
+#[cfg(windows)]
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(_module: *mut std::ffi::c_void, reason: u32, _reserved: *mut std::ffi::c_void) -> i32 {
     const DLL_PROCESS_DETACH: u32 = 0;
@@ -656,6 +663,9 @@ pub extern "system" fn DllMain(_module: *mut std::ffi::c_void, reason: u32, _res
     if reason == DLL_PROCESS_DETACH {
         api::datastore::flush();
     } else if reason == DLL_PROCESS_ATTACH {
+        if !std::env::current_exe().is_ok_and(|path| is_phoenix_runtime(&path)) {
+            return 1;
+        }
         if is_crash_reporter() {
             std::thread::spawn(|| log(CRASH_REPORTER_IDLE));
         } else if first_loader_in_this_process() {
@@ -689,6 +699,42 @@ fn first_loader_in_this_process() -> bool {
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn only_the_packaged_windows_runtime_attaches() {
+        use super::is_phoenix_runtime;
+        use crate::patches::repatch::packaging::PACKAGING;
+
+        let build = super::default_home().join("phoenix-runtime");
+        std::fs::create_dir_all(&build).unwrap();
+        let manifest = build.join(PACKAGING);
+        assert!(!is_phoenix_runtime(&build.join("Discord.exe")));
+        std::fs::write(&manifest, "invalid").unwrap();
+        assert!(!is_phoenix_runtime(&build.join("Discord.exe")));
+        for runtime in [
+            "Discord.exe",
+            "DiscordPTB.exe",
+            "DiscordCanary.exe",
+            "DiscordDevelopment.exe",
+        ] {
+            std::fs::write(
+                &manifest,
+                serde_json::json!({ "runtime_executable": runtime }).to_string(),
+            )
+            .unwrap();
+            assert!(is_phoenix_runtime(&build.join(runtime.to_ascii_lowercase())));
+            for helper in [
+                "discord_media.exe",
+                "DiscordSystemHelper.exe",
+                "DiscordHookHelper.exe",
+                "DiscordHookHelper64.exe",
+                "video-codec-probe.exe",
+                "Discord Helper (Crash Handler).exe",
+            ] {
+                assert!(!is_phoenix_runtime(&build.join(helper)), "{helper}");
+            }
+        }
+    }
+
     #[test]
     fn only_the_first_loader_in_a_process_attaches() {
         assert!(super::first_loader_in_this_process());
