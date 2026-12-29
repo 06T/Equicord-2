@@ -1123,15 +1123,12 @@ pub fn ingest(event: &str, data_json: &str) {
         }
         "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
             let mut data = data;
-            if matches!(event, "CHANNEL_UPDATE" | "THREAD_UPDATE")
+            if event == "THREAD_UPDATE"
                 && let Some((_, raw)) = data["id"].as_str().and_then(|id| state.channels.get(id))
                 && let Ok(cached) = serde_json::from_str::<Map<String, Value>>(raw)
                 && let Some(fields) = data.as_object_mut()
             {
                 for (key, value) in cached {
-                    if key == "recipients" && fields.contains_key("recipient_ids") {
-                        continue;
-                    }
                     if key == "thread_metadata"
                         && let Some(metadata) = fields.get_mut(&key).and_then(Value::as_object_mut)
                         && let Some(previous) = value.as_object()
