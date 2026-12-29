@@ -16280,9 +16280,14 @@ fn hide_media_restores_saved_choices_on_history_pages() {
 
     let mut rig = Rig::new();
     state::reset();
-    crate::api::datastore::set(None, "HideMedia_HiddenIds".into(), json!(["55", "56"])).unwrap();
+    crate::api::datastore::set(None, "HideMedia_HiddenIds".into(), json!(["55", "56", "58"])).unwrap();
     rig.builtin("HideMedia");
     rig.pump();
+    let forward = json!({"message":{"content":"hello","stickers":[{"id":"123"}]}});
+    state::ingest(
+        "MESSAGE_CREATE",
+        &json!({"channel_id":"11","id":"58","message_snapshots":[forward]}).to_string(),
+    );
     for (channel, id) in [("11", "55"), ("12", "56"), ("11", "57")] {
         state::ingest(
             "MESSAGE_CREATE",
@@ -16295,12 +16300,16 @@ fn hide_media_restores_saved_choices_on_history_pages() {
     rig.after("equicord:messages-loaded", r#"{"channelId":"11"}"#);
     rig.pump();
     assert_eq!(state::query("message", "11", "55")["attachments"], json!([]));
+    let hidden = state::query("message", "11", "58");
+    assert_eq!(hidden["message_snapshots"][0]["message"]["stickers"], json!([]));
+    assert_eq!(hidden["message_snapshots"][0]["message"]["content"], "hello");
     assert_eq!(state::query("message", "11", "57")["attachments"][0]["id"], "original");
     assert_eq!(state::query("message", "12", "56")["attachments"][0]["id"], "original");
     rig.after("equicord:messages-loaded", r#"{"channelId":"11"}"#);
     rig.pump();
     rig.disable("HideMedia");
     assert_eq!(state::query("message", "11", "55")["attachments"][0]["id"], "original");
+    assert_eq!(state::query("message", "11", "58")["message_snapshots"][0], forward);
     state::reset();
 }
 
