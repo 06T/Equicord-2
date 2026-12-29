@@ -46,7 +46,7 @@ definePlugin({
                     if (hidden) continue;
                 }
                 const widths = align.map((_, column) => {
-                    const length = Math.max(...rows.map(row => row[column]?.length ?? 0));
+                    const length = Math.max(...rows.flatMap(row => (row[column] ?? "").split("\n").map(line => line.length)));
                     return Math.min(240, Math.max(48, length * 8 + 8));
                 });
                 const children: Equicord.UiNode[] = [];
@@ -57,17 +57,18 @@ definePlugin({
                         gap: 10,
                         children: align.map((justify, column) => {
                             const cell = row[column] ?? "";
-                            const bold = /^\*\*([^*]+)\*\*$/.exec(cell);
+                            const parts = /[\n\x60\\]/.test(cell) ? [cell] : cell.split(/\*\*([^*]+)\*\*/);
                             return {
                                 type: "row",
+                                gap: 0,
                                 width: widths[column],
                                 justify,
-                                children: [{
-                                    type: cell.includes("\n") || cell.includes("<t:") ? "markdown" : "text",
-                                    text: bold?.[1] ?? cell,
+                                children: parts.flatMap((text, part) => !text && parts.length > 1 ? [] : [{
+                                    type: text.includes("\n") || text.includes("<t:") ? "markdown" : "text",
+                                    text,
                                     size: 13,
-                                    weight: bold || (header && index === 0) ? 600 : 400,
-                                }],
+                                    weight: part % 2 || (header && index === 0) ? 600 : 400,
+                                }]),
                             };
                         }),
                     });

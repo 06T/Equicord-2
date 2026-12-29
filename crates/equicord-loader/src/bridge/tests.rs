@@ -14152,13 +14152,19 @@ fn markdown_tables_render_and_toggle_independently() {
         plugin,
         42,
         5007,
-        json!({"content":"Item | Time\n--- | ---\n**First** | <t:1798000000:R>\nNext | Later"}),
+        json!({"content":"Item | Time\n--- | ---\n**First** | <t:1798000000:R>\nNext **up**! | Later"}),
     );
     let card = &formatted["children"][0];
     let cells = &card["children"][2]["children"];
     assert_eq!(cells[0]["children"][0]["text"], "First");
     assert_eq!(cells[0]["children"][0]["weight"], 600);
     assert_eq!(cells[1]["children"][0]["type"], "markdown");
+    let parts = &card["children"][4]["children"][0]["children"];
+    assert_eq!(parts[0]["text"], "Next ");
+    assert_eq!(parts[1]["text"], "up");
+    assert_eq!(parts[1]["weight"], 600);
+    assert_eq!(parts[2]["text"], "!");
+    assert_eq!(parts[2]["weight"], 400);
     assert_eq!(
         card["scrollWidth"].as_u64().unwrap(),
         cells[0]["width"].as_u64().unwrap() + cells[1]["width"].as_u64().unwrap() + 28
