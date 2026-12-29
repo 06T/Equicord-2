@@ -121,16 +121,21 @@ pub(crate) struct AccessoryChild {
     pub entry: Option<ExtensionEntry>,
 }
 
-pub(crate) fn custom_timestamp(channel: u64, message: u64) -> Option<String> {
+pub(crate) struct CustomTimestamp {
+    pub text: String,
+    pub tooltip: String,
+    pub aria_label: String,
+}
+
+pub(crate) fn custom_timestamp(channel: u64, message: u64) -> Option<CustomTimestamp> {
     let cache = CACHE.lock().unwrap_or_else(|error| error.into_inner());
     let row = cache.as_ref()?.rows.get(&(DECORATION, channel, message))?;
     let (_, node) = row.nodes.iter().find(|((owner, _), _)| owner == "CustomTimestamps")?;
-    node["children"]
-        .as_array()?
-        .iter()
-        .find(|child| child["id"] == "custom-time")?["text"]
-        .as_str()
-        .map(str::to_owned)
+    Some(CustomTimestamp {
+        text: node["text"].as_str()?.to_owned(),
+        tooltip: node["tooltip"].as_str()?.to_owned(),
+        aria_label: node["ariaLabel"].as_str()?.to_owned(),
+    })
 }
 
 pub(crate) fn hides_message(channel: u64, message: u64) -> bool {

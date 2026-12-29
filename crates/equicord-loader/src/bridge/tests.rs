@@ -13781,7 +13781,7 @@ fn custom_timestamp_formats_reach_message_headers_and_tooltips() {
     state::reset();
     settings_model::put(
         "plugins.CustomTimestamps.formats",
-        json!({"cozyFormat":"[Sent] YYYY", "compactFormat":"[Sent] YYYY", "tooltipFormat":"[Full] YYYY-MM"}),
+        json!({"cozyFormat":"[Sent] YYYY", "compactFormat":"[Sent] YYYY", "tooltipFormat":"[Full] YYYY-MM", "ariaLabelFormat":"[Posted] YYYY-MM-DD"}),
     );
     rig.builtin("CustomTimestamps");
     let render = || {
@@ -13804,8 +13804,10 @@ fn custom_timestamp_formats_reach_message_headers_and_tooltips() {
     rig.pump();
     let rows = render();
     let node = &rows[0].meta["node"];
-    assert_eq!(node["children"][1]["text"], "Sent 2026");
-    assert_eq!(node["children"][0]["tooltip"], "Full 2026-10");
+    assert_eq!(node["type"], "text");
+    assert_eq!(node["text"], "Sent 2026");
+    assert_eq!(node["tooltip"], "Full 2026-10");
+    assert_eq!(node["ariaLabel"], "Posted 2026-10-15");
     rig.disable("CustomTimestamps");
     settings_model::write_quiet("plugins.CustomTimestamps.formats", None);
     state::reset();
@@ -20645,6 +20647,55 @@ fn reply_timestamp_uses_the_original_message_and_skips_deleted_targets() {
 }
 
 #[test]
+fn custom_timestamps_refresh_relative_text_and_cross_local_midnight() {
+    use crate::plugin_api::{extensions, message_accessories};
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name CustomTimestamps\n"))
+        .unwrap();
+    settings_model::set("plugins.CustomTimestamps.enabled", true);
+    settings_model::put(
+        "plugins.CustomTimestamps.formats",
+        json!({
+            "cozyFormat":"[calendar]", "sameDayFormat":"[Today]", "lastDayFormat":"[Yesterday]",
+            "tooltipFormat":"[relative]", "ariaLabelFormat":"[At] HH:mm"
+        }),
+    );
+    rig.load(
+        "CustomTimestamps",
+        &[
+            r#"let clock = new Date(2026, 9, 15, 23, 59, 59).getTime();
+        equicord.gateway.on("TICK", () => { clock += 1000; });
+        ((Date) => {"#,
+            code,
+            r#"})(class extends Date {
+            constructor(...args) { super(...(args.length ? args : [clock])); }
+            static now() { return clock; }
+        });"#,
+        ]
+        .concat(),
+    );
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"352","channel_id":"123","timestamp":"2026-10-15T23:59:56"}"#,
+    );
+    for (text, tooltip) in [("Today", "3 seconds ago"), ("Yesterday", "4 seconds ago")] {
+        let slot = message_accessories::DECORATION;
+        let entries = extensions::visible_for_slot(slot);
+        assert!(entries.iter().any(|entry| entry.owner == "CustomTimestamps"));
+        message_accessories::resolve_nodes(slot, 123, 352, entries);
+        rig.pump();
+        let time = message_accessories::custom_timestamp(123, 352).unwrap();
+        assert_eq!(time.text, text);
+        assert_eq!(time.tooltip, tooltip);
+        assert_eq!(time.aria_label, "At 23:59");
+        rig.after("TICK", "{}");
+        rig.engine.fire_all_timers();
+    }
+}
+
+#[test]
 fn custom_timestamps_match_iso_week_boundaries_and_fractional_seconds() {
     use crate::plugin_api::{extensions, message_accessories};
     let mut rig = Rig::new();
@@ -20678,7 +20729,7 @@ fn custom_timestamps_match_iso_week_boundaries_and_fractional_seconds() {
         message_accessories::resolve_nodes_with(slot, 123, id, entries, &json!({"compact":false}));
         rig.pump();
         assert_eq!(
-            message_accessories::custom_timestamp(123, id).as_deref(),
+            message_accessories::custom_timestamp(123, id).map(|time| time.text).as_deref(),
             Some(expected)
         );
     }
@@ -20703,7 +20754,7 @@ fn custom_timestamps_refresh_the_label_when_layout_changes() {
         let entries = extensions::visible_for_slot(slot);
         message_accessories::resolve_nodes_with(slot, 123, 321, entries, &json!({ "compact": compact }));
         rig.pump();
-        assert_eq!(message_accessories::custom_timestamp(123, 321).as_deref(), Some(label));
+        assert_eq!(message_accessories::custom_timestamp(123, 321).unwrap().text, label);
     }
     rig.disable("CustomTimestamps");
     assert!(message_accessories::custom_timestamp(123, 321).is_none());
