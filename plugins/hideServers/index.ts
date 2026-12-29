@@ -2,7 +2,7 @@ import { findGroupChildrenByChildId, NavContextMenuPatchCallback } from "@api/Co
 import { addServerListElement, updateServerListElement } from "@api/ServerList";
 import { definePluginSettings } from "@api/Settings";
 import * as Storage from "@api/Storage";
-import { GuildStore } from "@api/Stores";
+import { ChannelStore, GuildStore, SelectedChannelStore } from "@api/Stores";
 import { getLegacyUserSetting } from "@api/UserSettings";
 import { EquicordDevs } from "@utils/constants";
 import { openModal } from "@utils/modal";
@@ -18,6 +18,7 @@ interface GuildFolder {
 }
 
 let active = false;
+let selectedGuild: string | null | undefined;
 let modal: Equicord.CustomModalHandle | undefined;
 let removeIndicator: (() => void) | null = null;
 const hiddenTiles = new Map<string, () => void>();
@@ -57,6 +58,8 @@ function hiddenGuildOnlyIds(hidden: string[]): string[] {
 function updateServerList() {
     if (!active) return;
     const hidden = new Set(hiddenGuildOnlyIds(loadHidden()));
+    const badge = hidden.size;
+    if (selectedGuild) hidden.delete(selectedGuild);
     for (const [id, remove] of hiddenTiles) {
         if (hidden.has(id)) continue;
         remove();
@@ -71,7 +74,7 @@ function updateServerList() {
         icon: "icons/EyeSlash.svg",
         tooltip: "Hidden Servers",
         position: "below" as const,
-        badge: hidden.size,
+        badge,
     };
     if (settings.store.showIndicator && meta.badge) {
         if (!removeIndicator) {
@@ -243,7 +246,17 @@ definePlugin({
         },
     },
 
+    gateway: {
+        "equicord:channel-select"({ guildId }) {
+            if (guildId === selectedGuild) return;
+            selectedGuild = guildId;
+            updateServerList();
+        },
+    },
+
     start() {
+        const channelId = SelectedChannelStore.getChannelId();
+        selectedGuild = channelId ? ChannelStore.getChannel(channelId)?.guild_id : null;
         active = true;
         updateServerList();
     },

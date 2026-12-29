@@ -9469,6 +9469,15 @@ fn better_time_mention_client_side_block_hide_servers_whitelisted_emojis_and_url
     );
     assert_eq!(guild_entry(234).unwrap().meta["hideGuild"], true);
     assert!(guild_entry(235).is_none());
+    rig.after("equicord:channel-select", r#"{"channelId":"11","guildId":"234"}"#);
+    assert_eq!(guild_entry(234).unwrap().owner, "Badge");
+    let indicator = extensions::visible_for_slot("server_list")
+        .into_iter()
+        .find(|entry| entry.id == "hide-servers-indicator")
+        .unwrap();
+    assert_eq!(indicator.meta["badge"], 1);
+    rig.after("equicord:channel-select", r#"{"channelId":"12","guildId":null}"#);
+    assert_eq!(guild_entry(234).unwrap().meta["hideGuild"], true);
     for (event, payload) in [
         ("READY", r#"{"guilds":[{"id":"235"},{"id":"234"}]}"#),
         ("GUILD_CREATE", r#"{"id":"234","name":"Hide"}"#),
