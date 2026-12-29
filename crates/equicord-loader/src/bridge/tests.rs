@@ -13327,7 +13327,7 @@ fn message_link_tooltip_filters_links_and_hides_spoilers() {
         channel,
         345678901234567891,
         json!({
-            "content":format!("||{link}||"),
+            "content":format!("||{link}|| ``{link}``"),
             "message_reference":{"type":1},
             "message_snapshots":[{"message":{"content":"snapshot"}}]
         }),
