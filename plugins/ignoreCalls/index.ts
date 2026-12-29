@@ -22,26 +22,23 @@ function permanent(): Set<string> {
     return new Set(settings.store.permanentlyIgnoredUsers.split(",").map(id => id.trim()).filter(Boolean));
 }
 
+function dmRecipients(channel: Record<string, any> | undefined): string[] {
+    if (channel?.type !== 1) return [];
+    const ids: string[] = [];
+    for (const users of [channel.recipient_ids, channel.recipients]) {
+        if (!Array.isArray(users)) continue;
+        for (const user of users) {
+            const id = typeof user === "string" ? user : user?.id;
+            if (id && id !== self) ids.push(String(id));
+        }
+    }
+    return ids;
+}
+
 function isChannelIgnored(channelId: string): boolean {
     const perm = permanent();
     if (temporary.has(channelId) || perm.has(channelId)) return true;
-
-    const ch = ChannelStore.getChannel(channelId);
-    if (ch?.type === 1) {
-        const recipientIds: string[] = [];
-        if (Array.isArray(ch.recipient_ids)) {
-            for (const id of ch.recipient_ids) recipientIds.push(String(id));
-        }
-        if (Array.isArray(ch.recipients)) {
-            for (const u of ch.recipients) {
-                if (u?.id) recipientIds.push(String(u.id));
-            }
-        }
-        for (const uid of recipientIds) {
-            if (temporary.has(uid) || perm.has(uid)) return true;
-        }
-    }
-    return false;
+    return dmRecipients(ChannelStore.getChannel(channelId)).some(id => temporary.has(id) || perm.has(id));
 }
 
 function intercept(call: Call) {
@@ -75,24 +72,15 @@ function dismiss(id: string, messageId: string | undefined) {
     current.dismissed = true;
 }
 
-function isUserDmChannel(channel: Record<string, any> | undefined, userId: string): boolean {
-    return Boolean(
-        channel?.type === 1 && (
-            channel.recipient_ids?.includes(userId)
-            || channel.recipients?.some((user: { id: string; }) => String(user.id) === userId)
-        ),
-    );
-}
-
 function dmChannelOrUser(event: Pick<Equicord.UiClickEvent, "target" | "channelId" | "userId">, navId?: "user-context" | "gdm-context"): string | undefined {
     const isUserContext = navId === "user-context" || event.target === "user-context";
     if (isUserContext) {
         if (!event.userId) return undefined;
         if (event.channelId) {
             const channel = ChannelStore.getChannel(event.channelId);
-            if (isUserDmChannel(channel, event.userId)) return event.channelId;
+            if (dmRecipients(channel).includes(event.userId)) return event.channelId;
         }
-        const direct = ChannelStore.getChannels().find(channel => isUserDmChannel(channel, event.userId!));
+        const direct = ChannelStore.getChannels().find(channel => dmRecipients(channel).includes(event.userId!));
         if (direct?.id) return String(direct.id);
         return String(event.userId);
     }
@@ -101,7 +89,7 @@ function dmChannelOrUser(event: Pick<Equicord.UiClickEvent, "target" | "channelI
         if (channel?.type === 1 || channel?.type === 3) return event.channelId;
     }
     if (event.userId) {
-        const direct = ChannelStore.getChannels().find(channel => isUserDmChannel(channel, event.userId!));
+        const direct = ChannelStore.getChannels().find(channel => dmRecipients(channel).includes(event.userId!));
         if (direct?.id) return String(direct.id);
         return String(event.userId);
     }
@@ -112,6 +100,8 @@ const ContextMenuPatch: NavContextMenuPatchCallback = (children, context) => {
     const id = dmChannelOrUser(context, context.navId as "user-context" | "gdm-context");
     if (!id) return;
     const ring = rings.get(id);
+    const targets = [id, ...dmRecipients(ChannelStore.getChannel(id))];
+    const saved = permanent();
     if (ring && !ring.dismissed && !isChannelIgnored(id)) {
         children.push([{
             id: "vc-ignore-current-call",
@@ -125,9 +115,12 @@ const ContextMenuPatch: NavContextMenuPatchCallback = (children, context) => {
         {
             id: "vc-ignore-calls-temp",
             label: "Temporarily Ignore Calls",
-            checked: temporary.has(id),
+            checked: targets.some(target => temporary.has(target)),
             onClick() {
-                if (temporary.delete(id)) return;
+                if (targets.some(target => temporary.has(target))) {
+                    for (const target of targets) temporary.delete(target);
+                    return;
+                }
                 temporary.add(id);
                 if (ring) dismiss(id, ring.update.message_id);
             },
@@ -135,10 +128,12 @@ const ContextMenuPatch: NavContextMenuPatchCallback = (children, context) => {
         {
             id: "vc-ignore-calls-perm",
             label: "Permanently Ignore Calls",
-            checked: permanent().has(id),
+            checked: targets.some(target => saved.has(target)),
             onClick() {
                 const list = permanent();
-                if (!list.delete(id)) list.add(id);
+                if (targets.some(target => list.has(target))) {
+                    for (const target of targets) list.delete(target);
+                } else list.add(id);
                 settings.store.permanentlyIgnoredUsers = [...list].join(", ");
                 if (list.has(id) && ring) dismiss(id, ring.update.message_id);
             },

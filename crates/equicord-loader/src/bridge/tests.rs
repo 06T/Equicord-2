@@ -3475,6 +3475,59 @@ fn ignoring_future_calls_also_dismisses_the_current_ring() {
 }
 
 #[test]
+fn ignored_calls_resolve_recipient_ids_and_clear_user_rules_from_the_dm() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    state::reset();
+    rig.builtin("IgnoreCalls");
+    rig.after("READY", r#"{"user":{"id":"5"}}"#);
+    settings_model::put(
+        "plugins.IgnoreCalls.permanentlyIgnoredUsers",
+        json!("7, 8, 9"),
+    );
+    for (id, recipients) in [("10", json!(["7"])), ("11", json!([{"id":"8"}]))] {
+        state::ingest(
+            "CHANNEL_CREATE",
+            &json!({"id":id,"type":1,"recipients":recipients}).to_string(),
+        );
+        let call = json!({"channel_id":id,"message_id":"1","ringing":["5"]}).to_string();
+        assert!(matches!(
+            rig.before("CALL_CREATE", &call),
+            Some(Verdict::Replace(_))
+        ));
+        rig.after("CALL_DELETE", &json!({"channel_id":id}).to_string());
+        let user = if id == "10" { "7" } else { "8" };
+        let menu = json!({"navId":"user-context","navIds":["user-context"],"userId":user,"channelId":id,"children":[]}).to_string();
+        rig.before("equicord:context-menu-patch", &menu);
+        rig.click(
+            "context_menu",
+            "IgnoreCalls",
+            "vc-ignore-calls-perm",
+            json!({"target":"user-context","channelId":id,"userId":user}),
+        );
+        assert!(matches!(
+            rig.before("CALL_CREATE", &call),
+            Some(Verdict::Pass)
+        ));
+    }
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"12","type":3,"recipients":["9"]}"#,
+    );
+    assert!(matches!(
+        rig.before("CALL_CREATE", r#"{"channel_id":"12","ringing":["5"]}"#),
+        Some(Verdict::Pass)
+    ));
+    assert!(matches!(
+        rig.before("CALL_CREATE", r#"{"channel_id":"9","ringing":["5"]}"#),
+        Some(Verdict::Replace(_))
+    ));
+    settings_model::put("plugins.IgnoreCalls.permanentlyIgnoredUsers", json!(""));
+    state::reset();
+}
+
+#[test]
 fn ignored_calls_do_not_ring() {
     let mut rig = Rig::new();
     rig.builtin("IgnoreCalls");
