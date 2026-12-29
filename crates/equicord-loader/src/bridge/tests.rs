@@ -17796,6 +17796,89 @@ fn batch7_rest_and_navigation_plugins_husk_dms_and_newplugins() {
 }
 
 #[test]
+fn mpv_popover_picks_only_current_discord_videos() {
+    use crate::api::state;
+    use crate::plugin_api::extensions::visible_for_slot;
+    use crate::plugin_api::message_accessories::{POPOVER, resolve_nodes};
+
+    let mut rig = Rig::new();
+    let name = "OpenInMpv";
+    settings_model::set("plugins.OpenInMpv.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name OpenInMpv\n"))
+        .unwrap();
+    state::reset();
+    rig.load(
+        name,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            native: {...equicord.native, spawnMpv: url => {
+                equicord.storage.set("urls", [...equicord.storage.get("urls",[]), url]);
+                return true;
+            }},
+            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                equicord.storage.set("picker",options.body);
+                equicord.gateway.on("test:pick", action => options.onAction(action));
+                return {close: options.onClose};
+            }}}
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    let channel = 300000000000000001u64;
+    assert_eq!(visible_for_slot(POPOVER).len(), 1);
+    let first = "https://cdn.discordapp.com/first.webm?ex=1";
+    let second = "https://media.discordapp.net/second.mp4";
+    for (id, attachments) in [
+        (300000000000000002u64, json!([{"url":"https://example.com/movie.mp4"}])),
+        (300000000000000003, json!([{"url":first,"filename":"first.webm"}])),
+        (
+            300000000000000004,
+            json!([{"url":first,"filename":"first.webm"},{"url":second,"filename":"second.mp4"}]),
+        ),
+    ] {
+        state::ingest(
+            "MESSAGE_CREATE",
+            &json!({
+                "channel_id":channel.to_string(),"id":id.to_string(),"attachments":attachments,
+                "embeds":[{"type":"gifv","video":{"url":"https://media.discordapp.net/loop.mp4"}}]
+            })
+            .to_string(),
+        );
+        resolve_nodes(POPOVER, channel, id, visible_for_slot(POPOVER));
+        rig.pump();
+        let shown = resolve_nodes(POPOVER, channel, id, visible_for_slot(POPOVER));
+        if id == 300000000000000002 {
+            assert!(shown.is_empty());
+            continue;
+        }
+        assert_eq!(shown.len(), 1, "{id}");
+        assert_eq!(shown[0].meta["label"], "Open in mpv");
+        rig.click(
+            POPOVER,
+            name,
+            name,
+            json!({"channelId":channel.to_string(),"messageId":id.to_string()}),
+        );
+    }
+    let data = rig.storage(name);
+    assert_eq!(data["urls"], json!([first]));
+    assert_valid_ui_node(&data["picker"], name);
+    assert_eq!(data["picker"]["children"][1]["label"], "second.mp4");
+    rig.after("test:pick", r#""1""#);
+    rig.after("test:pick", r#""0""#);
+    assert_eq!(rig.storage(name)["urls"], json!([first, second]));
+    rig.disable(name);
+    state::reset();
+}
+
+#[test]
 fn mpv_menu_only_offers_the_selected_video() {
     let mut rig = Rig::new();
     rig.builtin("OpenInMpv");
