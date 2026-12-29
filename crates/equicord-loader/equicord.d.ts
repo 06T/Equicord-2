@@ -168,7 +168,7 @@ declare namespace Equicord {
 
     type UiNode =
         | { type: "profile_collection"; label: string; action: string; count: number; previews: { src?: string; userId?: string; text?: string; background?: string; icon?: string; }[]; }
-        | (UiBoxStyle & { type: "stack"; headerAction?: { action: string; label: string; }; dragGrid?: boolean; gap?: number; align?: "start" | "center" | "end" | "stretch"; justify?: "start" | "between" | "center" | "end"; children: UiNode[]; })
+        | (UiBoxStyle & { type: "stack"; tooltip?: string; headerAction?: { action: string; label: string; }; dragGrid?: boolean; gap?: number; align?: "start" | "center" | "end" | "stretch"; justify?: "start" | "between" | "center" | "end"; children: UiNode[]; })
         | (UiBoxStyle & { type: "row"; avatarOverlap?: number; reactionKey?: string; burst?: boolean; /** Extension slots only. */ tooltip?: string; gap?: number; wrap?: boolean; align?: "start" | "center" | "end" | "stretch"; justify?: "start" | "between" | "around" | "center" | "end"; children: UiNode[]; })
         | { type: "scroll"; id?: string; gap?: number; height?: number; reservedHeight?: number; maxHeight?: number; width?: number; flexGrow?: number; padding?: number; paddingX?: number; paddingY?: number; children: UiNode[]; }
         | { type: "tabs"; items: readonly { id: string; label: string; }[]; active: string; action?: string; }
@@ -1232,6 +1232,8 @@ declare namespace Equicord {
     interface UiMenuItem {
         id: string;
         label: string;
+        icon?: string;
+        danger?: boolean;
         /** Makes it a checkbox item. Clicking one keeps the menu open. */
         checked?: boolean;
         disabled?: boolean;

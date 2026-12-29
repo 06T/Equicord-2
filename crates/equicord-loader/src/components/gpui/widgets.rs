@@ -18,6 +18,7 @@ use super::menu_navigation::{self, Item};
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) enum MenuMark {
     None,
+    Action { icon: Option<&'static str>, danger: bool },
     Submenu,
     Checkbox(bool),
     Radio(bool),
@@ -890,9 +891,17 @@ impl Gpui {
         // The original menu's selected fill is #35353b at full opacity.
         const SELECTED: [f32; 4] = [2.0 / 3.0, 0.05357, 56.0 / 255.0, 1.0];
         const MARK_BORDER: [f32; 4] = [2.0 / 3.0, 0.02, 113.0 / 255.0, 1.0];
+        let icon = match *mark {
+            MenuMark::Action { icon, .. } => icon,
+            _ => None,
+        };
         let row = self.style(self.flex(self.div()), |style| {
             style.put(style.layout.align_items, CENTER);
-            style.put(style.layout.justify_content, SPACE_BETWEEN);
+            if icon.is_some() {
+                style.px::<2>(style.layout.gap, 8.0);
+            } else {
+                style.put(style.layout.justify_content, SPACE_BETWEEN);
+            }
             style.px::<1>(style.layout.size + 8, 32.0);
             style.put(style.layout.flex_shrink, 1u64);
             style.px::<1>(style.layout.padding + 8, 8.0);
@@ -902,7 +911,12 @@ impl Gpui {
                 style.background(SELECTED);
             }
         });
-        let text = self.style(self.text(label, 12.5, 500.0, TEXT), |style| {
+        let color = if matches!(mark, MenuMark::Action { danger: true, .. }) {
+            crate::components::plugin_modal::RED
+        } else {
+            TEXT
+        };
+        let text = self.style(self.text(label, 12.5, 500.0, color), |style| {
             style.flex_shrink(1.0);
             style.px::<1>(style.layout.min_size, 0.0);
             style.put(style.layout.overflow, [2u8; 2]);
@@ -910,9 +924,14 @@ impl Gpui {
             style.put(style.layout.text_overflow, 0u64);
             style.put(style.layout.text_overflow + 8, SharedString::new("\u{2026}"));
         });
+        let row = if let Some(path) = icon {
+            self.child(row, self.hover_icon(path, 16.0, color, color))
+        } else {
+            row
+        };
         let mut row = self.child(row, text);
         let mark = match *mark {
-            MenuMark::None => None,
+            MenuMark::None | MenuMark::Action { .. } => None,
             MenuMark::Submenu => Some(self.hover_icon("icons/ChevronSmallRight.svg", 14.0, MUTED, TEXT)),
             MenuMark::Radio(checked) => {
                 let circle = self.style(self.div(), |style| {

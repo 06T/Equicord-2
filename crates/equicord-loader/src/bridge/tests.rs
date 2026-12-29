@@ -22552,7 +22552,6 @@ fn decor_previews_the_selected_frame_on_the_avatar_without_applying_it() {
             equicord.gateway.on("test:try", data => {
                 modal.onAction("try:" + data.hash);
                 equicord.storage.set("copies", []);
-                modal.onAction("copy-hash");
                 modal.onAction("copy-preset");
             });
             ((equicord, fetch) => {
@@ -22560,8 +22559,7 @@ fn decor_previews_the_selected_frame_on_the_avatar_without_applying_it() {
             code,
             r#"
             })({...equicord,
-                native: {...equicord.native, setMemberDecorations() {}, openExternal() {}},
-                native: {...equicord.native, showToast() {}, copyToClipboard(value) {
+                native: {...equicord.native, setMemberDecorations() {}, openExternal() {}, showToast() {}, copyToClipboard(value) {
                     equicord.storage.set("copies", [...equicord.storage.get("copies"), value]);
                     return true;
                 }},
@@ -22605,12 +22603,241 @@ fn decor_previews_the_selected_frame_on_the_avatar_without_applying_it() {
             assert!(!data["preview"].to_string().contains("decor-copy-"));
         } else {
             assert_eq!(frame[0]["decorationSrc"], "https://example.org/assets/a_leaves.png");
-            assert_eq!(data["copies"], json!(["leaves", "1"]));
-            assert!(data["preview"].to_string().contains("decor-copy-hash"));
+            assert_eq!(data["copies"], json!(["1"]));
+            assert!(!data["preview"].to_string().contains("decor-copy-hash"));
             assert!(data["preview"].to_string().contains("decor-copy-preset"));
         }
         assert!(data["write"].is_null());
     }
+    settings_model::remove("plugins.Decor.enabled");
+}
+
+#[test]
+fn decor_tile_menu_deletes_only_the_confirmed_owned_decoration() {
+    use crate::plugin_api::extensions::visible_for_slot;
+    let mut rig = Rig::new();
+    let plugin = "Decor";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name Decor\n"))
+        .unwrap();
+    settings_model::set("plugins.Decor.enabled", true);
+    rig.load(plugin, &[
+        r#"
+        let modal, me = "42", requests = 0;
+        const selected = {hash:"stars",authorId:"42",alt:"Stars",reviewed:true};
+        const pending = {hash:"moon/1",authorId:"42",alt:"Moon",reviewed:false};
+        equicord.gateway.on("test:menu", ({hash}) => modal.onAction("context:" + hash, undefined, {clientX:15,clientY:21}));
+        equicord.gateway.on("test:confirm", ({user}) => { me = user; modal.onAction("confirm"); me = "42"; });
+        equicord.gateway.on("test:back", () => modal.onAction("back"));
+        ((equicord, fetch) => {
+        "#,
+        code,
+        r#"
+        })({...equicord,
+            stores: {...equicord.stores, me: () => ({id:me,username:"Test"})},
+            dataStore: {...equicord.dataStore, get: async () => ({state:{tokens:{"42":"fixture","43":"other"}}})},
+            native: {...equicord.native,
+                setMemberDecorations: images => equicord.storage.set("frames", images),
+                showToast: text => equicord.storage.set("toast", text),
+                copyToClipboard: value => equicord.storage.set("copy", value)
+            },
+            ui: {...equicord.ui, modals: {...equicord.ui.modals,
+                open(options) {
+                    modal = options;
+                    return {update(data) {
+                        equicord.storage.set("body", data.body);
+                        equicord.storage.set("prompt", [data.title, data.body.text, data.footer[1].label]);
+                    }};
+                }
+            }}
+        }, async (url, options) => {
+            if (options?.method === "DELETE") {
+                equicord.storage.set("request", [++requests, url, options.headers.Authorization]);
+                return {ok:requests > 1, text:async () => "Denied"};
+            }
+            return {ok:true, json:async () => {
+                if (url.endsWith("/config")) return {};
+                if (url.endsWith("/presets")) return [{id:"1",name:"Nature",decorations:[{hash:"leaves",authorId:"43"}]}];
+                if (url.endsWith("/decorations")) return [selected, pending];
+                return url.endsWith("/decoration") ? selected : {};
+            }};
+        });
+        "#,
+    ].concat());
+    rig.pump();
+    rig.ui_action(plugin, "changeDecoration", "change", None);
+    rig.pump();
+    let menu = |rig: &mut Rig, hash: &str| {
+        rig.after("test:menu", &json!({"hash":hash}).to_string());
+        rig.pump();
+        visible_for_slot("window_menu").pop().unwrap()
+    };
+    let click = |rig: &mut Rig, item: &str| {
+        let event = json!({"slot":"window_menu","owner":plugin,"id":"decor-decoration-context-menu","item":item});
+        rig.after("equicord:extension-menu", &event.to_string());
+        rig.pump();
+    };
+    let body = rig.storage(plugin)["body"].to_string();
+    assert!(body.contains("context:moon/1"));
+    assert!(body.contains("You already have a decoration pending review"));
+    assert!(!body.contains("try:moon/1"));
+    assert!(!body.contains("context:none"));
+    let other = menu(&mut rig, "leaves");
+    assert_eq!(other.meta["x"], 15);
+    assert_eq!(other.meta["y"], 21);
+    assert_eq!(
+        other.meta["menu"],
+        json!([{"id":"copy-hash","label":"Copy Decoration Hash","icon":"icons/Copy.svg"}])
+    );
+    click(&mut rig, "copy-hash");
+    assert_eq!(rig.storage(plugin)["copy"], "leaves");
+    let own = menu(&mut rig, "moon/1");
+    assert_eq!(
+        own.meta["menu"][1],
+        json!({"id":"delete","label":"Delete Decoration","danger":true,"icon":"icons/Trash.svg"})
+    );
+    click(&mut rig, "delete");
+    assert_eq!(
+        rig.storage(plugin)["prompt"],
+        json!(["Delete Decoration", "Are you sure you want to delete Moon?", "Delete"])
+    );
+    rig.after("test:confirm", r#"{"user":"43"}"#);
+    rig.pump();
+    rig.after("test:back", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["body"].to_string(), body);
+    assert!(rig.storage(plugin)["request"].is_null());
+    for attempt in 1..=2 {
+        menu(&mut rig, "moon/1");
+        click(&mut rig, "delete");
+        rig.after("test:confirm", r#"{"user":"42"}"#);
+        rig.pump();
+        let data = rig.storage(plugin);
+        assert_eq!(
+            data["request"],
+            json!([
+                attempt,
+                "https://decor.fieryflames.dev/api/decorations/moon%2F1",
+                "Bearer fixture"
+            ])
+        );
+        assert_eq!(data["body"].to_string().contains("context:moon/1"), attempt == 1);
+        assert!(data["body"].to_string().contains("context:stars"));
+        assert!(data["frames"].is_null());
+    }
+    menu(&mut rig, "stars");
+    click(&mut rig, "delete");
+    rig.after("test:confirm", r#"{"user":"42"}"#);
+    rig.pump();
+    let data = rig.storage(plugin);
+    assert_eq!(data["frames"], json!({"42":null}));
+    assert!(!data["body"].to_string().contains("stars"));
+    assert!(data["body"].to_string().contains("context:leaves"));
+    settings_model::remove("plugins.Decor.enabled");
+}
+
+#[test]
+fn decor_submits_the_preview_file_and_name_for_review_once() {
+    let mut rig = Rig::new();
+    let plugin = "Decor";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name Decor\n"))
+        .unwrap();
+    settings_model::set("plugins.Decor.enabled", true);
+    settings_model::set("plugins.Decor.agreedToGuidelines", false);
+    rig.load(
+        plugin,
+        &[
+            r#"
+        let modal, picks = 0, uploads = 0;
+        equicord.gateway.on("test:action", ({action,value}) => modal.onAction(action,value));
+        ((equicord, fetch) => {
+        "#,
+            code,
+            r#"
+        })({...equicord,
+            stores: {...equicord.stores, me: () => ({id:"42",username:"Test",avatar:"face"})},
+            dataStore: {...equicord.dataStore, get: async () => ({state:{tokens:{"42":"fixture"}}})},
+            native: {...equicord.native, setMemberDecorations: () => equicord.storage.set("applied",true)},
+            files: {...equicord.files, pickFiles: async options => {
+                equicord.storage.set("accept", options.accept);
+                return [{name:"moon.apng",bytes:new Uint8Array(++picks === 1 ? [] : [137,80,78,71,0,255])}];
+            }},
+            ui: {...equicord.ui, modals: {...equicord.ui.modals,
+                open(options) {
+                    modal = options;
+                    return {
+                        update(data) {
+                            if (data.body) equicord.storage.set("body",data.body);
+                            if (data.title) equicord.storage.set("title",data.title);
+                            if (data.footer) equicord.storage.set("submit",data.footer.at(-1));
+                        },
+                        previewPng: bytes => bytes.length ? "equicord/preview/1.png" : null
+                    };
+                }
+            }}
+        }, async (url, options) => {
+            if (options?.method === "PUT") {
+                const boundary = options.headers["Content-Type"].split("boundary=")[1];
+                const body = String.fromCharCode(...options.body).split(boundary).join("BOUNDARY");
+                equicord.storage.set("upload", [++uploads,url,options.headers.Authorization,body]);
+                if (uploads === 1) return {ok:false,text:async () => "Name already taken"};
+                return {ok:true,json:async () => ({hash:"moon",authorId:"42",alt:"Luna",reviewed:false})};
+            }
+            return {ok:true,json:async () => url.endsWith("/config") ? {} : []};
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    rig.ui_action(plugin, "changeDecoration", "change", None);
+    rig.pump();
+    let action = |rig: &mut Rig, action: &str, value: &str| {
+        rig.after("test:action", &json!({"action":action,"value":value}).to_string());
+        rig.pump();
+        rig.storage(plugin)
+    };
+    assert_eq!(action(&mut rig, "create", "")["title"], "Hold on");
+    assert_eq!(action(&mut rig, "back", "")["title"], "Change Decoration");
+    assert_eq!(action(&mut rig, "create", "")["title"], "Hold on");
+    assert_eq!(action(&mut rig, "agree", "")["title"], "Create Decoration");
+    action(&mut rig, "back", "");
+    assert_eq!(action(&mut rig, "create", "")["title"], "Create Decoration");
+    assert_eq!(action(&mut rig, "browse", "")["submit"]["disabled"], true);
+    assert!(action(&mut rig, "submit", "")["upload"].is_null());
+    let data = action(&mut rig, "browse", "");
+    assert_eq!(data["accept"], ".png,.apng");
+    assert!(data["body"].to_string().contains("equicord/preview/1.png"));
+    assert_eq!(data["submit"]["disabled"], true);
+    assert_eq!(action(&mut rig, "name", "Moon")["submit"]["disabled"], false);
+    let failed = action(&mut rig, "submit", "");
+    assert_eq!(failed["title"], "Create Decoration");
+    assert!(failed["body"].to_string().contains("Name already taken"));
+    action(&mut rig, "name", "Luna");
+    let data = action(&mut rig, "submit", "");
+    assert_eq!(
+        data["upload"],
+        json!([
+            2,
+            "https://decor.fieryflames.dev/api/users/@me/decoration",
+            "Bearer fixture",
+            concat!(
+                "--BOUNDARY\r\nContent-Disposition: form-data; name=\"image\"; filename=\"moon.apng\"\r\n",
+                "Content-Type: image/apng\r\n\r\n\u{89}PNG\0\u{ff}\r\n",
+                "--BOUNDARY\r\nContent-Disposition: form-data; name=\"alt\"\r\n\r\nLuna\r\n--BOUNDARY--\r\n"
+            )
+        ])
+    );
+    assert_eq!(data["title"], "Change Decoration");
+    assert!(data["body"].to_string().contains("context:moon"));
+    assert!(data["body"].to_string().contains("Pending review"));
+    assert_eq!(action(&mut rig, "create", "")["title"], "Change Decoration");
+    assert_eq!(action(&mut rig, "submit", "")["upload"][0], 2);
+    assert!(rig.storage(plugin)["applied"].is_null());
+    settings_model::remove("plugins.Decor.agreedToGuidelines");
     settings_model::remove("plugins.Decor.enabled");
 }
 

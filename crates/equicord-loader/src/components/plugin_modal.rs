@@ -6,6 +6,7 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::c_void;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -955,11 +956,16 @@ pub(crate) fn render_avatar(g: &Gpui, node: &Value) -> Div {
         let avatar = g.style(g.rounded_image_with_radius(asset, px, px * 0.5), |style| {
             style.flex_shrink(0.0)
         });
-        let Some((decoration, _)) = node["decorationSrc"]
-            .as_str()
-            .filter(|url| url.starts_with("https://"))
-            .and_then(crate::plugin_api::notifications::loaded_image)
-        else {
+        let Some(src) = node["decorationSrc"].as_str() else {
+            return avatar;
+        };
+        let decoration = if src.starts_with("equicord/preview/") && super::artwork::has_runtime(src) {
+            src
+        } else if src.starts_with("https://")
+            && let Some((asset, _)) = crate::plugin_api::notifications::loaded_image(src)
+        {
+            asset
+        } else {
             return avatar;
         };
         let size = px * 1.2;
@@ -969,10 +975,15 @@ pub(crate) fn render_avatar(g: &Gpui, node: &Value) -> Div {
             style.put(style.layout.justify_content, CENTER);
             style.flex_shrink(0.0);
         });
-        let overlay = g.style(g.image(decoration, size), |style| {
-            style.put(style.layout.position, 1u8);
-            style.px::<4>(style.layout.inset, 0.0);
-        });
+        let mut hasher = DefaultHasher::new();
+        (uid, decoration).hash(&mut hasher);
+        let overlay = g.style(
+            g.animated_cover_image(decoration, size, 0.0, hasher.finish()),
+            |style| {
+                style.put(style.layout.position, 1u8);
+                style.px::<4>(style.layout.inset, 0.0);
+            },
+        );
         return g.child(g.child(frame, avatar), overlay);
     }
     let mana_size: u8 = if px <= 18.0 {
@@ -1039,6 +1050,11 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
             stack = modal_box(g, stack, node);
             for child in node["children"].as_array().into_iter().flatten() {
                 stack = g.child(stack, render_node(g, child, depth + 1));
+            }
+            if let Some(tooltip) = node["tooltip"].as_str().filter(|s| !s.is_empty())
+                && let Some(id) = place(PlaceKind::Info, tooltip)
+            {
+                stack = g.child(stack, g.cover_button(id, tooltip, 0, |_| {}));
             }
             if node["dragGrid"] == true {
                 stack = g.attach_image_pointer(stack, false, |kind, x, y| {
@@ -1362,7 +1378,6 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
             let width = node["width"].as_f64().filter(|&w| w > 0.0).map(|w| w as f32);
             let height = node["height"].as_f64().filter(|&h| h > 0.0).map(|h| h as f32);
             if node["animated"] == true && src.starts_with("https://") {
-                use std::hash::{DefaultHasher, Hash, Hasher};
                 let Some(asset) = (if node["video"] == true {
                     super::expression_picker::video_preview(src)
                 } else {

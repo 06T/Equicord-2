@@ -1695,6 +1695,8 @@
                 const menu = menuItems(items).map(item => ({
                     id: String(item.id),
                     label: String(item.label ?? item.id),
+                    ...(typeof item.icon === "string" ? { icon: item.icon } : {}),
+                    ...(item.danger ? { danger: true } : {}),
                     ...(typeof item.checked === "boolean" ? { checked: item.checked } : {}),
                     ...(item.disabled ? { disabled: true } : {}),
                     ...(item.dontCloseOnAction ? { dontCloseOnAction: true } : {}),
