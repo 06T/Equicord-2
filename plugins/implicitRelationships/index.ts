@@ -45,16 +45,24 @@ function reset() {
 
 let panel: Equicord.CustomModalHandle | undefined;
 
-function results(items: Affinity[]): Equicord.UiNode {
-    const seen = new Set<string>();
-    const rows = [];
+function affinityRanks(items: Affinity[]) {
+    const users = new Map<string, number>();
+    const self = UserStore.getCurrentUser()?.id;
     for (const item of items) {
         const id = item.user_id ?? item.other_user_id ?? item.otherUserId;
-        if (!id || seen.has(id) || RelationshipStore.getRelationship(id)?.type) continue;
+        if (!id || !/^\d+$/.test(id) || id === self) continue;
+        const rank = item.communication_rank ?? item.communicationRank ?? Number.MAX_SAFE_INTEGER;
+        users.set(id, Math.min(users.get(id) ?? rank, rank));
+    }
+    return users;
+}
+
+function results(items: Affinity[]): Equicord.UiNode {
+    const rows = [];
+    for (const [id, rank] of affinityRanks(items)) {
+        if (RelationshipStore.getRelationship(id)?.type) continue;
         const user = UserStore.getUser(id);
         if (!user?.username) continue;
-        seen.add(id);
-        const rank = item.communication_rank ?? item.communicationRank ?? Number.MAX_SAFE_INTEGER;
         rows.push({ id, name: user.global_name || user.username, username: user.username, rank });
     }
     rows.sort((a, b) => (settings.store.sortByAffinity ? a.rank - b.rank : 0) || a.name.localeCompare(b.name));
@@ -107,7 +115,11 @@ definePlugin({
         panel = undefined;
     },
     gateway: {
-        READY: reset,
+        READY() {
+            reset();
+            panel?.close();
+            panel = undefined;
+        },
         RELATIONSHIP_ADD: () => equicord.refreshSettingsTab(),
         RELATIONSHIP_REMOVE: () => equicord.refreshSettingsTab(),
         GUILD_MEMBERS_CHUNK({ members }) {
@@ -128,14 +140,10 @@ definePlugin({
             if (!ranks && !status) {
                 const request = generation;
                 status = "Loading relationships...";
-                RestAPI.get<{ user_affinities: Affinity[]; }>({ url: "/users/@me/affinities/users" }).then(({ body }) => {
+                RestAPI.get<{ user_affinities: Affinity[]; }>({ url: "/users/@me/affinities/users" }).then(({ ok, body }) => {
                     if (request !== generation) return;
-                    const users = new Map<string, number>();
-                    for (const entry of body.user_affinities) {
-                        const id = entry.user_id ?? entry.otherUserId;
-                        if (id && /^\d+$/.test(id)) users.set(id, entry.communication_rank ?? entry.communicationRank ?? 0);
-                    }
-                    ranks = users;
+                    if (!ok || !Array.isArray(body?.user_affinities)) throw new Error("Affinities unavailable");
+                    ranks = affinityRanks(body.user_affinities);
                     status = "";
                 }).catch(() => {
                     if (request === generation) status = "Could not load relationships.";

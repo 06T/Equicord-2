@@ -1648,7 +1648,8 @@ fn implicit_relationships_exclude_known_relationships_and_sort_by_rank() {
     rest::set_test_mock(Some(|req: &Value| {
         assert_eq!(req["path"], "/users/@me/affinities/users");
         let text = json!({"user_affinities":[
-            {"user_id":"1"},{"user_id":"2","communication_rank":5},{"otherUserId":"3","communicationRank":2},
+            {"user_id":"1"},{"other_user_id":"2","communication_rank":5},{"otherUserId":"3","communicationRank":2},
+            {"user_id":"2"},{"user_id":"3","communication_rank":8},
             {"user_id":"4"},{"user_id":"5"},{"user_id":"6"},{"user_id":"7","communication_rank":7}
         ]})
         .to_string();
@@ -13399,14 +13400,15 @@ fn implicit_relationships_filters_and_ranks_cached_users() {
                 RestAPI: { async get(req) {
                     equicord.storage.set("url", req.url);
                     return { ok: true, body: { user_affinities: [
-                        { user_id: "1", communication_rank: 4 },
+                        { user_id: "99" }, { other_user_id: "1", communication_rank: 4 },
+                        { user_id: "2", communication_rank: 7 },
                         { otherUserId: "2", communicationRank: 1 },
                         { user_id: "3" }, { user_id: "4" }, { user_id: "2" }
                     ] } };
                 } },
                 ui: { ...equicord.ui, modals: { ...equicord.ui.modals, open() {
                     return {
-                        native: true, close() {},
+                        native: true, close() { equicord.storage.set("closed", true); },
                         update({body}) { equicord.storage.set("body", body); }
                     };
                 } } }
@@ -13424,6 +13426,8 @@ fn implicit_relationships_filters_and_ranks_cached_users() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["children"][0]["userId"], "2");
     assert_eq!(rows[1]["children"][0]["userId"], "1");
+    rig.after("READY", r#"{"user":{"id":"100"}}"#);
+    assert_eq!(rig.storage(NAME)["closed"], true);
     rig.disable(NAME);
 }
 
