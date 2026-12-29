@@ -22463,6 +22463,71 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
 }
 
 #[test]
+fn role_members_use_the_server_list_and_fall_back_to_cached_roles_on_error() {
+    use crate::api::{rest, state};
+    use crate::components::plugin_modal::OPENED;
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "GUILD_CREATE",
+        &json!({
+            "id":"100", "roles":[{"id":"200","name":"Staff"}],
+            "members":[
+                {"user":{"id":"300","username":"Old"},"roles":["200"]},
+                {"user":{"id":"400","username":"New"},"nick":"Local","roles":[]}
+            ]
+        })
+        .to_string(),
+    );
+    rig.builtin("BetterRoleContext");
+    for (status, ids, expected) in [
+        (200, json!(["400", "400"]), Some(("400", "Local"))),
+        (200, json!([]), None),
+        (403, json!([]), Some(("300", "Old"))),
+    ] {
+        rest::set_test_mock(Some(move |_: &Value| {
+            let text = ids.to_string();
+            Ok(rest::Response {
+                status,
+                headers: Default::default(),
+                bytes: text.as_bytes().to_vec(),
+                text,
+            })
+        }));
+        OPENED.lock().unwrap().clear();
+        let menu = json!({"navId":"dev-context","guildId":"100","roleId":"200",
+            "rows":[{"owner":"BetterRoleContext","target":"dev-context","id":"vc-view-role-members"}],"answers":{}});
+        rig.before(
+            crate::plugin_api::context_menu::OPEN_EVENT,
+            &menu.to_string(),
+        );
+        rig.click(
+            "context_menu",
+            "BetterRoleContext",
+            "vc-view-role-members",
+            json!({"target":"dev-context","guildId":"100","roleId":"200"}),
+        );
+        rest::clear_test_mock();
+        let body = OPENED.lock().unwrap().pop().unwrap();
+        if let Some((id, name)) = expected {
+            let rows = body["children"][0]["children"].as_array().unwrap();
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0]["children"];
+            assert_eq!(row[0]["type"], "avatar");
+            assert_eq!(
+                row[1],
+                json!({"type":"user_mention","userId":id,"name":name})
+            );
+        } else {
+            assert_eq!(body["text"], "No members found.");
+        }
+    }
+    rig.disable("BetterRoleContext");
+    state::reset();
+}
+
+#[test]
 fn menu_rows_use_only_the_current_role_or_expression() {
     let mut rig = Rig::new();
     crate::api::state::reset();
