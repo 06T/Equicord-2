@@ -30897,6 +30897,59 @@ fn permission_rows_copy_the_clicked_role_or_member_id() {
 }
 
 #[test]
+fn cursor_buddy_shakes_only_on_following_steps_and_resets_on_stop() {
+    let mut rig = Rig::new();
+    let plugin = "CursorBuddy";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name CursorBuddy\n"))
+        .unwrap();
+    settings_model::set("plugins.CursorBuddy.enabled", true);
+    settings_model::put("plugins.CursorBuddy.buddy", json!("fathorse"));
+    settings_model::set("plugins.CursorBuddy.shake", true);
+    rig.load(
+        plugin,
+        &[
+            r#"
+            let view;
+            const offsets = [];
+            equicord.gateway.on("test:pointer", data => view = data);
+            ((equicord, Date, Math) => {
+            "#,
+            code,
+            r#"
+            })({...equicord,
+                native: {...equicord.native, setCursorBuddyOffset(x,y) {
+                    offsets.push([x,y]);
+                    equicord.storage.set("offsets", offsets);
+                }},
+                ui: {...equicord.ui, overlay: {
+                    viewport: () => ({width:900, height:600, ...view}),
+                    draw: () => true
+                }}
+            }, {now: () => view.time}, Object.assign(Object.create(Math), {random: () => 0}));
+            "#,
+        ]
+        .concat(),
+    );
+    let mut frame = |time, x| {
+        rig.after("test:pointer", &json!({"time":time,"x":x,"y":60}).to_string());
+        rig.engine.fire_all_timers();
+        rig.storage(plugin)["offsets"].clone()
+    };
+    assert!(frame(100, 60).is_null());
+    assert_eq!(frame(160, 340), json!([[-2, -2]]));
+    assert_eq!(frame(180, 340), json!([[-2, -2], [-2, -2]]));
+    let settled = json!([[-2, -2], [-2, -2], [0, 0]]);
+    assert_eq!(frame(181, 340), settled);
+    assert_eq!(frame(220, 340), settled);
+    assert_eq!(frame(9300, 340), settled);
+    assert_eq!(frame(9400, 880)[3], json!([-2, -2]));
+    rig.disable(plugin);
+    assert_eq!(rig.storage(plugin)["offsets"][4], json!([0, 0]));
+}
+
+#[test]
 fn cursor_buddy_fades_near_the_pointer_and_stops_roaming_when_it_moves() {
     let mut rig = Rig::new();
     let plugin = "CursorBuddy";
@@ -30950,6 +31003,21 @@ fn cursor_buddy_fades_near_the_pointer_and_stops_roaming_when_it_moves() {
     assert_eq!(resized["x"], 0);
     assert_eq!(resized["y"], 0);
     assert_eq!(resized["opacity"], 0.15);
+    let buddy = "plugins.CursorBuddy.buddy";
+    settings_model::put(buddy, json!("oneko"));
+    rig.engine.handle(Task::Setting(buddy.to_owned()));
+    rig.after("test:pointer", r#"{"time":9510,"x":32,"y":32}"#);
+    rig.engine.fire_all_timers();
+    let cat = rig.storage(plugin)["sprite"].clone();
+    assert_eq!(cat["x"], 16);
+    assert_eq!(cat["y"], 16);
+    assert_eq!(cat["sprite"]["columns"], 8);
+    rig.after("test:pointer", r#"{"time":9600,"x":320,"y":32}"#);
+    rig.engine.fire_all_timers();
+    let walking = rig.storage(plugin)["sprite"].clone();
+    assert_eq!(walking["x"], 46);
+    assert_eq!(walking["sprite"]["column"], 3);
+    assert_eq!(walking["sprite"]["row"], 0);
     settings_model::remove("plugins.CursorBuddy.speed");
     settings_model::remove("plugins.CursorBuddy.buddy");
 }

@@ -939,6 +939,7 @@ declare namespace Equicord {
         setMemberDecorations?(decorations: Record<string, string | null> | null): boolean;
         hasNativeChannelTabs?(): boolean;
         setCopyFileContents?(enabled: boolean): boolean;
+        setCursorBuddyOffset?(x: number, y: number): boolean;
         hasClipExperiments?(): boolean;
         setCustomUserColors?(colors: Record<string, string>): boolean;
         setIrcColors?(settings: { seed: string; saturation: number; lightness: number; dmsOnly: boolean; keepRoles: boolean; members: boolean; me?: string } | null): boolean;
