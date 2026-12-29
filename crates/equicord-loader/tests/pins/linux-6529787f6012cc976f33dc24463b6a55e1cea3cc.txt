@@ -66,6 +66,7 @@ at_someone.push_text = 0x1404ed76
 at_someone.suggestions = 0x182be2c9
 authorize_page.open_link = 0x11de855e
 authorize_page.open_url = 0x134a646b
+authorize_page.preview_download = 0x1125ceae
 auto_zipper.add = 0xea450f2
 auto_zipper.drop = 0xea4370d
 auto_zipper.stage = 0x116585cf

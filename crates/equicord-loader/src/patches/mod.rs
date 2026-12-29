@@ -60,6 +60,7 @@ pub mod declared;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod declutter;
 pub mod decor;
+mod direct_file_download;
 pub mod disable_call_idle;
 pub mod edit_attachments;
 pub mod fix_codeblock_gap;

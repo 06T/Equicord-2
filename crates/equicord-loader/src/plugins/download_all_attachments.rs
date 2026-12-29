@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -45,10 +46,7 @@ fn collect<R: Read>(
         }
         let start = end + ZipDirectory::LOCAL_HEADER_SIZE + name.len() as u64;
         for url in urls.iter().take(2).filter_map(Value::as_str) {
-            if !matches!(
-                crate::api::fetch::origin(url).as_deref(),
-                Ok("https://cdn.discordapp.com" | "https://media.discordapp.net")
-            ) {
+            if !attachment_url(url) {
                 continue;
             }
             let Some(mut reader) = fetch(url) else { continue };
@@ -109,15 +107,96 @@ pub(super) fn temporary_file() -> io::Result<File> {
     Ok(spool)
 }
 
-fn save(message: u64, files: &[Value]) -> io::Result<Option<usize>> {
-    let mut spool = temporary_file()?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+fn attachment_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
         .https_only(true)
         .max_redirects(0)
         .proxy(None)
         .timeout_global(Some(Duration::from_secs(600)))
         .build()
-        .into();
+        .into()
+}
+
+fn attachment_url(url: &str) -> bool {
+    matches!(
+        crate::api::fetch::origin(url).as_deref(),
+        Ok("https://cdn.discordapp.com" | "https://media.discordapp.net")
+    )
+}
+
+fn attachment_name(url: &str, hint: Option<&str>) -> Option<String> {
+    if !attachment_url(url) {
+        return None;
+    }
+    if let Some(name) = hint.filter(|s| !s.trim().is_empty()) {
+        return Some(natives::sanitize_download_filename(name));
+    }
+    let path = url.split(['?', '#']).next()?;
+    let mut rest = path.split_once("://")?.1.rsplit_once('/').map_or("", |(_, name)| name);
+    let mut bytes = Vec::with_capacity(rest.len());
+    while let Some((part, suffix)) = rest.split_once('%') {
+        bytes.extend_from_slice(part.as_bytes());
+        if let Some(hex) = suffix.get(..2)
+            && hex.as_bytes()[0].is_ascii_hexdigit()
+            && let Ok(byte) = u8::from_str_radix(hex, 16)
+        {
+            bytes.push(byte);
+            rest = &suffix[2..];
+        } else {
+            bytes.push(b'%');
+            rest = suffix;
+        }
+    }
+    bytes.extend_from_slice(rest.as_bytes());
+    Some(natives::sanitize_download_filename(&String::from_utf8_lossy(&bytes)))
+}
+
+fn write_download(spool: File, length: u64, path: &Path) -> io::Result<()> {
+    if io::copy(&mut spool.take(length), &mut File::create(path)?)? != length {
+        return Err(io::Error::other("Incomplete attachment download"));
+    }
+    Ok(())
+}
+
+fn save_attachment(mut reader: impl Read, path: &Path) -> io::Result<()> {
+    let mut spool = temporary_file()?;
+    let length = io::copy(&mut reader, &mut spool)?;
+    spool.rewind()?;
+    write_download(spool, length, path)
+}
+
+pub(super) fn download_attachment(args: &Value) -> Result<Value, String> {
+    let Some(url) = args[0].as_str() else {
+        return Ok(Value::Bool(false));
+    };
+    let Some(name) = attachment_name(url, args[1].as_str()) else {
+        return Ok(Value::Bool(false));
+    };
+    let url = url.to_owned();
+    std::thread::Builder::new()
+        .spawn(move || {
+            let Some(path) = crate::components::settings::tabs::backup_restore::save_path(&name) else {
+                return;
+            };
+            let response = attachment_agent().get(&url).call();
+            let Some(response) = response.ok().filter(|r| r.status().as_u16() == 200) else {
+                let _ = natives::call("openExternal", &json!([url]));
+                return;
+            };
+            if let Err(err) = save_attachment(response.into_body().into_reader(), &path) {
+                let _ = natives::call(
+                    "showToast",
+                    &json!([format!("Could not save {name}: {err}"), "critical"]),
+                );
+            }
+        })
+        .map_err(|_| "Could not start attachment download".to_owned())?;
+    Ok(Value::Bool(true))
+}
+
+fn save(message: u64, files: &[Value]) -> io::Result<Option<usize>> {
+    let mut spool = temporary_file()?;
+    let agent = attachment_agent();
     let result = collect(&mut spool, message, files, LIMIT, |url| {
         let response = agent.get(url).call().ok()?;
         (response.status().as_u16() == 200).then(|| response.into_body().into_reader())
@@ -125,10 +204,7 @@ fn save(message: u64, files: &[Value]) -> io::Result<Option<usize>> {
     let Some(path) = crate::components::settings::tabs::backup_restore::save_path(&result.name) else {
         return Ok(None);
     };
-    let mut dest = File::create(path)?;
-    if io::copy(&mut spool.take(result.length), &mut dest)? != result.length {
-        return Err(io::Error::other("Incomplete attachment download"));
-    }
+    write_download(spool, result.length, &path)?;
     Ok(Some(result.count))
 }
 
@@ -175,6 +251,55 @@ pub(super) fn download(args: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn direct_file_download_checks_the_origin_and_decodes_only_the_filename() {
+        for url in [
+            "http://cdn.discordapp.com/a",
+            "https://media.discordapp.net.example.org/a",
+            "https://cdn.discordapp.com@other.example/a",
+            "https://other.example@cdn.discordapp.com/a",
+            "https://cdn.discordapp.com:9999/a",
+            "file:///tmp/a",
+        ] {
+            assert_eq!(attachment_name(url, Some("valid.txt")), None);
+        }
+        for (url, hint, expected) in [
+            (
+                "https://cdn.discordapp.com/attachments/1/2/a%20b%2B%E2%9C%93.txt?ex=2&hm=/ignored",
+                None,
+                "a b+✓.txt",
+            ),
+            (
+                "https://media.discordapp.net/attachments/1/2/a.txt",
+                Some("../real.txt"),
+                "real.txt",
+            ),
+            ("https://cdn.discordapp.com/..%2F..%5Cname.txt", None, "name.txt"),
+            ("https://cdn.discordapp.com/100%real.txt", None, "100%real.txt"),
+            ("https://cdn.discordapp.com/100%+1.txt", None, "100%+1.txt"),
+            ("https://cdn.discordapp.com/", None, "download"),
+        ] {
+            assert_eq!(attachment_name(url, hint).as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn direct_file_download_waits_for_the_full_response_before_replacing_a_file() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::UnexpectedEof.into())
+            }
+        }
+        let path = std::env::temp_dir().join(format!("eq-attachment-{}", std::process::id()));
+        File::create_new(&path).unwrap().write_all(b"original").unwrap();
+        assert!(save_attachment(b"part".as_slice().chain(Broken), &path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        save_attachment(b"new".as_slice(), &path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn stores_distinct_flat_names_and_a_directory_for_successful_files() {
