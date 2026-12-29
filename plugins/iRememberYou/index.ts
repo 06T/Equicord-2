@@ -52,16 +52,37 @@ function remember(user: Record<string, any> | undefined, guildId = "dm", isOwner
     dirty = true;
 }
 
-function rememberGuild(guild: Record<string, any>, users?: Map<string, Record<string, any>>) {
-    if (!guild?.id || !guild.owner_id) return;
-    remember(users?.get(guild.owner_id) ?? UserStore.getUser(guild.owner_id), guild.id, true);
-    if (guild.owner_id === UserStore.getCurrentUser()?.id && Array.isArray(guild.members)) {
-        for (const member of guild.members.slice(0, 1000)) {
-            const user = member.user ?? (member.user_id && (users?.get(member.user_id) ?? UserStore.getUser(member.user_id)));
-            if (user) remember(user, guild.id);
+function rememberGuild(guild: Record<string, any>, users?: Map<string, Record<string, any>>, merged?: Record<string, any>[]) {
+    if (!guild?.id) return;
+    const group = groups[guild.id];
+    if (group && guild.owner_id) {
+        for (const user of Object.values(group.users)) {
+            if (user.extra?.isOwner && user.id !== guild.owner_id) {
+                delete user.extra.isOwner;
+                dirty = true;
+            }
         }
     }
-    if (groups[guild.id] && guild.name) groups[guild.id].name = guild.name;
+    if (guild.owner_id) remember(users?.get(guild.owner_id) ?? UserStore.getUser(guild.owner_id), guild.id, true);
+    if (guild.owner_id && guild.owner_id === UserStore.getCurrentUser()?.id) {
+        const seen = new Set<string>();
+        for (const members of [guild.members, merged]) {
+            if (!Array.isArray(members)) continue;
+            for (const member of members) {
+                if (seen.size >= 1000) break;
+                const id = member?.user?.id ?? member?.user_id;
+                if (!id || seen.has(id)) continue;
+                const user = member.user?.username ? member.user : users?.get(id) ?? UserStore.getUser(id);
+                if (!user?.username || user.bot) continue;
+                seen.add(id);
+                remember(user, guild.id);
+            }
+        }
+    }
+    if (groups[guild.id] && guild.name && groups[guild.id].name !== guild.name) {
+        groups[guild.id].name = guild.name;
+        dirty = true;
+    }
 }
 
 function formatSeen(ts?: number): string {
@@ -209,9 +230,12 @@ definePlugin({
         READY(data: Record<string, any>) {
             const users = new Map<string, Record<string, any>>();
             for (const user of data.users ?? []) users.set(user.id, user);
-            for (const guild of data.guilds ?? []) rememberGuild(guild, users);
+            for (const [index, guild] of (data.guilds ?? []).entries()) rememberGuild(guild, users, data.merged_members?.[index]);
         },
         GUILD_CREATE(guild: Record<string, any>) {
+            rememberGuild(guild);
+        },
+        GUILD_UPDATE(guild: Record<string, any>) {
             rememberGuild(guild);
         },
     },

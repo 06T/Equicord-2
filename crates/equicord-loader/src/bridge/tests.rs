@@ -7603,8 +7603,12 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
     rig.builtin("IRememberYou");
     rig.pump();
     let ready = json!({
-        "user": { "id": "100" },
-        "users": [{ "id": "20000000000000000", "username": "alice" }],
+        "user": { "id": "100", "username":"self" },
+        "users": [{ "id": "20000000000000000", "username": "alice" },
+            {"id":"600","username":"Cara"},{"id":"700","username":"Dan"},{"id":"800","username":"Eve"}],
+        "guilds":[{"id":"50","name":"Owned","owner_id":"100","members":[{"user_id":"600"}]},
+                  {"id":"51","name":"Shared","owner_id":"600"}],
+        "merged_members":[[{"user_id":"600"},{"user_id":"700"}],[{"user_id":"800"}]],
         "private_channels": [{ "id": "dm1", "type": 1, "recipient_ids": ["20000000000000000"] }]
     })
     .to_string();
@@ -7620,6 +7624,7 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
     );
     let plugin = "IRememberYou";
     let key = "rememberedUsers";
+    rig.after("GUILD_UPDATE", r#"{"id":"51","owner_id":"700","name":"Renamed"}"#);
     for (id, name, kind) in [("40", "reply", 0), ("41", "forward", 1)] {
         crate::api::state::ingest(
             "MESSAGE_CREATE",
@@ -7644,6 +7649,11 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
         .handle(Task::Setting("plugins.IRememberYou.enabled".to_owned()));
     rig.pump();
     let remembered = crate::api::datastore::get(None, "irememberyou.data").unwrap();
+    assert_eq!(remembered["50"]["users"]["700"]["username"], "Dan");
+    assert_eq!(remembered["51"]["name"], "Renamed");
+    assert!(remembered["51"]["users"].get("800").is_none());
+    assert!(remembered["51"]["users"]["600"]["extra"]["isOwner"].is_null());
+    assert_eq!(remembered["51"]["users"]["700"]["extra"]["isOwner"], true);
     let users = &remembered["dm"]["users"];
     assert_eq!(users["20000000000000000"]["username"], "alice");
     assert!(users.get("30000000000000000").is_none());
