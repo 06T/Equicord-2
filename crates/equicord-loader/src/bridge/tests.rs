@@ -15140,6 +15140,60 @@ fn custom_rpc_ignores_disabled_edits_and_late_assets_for_another_profile() {
 }
 
 #[test]
+fn custom_idle_retimes_pending_idle_and_cancels_it_when_disabled() {
+    let mut rig = Rig::new();
+    let plugin = "CustomIdle";
+    let key = "plugins.CustomIdle.idleTimeout";
+    settings_model::set("plugins.CustomIdle.enabled", true);
+    settings_model::put(key, json!(10));
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name CustomIdle\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            r#"
+        const timers = new Map();
+        let sequence = 0;
+        equicord.gateway.on("test:expire", () => {
+            for (const fn of timers.values()) fn();
+        });
+        ((equicord,Date,setTimeout,clearTimeout)=>{
+    "#,
+            code,
+            r#"
+        })({...equicord,
+            stores:{...equicord.stores,me:()=>({id:"1"}),status:()=>({status:"online"})},
+            gateway:{...equicord.gateway,send:(_,data)=>equicord.storage.set("sent",data)}
+        },{now:()=>121000},(fn,ms)=>{
+            timers.set(++sequence,fn);
+            equicord.storage.set("delay",ms);
+            return sequence;
+        }, id=>timers.delete(id));
+    "#,
+        ]
+        .concat(),
+    );
+    let frame =
+        json!({"op":3,"name":"PRESENCE_UPDATE","d":{"status":"idle","since":1000,"afk":true}});
+    rig.before("equicord:out:PRESENCE_UPDATE", &frame.to_string());
+    assert_eq!(rig.storage(plugin)["delay"], 480000);
+    for (minutes, remaining) in [(5, 180000), (15, 780000)] {
+        settings_model::put(key, json!(minutes));
+        rig.engine.handle(Task::Setting(key.into()));
+        assert_eq!(rig.storage(plugin)["delay"], remaining);
+    }
+    settings_model::put(key, json!(0));
+    rig.engine.handle(Task::Setting(key.into()));
+    rig.after("test:expire", "{}");
+    rig.pump();
+    assert!(rig.storage(plugin)["sent"].is_null());
+    settings_model::remove(key);
+    rig.disable(plugin);
+}
+
+#[test]
 fn custom_idle_disabled_preserves_manual_status_and_phone_notifications() {
     let mut rig = Rig::new();
     settings_model::put("plugins.CustomIdle.idleTimeout", json!(0));
