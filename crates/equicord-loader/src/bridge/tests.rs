@@ -10356,7 +10356,15 @@ fn better_search_maps_filters_pages_and_opens_only_hits() {
                             await click("query", "fixture embedType:   vi");
                             await click("complete:embedType:video");
                             equicord.storage.set("spaced", equicord.storage.get("last").children[0].value);
+                            await click("query", "embedType:IMAGE");
+                            await click("complete:embedType:image");
+                            equicord.storage.set("exact", equicord.storage.get("last").children[0].value);
+                            await click("query", "mentionEveryone:f");
+                            await click("complete:mentionEveryone:true");
+                            equicord.storage.set("boolean", equicord.storage.get("last").children[0].value);
                             await click("query", "slop:101");
+                            await click("search");
+                            await click("query", "embedProvider:a&b embedProvider:a&b embedProvider:other");
                             await click("search");
                             await click("query", 'fixture "literal slop:4 inside" slop: 0 mentionEveryone: FALSE embedType:image repliedToUserId: 12345678901234567');
                             await Promise.all([click("search"), click("search")]);
@@ -10380,21 +10388,25 @@ fn better_search_maps_filters_pages_and_opens_only_hits() {
     rig.pump();
     let state = rig.storage(NAME);
     let calls = state["calls"].as_array().unwrap_or_else(|| panic!("{state}"));
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
+    assert_eq!(calls[0]["url"], "/guilds/22/messages/search?embed_provider=a%26b");
+    assert_eq!(calls[0]["query"]["embed_provider"], "other");
+    assert_eq!(state["exact"], "embedType:image ");
+    assert_eq!(state["boolean"], "mentionEveryone:true ");
     assert_eq!(state["completed"], "fixture embedType:image ");
     assert_eq!(state["spaced"], "fixture embedType:video ");
     let results = state["last"]["children"].as_array().unwrap().last().unwrap();
     assert_eq!(results["children"][0]["flexShrink"], 0);
     assert_eq!(results["children"][0]["minHeight"], 36);
-    assert_eq!(calls[0]["url"], "/guilds/22/messages/search");
+    assert_eq!(calls[1]["url"], "/guilds/22/messages/search");
     assert_eq!(
-        calls[0]["query"],
+        calls[1]["query"],
         json!({
             "content": "fixture \"literal slop:4 inside\"", "slop": 0, "mention_everyone": false, "embed_type": "image",
             "replied_to_user_id": "12345678901234567", "channel_id": "11", "limit": 25, "offset": 0
         })
     );
-    assert_eq!(calls[1]["query"]["offset"], 25);
+    assert_eq!(calls[2]["query"]["offset"], 25);
     assert_eq!(state["jump"], json!(["11", "22", "44"]));
     assert_valid_ui_node(&state["last"], NAME);
     rig.disable(NAME);
@@ -23068,9 +23080,33 @@ fn better_search_extracts_typed_filters_and_keeps_literal_search_text() {
             ["slop", "100"]
         ])
     );
+    let content = concat!(
+        "slop: 99, commandId:12345678901234567! includeNsfw:TRUE mentionEveryone:trueish ",
+        "embedType:image EMBEDTYPE:image embedType:video commandId:12345678901234567"
+    );
+    let Some(Verdict::Replace(out)) = rig.before(event, &json!({ "content": content }).to_string()) else {
+        panic!("missing search filters");
+    };
+    let parsed: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(parsed["content"], ", ! ish");
+    assert_eq!(
+        parsed["filters"],
+        json!([
+            ["slop", "99"],
+            ["command_id", "12345678901234567"],
+            ["include_nsfw", "false"],
+            ["mention_everyone", "true"],
+            ["embed_type", "image"],
+            ["embed_type", "video"]
+        ])
+    );
     for text in [
         "ordinary search",
         "includeNsfw:maybe",
+        "slop:01",
+        "slop:100a",
+        "commandId:123456789012345678901",
+        "commandId:12345678901234567a",
         "slop:-1",
         "from:abc",
         "\"commandName:play\"",
