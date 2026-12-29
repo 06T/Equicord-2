@@ -25470,71 +25470,48 @@ fn a_profile_badge_shows_when_its_plugin_answers_and_gets_its_clicks() {
 }
 
 #[test]
-fn better_role_dot_follows_the_highest_colored_role_in_the_current_guild() {
-    use crate::plugin_api::member_list_decorators::{Row, for_row};
+fn better_role_dot_copies_rendered_colors_and_respects_the_profile_option() {
     let mut rig = Rig::new();
+    let plugin = "BetterRoleDot";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterRoleDot\n"))
+        .unwrap();
     crate::api::state::reset();
     crate::api::state::ingest(
         "GUILD_CREATE",
-        &json!({ "id": "55", "roles": [
-            { "id": "10", "position": 3, "color": 0 },
-            { "id": "11", "position": 2, "colors": { "primary_color": 255 } },
-            { "id": "12", "position": 1, "color": 256 },
-            { "id": "9", "position": 2, "color": 4096 }
-        ] })
-        .to_string(),
+        r#"{"id":"55","roles":[{"id":"11","colors":{"primary_color":255}}]}"#,
     );
-    settings_model::set("plugins.BetterRoleDot.bothStyles", true);
-    rig.builtin("BetterRoleDot");
-    let row = Row::Member {
-        guild: 55,
-        user: 1,
-        owner: false,
-    };
-    let request =
-        json!({ "rows": [{ "type": "guild", "guildId": "55", "userId": "1", "isOwner": false }] }).to_string();
-    rig.after(
-        "GUILD_MEMBER_LIST_UPDATE",
-        r#"{"guild_id":"55","ops":[{"items":[{"member":{"user":{"id":"1"},"roles":["10","11","12"]}}]}]}"#,
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({...equicord, native: {...equicord.native, showToast() {},
+                copyToClipboard(text) {equicord.storage.set("copied", text); return true;}
+            }});
+            "#,
+        ]
+        .concat(),
     );
-    for_row(row);
-    rig.after("equicord:member-decorators", &request);
-    let shown = for_row(row);
-    assert_eq!(shown.len(), 1);
-    assert_eq!(shown[0].tooltip.as_deref(), Some("#0000ff"));
-    assert!(shown[0].click.is_some());
-    for (event, data, expected) in [
-        (
-            "GUILD_MEMBERS_CHUNK",
-            r#"{"guild_id":"55","members":[{"user":{"id":"1"},"roles":["11","9"]}]}"#,
-            Some("#001000"),
-        ),
-        ("GUILD_MEMBER_REMOVE", r#"{"guild_id":"55","user":{"id":"1"}}"#, None),
-        (
-            "GUILD_MEMBER_ADD",
-            r#"{"guild_id":"55","user":{"id":"1"},"roles":["12"]}"#,
-            Some("#000100"),
-        ),
-    ] {
-        rig.after(event, data);
-        for_row(row);
-        rig.after("equicord:member-decorators", &request);
-        let shown = for_row(row);
-        assert_eq!(
-            shown.first().and_then(|dot| dot.tooltip.as_deref()),
-            expected,
-            "{event}"
-        );
+    let click = "equicord:role-dot-click";
+    let profile = r#"{"guildId":"55","roleId":"11"}"#;
+    rig.after(click, r##"{"color":"#123abc"}"##);
+    assert_eq!(rig.storage(plugin)["copied"], "#123abc");
+    rig.after(click, profile);
+    rig.after(click, r#"{"color":"invalid"}"#);
+    assert_eq!(rig.storage(plugin)["copied"], "#123abc");
+    for option in ["bothStyles", "copyRoleColorInProfilePopout"] {
+        let key = format!("plugins.{plugin}.{option}");
+        settings_model::set(&key, true);
+        rig.after(click, profile);
+        assert_eq!(rig.storage(plugin)["copied"], "#0000ff");
+        settings_model::remove(&key);
+        rig.after(click, r##"{"color":"#00ff00"}"##);
+        assert_eq!(rig.storage(plugin)["copied"], "#00ff00");
     }
-    rig.after(
-        "GUILD_MEMBER_UPDATE",
-        r#"{"guild_id":"55","user":{"id":"1"},"roles":[]}"#,
-    );
-    for_row(row);
-    rig.after("equicord:member-decorators", &request);
-    assert!(for_row(row).is_empty());
-    rig.disable("BetterRoleDot");
-    settings_model::remove("plugins.BetterRoleDot.bothStyles");
+    rig.disable(plugin);
     crate::api::state::reset();
 }
 
