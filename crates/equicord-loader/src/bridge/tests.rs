@@ -29375,6 +29375,9 @@ fn parity_e_and_f_plugins_run_their_core_paths() {
         "navIds": ["guild-context"],
         "guildId": "9001",
         "children": [[{
+            "id": "copy-server-info-json",
+            "label": "Copy Server Info as JSON"
+        }, {
             "id": "copy-server-info",
             "label": "Copy Server Info",
             "children": [
@@ -29389,9 +29392,10 @@ fn parity_e_and_f_plugins_run_their_core_paths() {
     };
     let parsed: Value = serde_json::from_str(&out).unwrap();
     let group = parsed["children"][0].as_array().unwrap();
-    assert_eq!(group.len(), 2);
-    assert_eq!(group[0]["id"], "copy-id");
-    assert_eq!(group[1]["id"], "copy-link");
+    assert_eq!(group.len(), 3);
+    assert_eq!(group[0]["id"], "copy-server-info-json");
+    assert_eq!(group[1]["id"], "copy-id");
+    assert_eq!(group[2]["id"], "copy-link");
     plugins::unregister("FlattenCopyServerInfo");
 
     // FolderNotificationSettings adds Mute Folder for a server inside a folder.
