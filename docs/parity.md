@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 152 are at parity, 205 are partial, 4 are stubs and 3 have no upstream.
+Of 363 plugins, 152 are at parity, 204 are partial, 4 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -148,8 +148,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | messageColors | Native previews below messages support text, blocks and backgrounds. HSL saturation and lightness accept numbers with or without %. Escaped colors and code spans are skipped. Check theme contrast and wrapping on Stable. Inline markdown coloring remains open. |
 | messageLinkEmbeds | Compact and rich previews show up to ten distinct Discord media images, skip spoiler attachments and link to the source. Rich previews support optional backgrounds. Code spans with double backticks skip preview requests. Missing nested previews and full message formatting. |
 | messageLinkTooltip | Hover icons below messages preview links, replies and forwards. Missing messages load on hover with two retries for network or server errors. Links in double-backtick code spans are skipped. Auto layout follows compact mode. Missing inline hover targets and full message rendering. |
-| messageLogger | Clearing a DM log affects only that channel. An edit can add files to the log. Later removals keep their original positions. A separate clickable edited marker opens history even with inline edits disabled. Phoenix's own edited label is unpatched. Deleted message menu filtering depends on English labels. |
-| messageLoggerEnhanced | Logs preserve multiline edits and respect mute filters and permanent removal. Deletion records use the most recent attachment and mention updates. Image and video searches include embed media recorded with new logs. Missing chat restoration after refetch, local image downloads, folder selection and folder menu entries. |
+| messageLogger | Includes MessageLoggerEnhanced history and settings. Clearing a DM log affects only that channel. Removed attachments keep their positions. Deletion records use the latest files and mentions. A separate clickable edited marker opens history even with inline edits disabled. Phoenix's own edited label is unpatched. Deleted message menu filtering depends on English labels. |
 | messagePeek | DM rows show cached message previews below names, minute timestamps and activity after an hour. Hide Muted reads existing DM and group chat mutes at startup. The 25 most recent DM and group channels with a last message ID can fetch a missing preview in batches of five. Rich activity rendering is missing. |
 | messageTranslate | Translation runs through a message accessory on render, including eligible cached messages. No-original mode still leaves original text visible. Verify history and translation placement on Stable. |
 | middleClickTweaks | The editor paste hook respects the time limit. Focus mode needs the x64 Windows or Linux focus locator. Pasting outside the editor is unpatched. |
