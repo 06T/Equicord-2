@@ -15183,7 +15183,8 @@ fn ignore_activities_toggles_current_apps_and_keeps_the_restore_action() {
             r#"
     })({...equicord,
         stores: {...equicord.stores, status: () => ({status:"online", activities:equicord.storage.get("visible", [
-            {application_id:"111",name:"Puzzle"}, {application_id:"111",name:"Puzzle"}, {type:4,name:"Custom Status"}
+            {application_id:"111",name:"Puzzle"}, {application_id:"111",name:"Puzzle"}, {type:4,name:"Custom Status"},
+            {type:0,name:"Local Game"}, {type:2,name:"Local Game"}, {type:0,name:"Local Game",application_id:"222"}
         ])})},
         gateway: {...equicord.gateway, send(_op, data) {equicord.storage.set("visible",data.activities);}}
     });
@@ -15194,21 +15195,52 @@ fn ignore_activities_toggles_current_apps_and_keeps_the_restore_action() {
     let menu = rig.render_ui(plugin, "idsList").unwrap();
     assert_valid_ui_node(&menu, "IgnoreActivities.idsList");
     assert_eq!(menu.to_string().matches("ignore:111").count(), 1);
+    assert_eq!(
+        menu.to_string().matches("ignore:game:Local Game").count(),
+        1
+    );
+    assert!(!menu.to_string().contains("ignore:game:Custom Status"));
+    rig.ui_action(plugin, "idsList", "ignore:game:Local Game", None);
     rig.ui_action(plugin, "idsList", "ignore:111", None);
     assert_eq!(
         rig.storage(plugin)["visible"],
-        json!([{"type":4,"name":"Custom Status"}])
+        json!([{"type":4,"name":"Custom Status"}, {"type":2,"name":"Local Game"},
+            {"type":0,"name":"Local Game","application_id":"222"}])
     );
     let menu = rig.render_ui(plugin, "idsList").unwrap().to_string();
+    assert!(menu.contains("unignore:game:Local Game"));
+    rig.ui_action(plugin, "idsList", "unignore:game:Local Game", None);
+    assert!(
+        !rig.render_ui(plugin, "idsList")
+            .unwrap()
+            .to_string()
+            .contains("game:Local Game")
+    );
     assert!(menu.contains("unignore:111") && menu.contains("Puzzle"));
     rig.ui_action(plugin, "idsList", "unignore:111", None);
-    assert!(!rig.render_ui(plugin, "idsList").unwrap().to_string().contains("Puzzle"));
+    assert!(
+        !rig.render_ui(plugin, "idsList")
+            .unwrap()
+            .to_string()
+            .contains("Puzzle")
+    );
 }
 
 #[test]
 fn ignore_activities_imports_the_selected_custom_rpc_profile() {
     let mut rig = Rig::new();
+    settings_model::put("plugins.IgnoreActivities.idsList", json!("333"));
     rig.builtin("IgnoreActivities");
+    assert_eq!(
+        rig.render_ui("IgnoreActivities", "idsList").unwrap()["children"][1]["value"],
+        "333"
+    );
+    rig.ui_action("IgnoreActivities", "idsList", "set-ids", Some(""));
+    assert_eq!(
+        rig.render_ui("IgnoreActivities", "idsList").unwrap()["children"][1]["value"],
+        ""
+    );
+    settings_model::put("plugins.IgnoreActivities.idsList", json!(""));
     let profiles = "plugins.CustomRPC.profiles";
     let selected = "plugins.CustomRPC.selectedProfileId";
     settings_model::put(
