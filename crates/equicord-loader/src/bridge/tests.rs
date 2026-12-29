@@ -20850,6 +20850,44 @@ fn declutter_updates_boost_and_account_rows_independently() {
 }
 
 #[test]
+fn equi_tweaks_skips_onboarding_for_our_merged_member_only() {
+    let mut rig = Rig::new();
+    let key = "plugins.EquiTweaks.noOnboarding";
+    settings_model::set(key, true);
+    rig.builtin("EquiTweaks");
+    let ready = json!({
+        "user":{"id":"848339671629299742"},
+        "guilds":[{"features":["ONBOARDING","COMMUNITY"]},{"properties":{"features":["ONBOARDING"]}}],
+        "merged_members":[[{"user_id":"1","flags":4},{"user_id":"848339671629299742","flags":8}],[]]
+    });
+    let Some(Verdict::Replace(out)) = rig.before("READY", &ready.to_string()) else {
+        panic!("ready")
+    };
+    let result = serde_json::from_str::<Value>(&out).unwrap();
+    assert_eq!(result["merged_members"][0][0]["flags"], 4);
+    assert_eq!(result["merged_members"][0][1]["flags"], 10);
+    assert_eq!(result["guilds"][0]["features"], json!(["COMMUNITY"]));
+    assert_eq!(result["guilds"][1]["properties"]["features"], json!([]));
+    for event in ["GUILD_CREATE", "GUILD_UPDATE"] {
+        let Some(Verdict::Replace(out)) = rig.before(event, &ready["guilds"][1].to_string()) else {
+            panic!("{event}")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap(),
+            result["guilds"][1]
+        );
+    }
+    settings_model::set(key, false);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    assert!(matches!(
+        rig.before("READY", &ready.to_string()),
+        Some(Verdict::Pass)
+    ));
+    rig.disable("EquiTweaks");
+    settings_model::remove(key);
+}
+
+#[test]
 fn equi_tweaks_hides_activity_tag_prompts_and_favorites_suggestions_independently() {
     let mut rig = Rig::new();
     let activity = "plugins.EquiTweaks.removeActivitySection";

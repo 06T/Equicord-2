@@ -288,6 +288,19 @@ const settings = definePluginSettings({
     },
 });
 
+function hideOnboarding(guild: Record<string, any>) {
+    if (!settings.store.noOnboarding || !guild) return;
+    let changed = false;
+    for (const features of [guild.features, guild.properties?.features]) {
+        if (!Array.isArray(features)) continue;
+        const index = features.indexOf("ONBOARDING");
+        if (index < 0) continue;
+        features.splice(index, 1);
+        changed = true;
+    }
+    if (changed) return guild;
+}
+
 definePlugin({
     name: "EquiTweaks",
     description: "A collection of small tweaks and fixes for Discord.",
@@ -380,17 +393,13 @@ definePlugin({
             if (!settings.store.noOnboarding || !Array.isArray(data?.guilds)) return;
             let changed = false;
             const meId = data.user?.id;
-            for (const g of data.guilds) {
-                if (g?.properties?.features && Array.isArray(g.properties.features)) {
-                    const idx = g.properties.features.indexOf("ONBOARDING");
-                    if (idx >= 0) {
-                        g.properties.features.splice(idx, 1);
-                        changed = true;
-                    }
-                }
-                if (Array.isArray(g?.members) && meId) {
-                    const self = g.members.find((m: any) => m?.user?.id === meId);
-                    if (self && ((Number(self.flags ?? 0) & 2) === 0)) {
+            for (const [index, guild] of data.guilds.entries()) {
+                if (hideOnboarding(guild)) changed = true;
+                if (!meId) continue;
+                for (const members of [guild?.members, data.merged_members?.[index]]) {
+                    if (!Array.isArray(members)) continue;
+                    const self = members.find(member => (member?.user?.id ?? member?.user_id) === meId);
+                    if (self && !(Number(self.flags) & 2)) {
                         self.flags = Number(self.flags ?? 0) | 2;
                         changed = true;
                     }
@@ -398,26 +407,8 @@ definePlugin({
             }
             if (changed) return data;
         },
-        GUILD_CREATE(data: Record<string, any>) {
-            if (!settings.store.noOnboarding || !data || typeof data !== "object") return;
-            if (Array.isArray(data.features)) {
-                const idx = data.features.indexOf("ONBOARDING");
-                if (idx >= 0) {
-                    data.features.splice(idx, 1);
-                    return data;
-                }
-            }
-        },
-        GUILD_UPDATE(data: Record<string, any>) {
-            if (!settings.store.noOnboarding || !data || typeof data !== "object") return;
-            if (Array.isArray(data.features)) {
-                const idx = data.features.indexOf("ONBOARDING");
-                if (idx >= 0) {
-                    data.features.splice(idx, 1);
-                    return data;
-                }
-            }
-        },
+        GUILD_CREATE: hideOnboarding,
+        GUILD_UPDATE: hideOnboarding,
     },
 
     commands: [
