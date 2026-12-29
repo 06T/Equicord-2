@@ -21683,6 +21683,42 @@ fn console_janitor_filters_known_noise_without_silencing_other_errors() {
 }
 
 #[test]
+fn console_shortcuts_expose_the_live_plugin_registry() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ConsoleShortcuts\n"))
+        .unwrap();
+    settings_model::set("plugins.ConsoleShortcuts.enabled", true);
+    rig.load(
+        "ConsoleShortcuts",
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
+        })({...equicord,definePlugin(plugin){
+            equicord.definePlugin({...plugin,start(){
+                plugin.start();
+                equicord.storage.set("registry", [
+                    globalThis.shortcutList?.PluginsApi === equicord.PluginManager,
+                    globalThis.shortcutList?.plugins === equicord.PluginManager.plugins,
+                    globalThis.plugins === equicord.PluginManager.plugins
+                ]);
+            }});
+        }});
+    "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage("ConsoleShortcuts")["registry"],
+        json!([true, true, true])
+    );
+    rig.disable("ConsoleShortcuts");
+}
+
+#[test]
 fn batch15_animalese_client_theme_font_loader_keyboard_sounds_and_media_plugins() {
     let mut rig = Rig::new();
     played();

@@ -37,6 +37,8 @@ function buildShortcuts(): Record<string, { value?: any; getter?: () => any; }> 
         restart: { value: relaunch },
         RestAPI: { value: equicord.RestAPI },
         Api: { value: equicord },
+        PluginsApi: { value: equicord.PluginManager },
+        plugins: { value: equicord.PluginManager.plugins },
         UI: { value: equicord.ui },
         Gateway: { value: equicord.gateway },
         DataStore: { value: equicord.dataStore },
