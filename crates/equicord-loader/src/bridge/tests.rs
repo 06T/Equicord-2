@@ -11133,6 +11133,7 @@ fn show_hidden_channels_forgets_a_voice_channel_the_filter_skips_on_update() {
 fn better_activities_confirm_web_links_and_resolve_missing_button_metadata() {
     let mut rig = Rig::new();
     let plugin = "BetterActivities";
+    settings_model::set("plugins.BetterActivities.enabled", true);
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name BetterActivities\n"))
