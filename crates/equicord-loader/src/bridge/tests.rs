@@ -16269,6 +16269,21 @@ fn hide_messages_skips_dms_pinned_by_the_current_user() {
             .any(|e| e.owner == plugin)
     );
     rig.click("context_menu", plugin, "vc-hidemessages-dm", click);
+    assert!(style().is_some());
+    rig.after("CHANNEL_DELETE", r#"{"id":"20"}"#);
+    assert!(style().is_none());
+    state::ingest("CHANNEL_CREATE", r#"{"id":"21","type":1,"recipients":["201"]}"#);
+    let mut other: Value = serde_json::from_str(&menu).unwrap();
+    other["userId"] = json!("201");
+    let result = rig.before("equicord:context-menu-patch", &other.to_string());
+    assert!(matches!(result, Some(Verdict::Replace(rows)) if rows.contains("vc-hidemessages-dm")));
+    rig.click(
+        "context_menu",
+        plugin,
+        "vc-hidemessages-dm",
+        json!({"target":"user-context","channelId":"20","userId":"201"}),
+    );
+    assert!(style().unwrap().contains(r#"#dm-row-frame[data-native-key="21"]"#));
     rig.disable(plugin);
     assert!(style().is_none());
     state::reset();

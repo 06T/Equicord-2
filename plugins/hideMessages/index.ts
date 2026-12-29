@@ -69,7 +69,7 @@ function findDm(channelId: string | undefined, userId: string | undefined): Reco
         Boolean(
             candidate?.type === 1
             && (candidate.recipient_ids?.includes(uid)
-                || candidate.recipients?.some((user: { id: string; }) => String(user.id) === uid)),
+                || candidate.recipients?.some((user: string | { id: string; }) => (typeof user === "string" ? user : user?.id) === uid)),
         );
     const channel = channelId ? ChannelStore.getChannel(channelId) : undefined;
     return userId
@@ -161,6 +161,12 @@ definePlugin({
     stop() {
         active = false;
         clearHiddenMessages();
+    },
+
+    gateway: {
+        CHANNEL_DELETE({ id }: { id: string }) {
+            if (hiddenChannels.delete(id)) refreshDms();
+        },
     },
 
     gatewayBefore: {
