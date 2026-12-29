@@ -5011,6 +5011,13 @@ fn muted_server_badges_follow_voice_and_mute_changes() {
     );
     state::ingest("USER_GUILD_SETTINGS_UPDATE", r#"{"guild_id":"1","flags":32}"#);
     rig.builtin("MutedServersActivityBadge");
+    let icons = || {
+        extensions::visible_for_slot("server_list")
+            .into_iter()
+            .filter(|entry| entry.owner == "MutedServersActivityBadge")
+            .map(|entry| entry.meta["icon"].clone())
+            .collect::<Vec<_>>()
+    };
     let badges = || {
         extensions::visible_for_slot("server_list")
             .into_iter()
@@ -5019,11 +5026,18 @@ fn muted_server_badges_follow_voice_and_mute_changes() {
             .collect::<Vec<_>>()
     };
     assert_eq!(badges(), ["1"]);
+    assert_eq!(icons(), ["icons/VoiceNormal.svg"]);
+    rig.after(
+        "VOICE_STATE_UPDATE",
+        r#"{"user_id":"11","channel_id":"111","guild_id":"1","self_stream":true}"#,
+    );
+    assert_eq!(icons(), ["icons/ScreenStream.svg"]);
     rig.after(
         "VOICE_STATE_UPDATE",
         r#"{"user_id":"11","channel_id":null,"guild_id":"1"}"#,
     );
     assert_eq!(badges(), ["1"]);
+    assert_eq!(icons(), ["icons/VoiceNormal.svg"]);
     rig.after(
         "VOICE_STATE_UPDATE",
         r#"{"user_id":"12","channel_id":"222","guild_id":"2"}"#,
