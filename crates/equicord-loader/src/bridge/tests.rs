@@ -21552,7 +21552,7 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
         stores:{...equicord.stores,activeChannelId:()=>"44",me:()=>({id:"10"}),channel:()=>({type:1})},
         files:{...equicord.files,pickFiles:async()=>{
             const footer = "75756964a1c8529933464db888f083f57a75a5ef".match(/../g).map(x=>parseInt(x,16));
-            const data = new TextEncoder().encode(JSON.stringify([{applicationName:"Game",applicationId:"11111111111111111",
+            const data = new TextEncoder().encode(JSON.stringify([{applicationName:"Game",applicationId:"11111111111111111",createdAt:1704067200000,
                 users:["22222222222222222",{id:"33333333333333333"},"22222222222222222",null,"bad"]}]));
             return [{name:"test.mp4",bytes:new Uint8Array([1,...footer,...data])}];
         }},
@@ -21562,6 +21562,8 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
                 await options.onAction("Application ID","44444444444444444");
                 await options.onAction("metadata");
                 await options.onAction("Participant IDs","55555555555555555");
+                await options.onAction("Title","My replay");
+                await options.onAction("Created at","2025-02-03T04:05:06Z");
                 await options.onAction("metadata");
             });
             return {update:({body})=>store.set("fields"+count++,
@@ -21582,6 +21584,9 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
     rig.pump();
     let data = rig.storage(plugin);
     assert_eq!(data["fields0"]["Title"], "Game", "{data}");
+    assert_eq!(data["fields0"]["Created at"], "2024-01-01T00:00:00.000Z");
+    assert_eq!(data["fields1"]["Title"], "My replay");
+    assert_eq!(data["fields1"]["Created at"], "2025-02-03T04:05:06Z");
     assert_eq!(data["fields0"]["Application ID"], "44444444444444444");
     assert_eq!(
         data["fields0"]["Participant IDs"],

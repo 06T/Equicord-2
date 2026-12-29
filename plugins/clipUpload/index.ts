@@ -50,14 +50,15 @@ definePlugin({
                         showToast?.("Choose a non-empty MP4 or M4V file.", "danger");
                         return;
                     }
-                    let metadata: { applicationName?: string; applicationId?: string; users?: (string | { id?: string; })[]; } | undefined;
+                    let metadata: { applicationName?: string; applicationId?: string; createdAt?: string | number; users?: (string | { id?: string; })[]; } | undefined;
                     for (let i = bytes.lastIndexOf(CLIP_FOOTER[0]); i > 0; i = bytes.lastIndexOf(CLIP_FOOTER[0], i - 1)) {
                         if (!CLIP_FOOTER.every((byte, j) => bytes[i + j] === byte)) continue;
                         const payload = bytes.subarray(i + CLIP_FOOTER.length);
                         try {
                             const parsed = JSON.parse(new TextDecoder().decode(payload));
                             const item = Array.isArray(parsed) ? parsed[0] : parsed;
-                            if (item && typeof item === "object" && (item.applicationName || item.applicationId || item.users)) metadata = item;
+                            if (payload.length < 2) throw new Error();
+                            if (item && typeof item === "object" && (item.applicationName || item.applicationId || item.users || item.createdAt != null)) metadata = item;
                         } catch {
                             showToast?.("Could not read clip metadata.", "danger");
                             return;
@@ -66,13 +67,15 @@ definePlugin({
                         payload.set(new TextEncoder().encode("{}"));
                         break;
                     }
+                    const originalTitle = name.replace(/\.[^.]+$/, "");
+                    const pickedAt = new Date().toISOString();
                     const fields: Record<string, string> = {
-                        Title: name.replace(/\.[^.]+$/, ""),
+                        Title: originalTitle,
                         Filename: name,
                         Message: "",
                         "Application ID": "",
                         "Participant IDs": "",
-                        "Created at": new Date().toISOString(),
+                        "Created at": pickedAt,
                     };
                     const flags: Record<string, boolean> = { Spoiler: false, Remix: false, Thumbnail: false };
                     let uploading = false;
@@ -99,7 +102,14 @@ definePlugin({
                         async onAction(action, value) {
                             if (uploading) return;
                             if (action === "metadata" && metadata) {
-                                if (typeof metadata.applicationName === "string" && metadata.applicationName.trim()) fields.Title = metadata.applicationName;
+                                if ((!fields.Title.trim() || fields.Title === originalTitle) && typeof metadata.applicationName === "string" && metadata.applicationName.trim()) {
+                                    fields.Title = metadata.applicationName.trim();
+                                }
+                                if ((!fields["Created at"].trim() || fields["Created at"] === pickedAt)
+                                    && (typeof metadata.createdAt === "string" || typeof metadata.createdAt === "number")) {
+                                    const created = new Date(metadata.createdAt);
+                                    if (Number.isFinite(created.getTime())) fields["Created at"] = created.toISOString();
+                                }
                                 if (!fields["Application ID"].trim() && typeof metadata.applicationId === "string" && /^\d{17,20}$/.test(metadata.applicationId)) {
                                     fields["Application ID"] = metadata.applicationId;
                                 }
