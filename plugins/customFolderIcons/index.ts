@@ -1,5 +1,6 @@
 import { NavContextMenuPatchCallback } from "@api/ContextMenu";
 import { definePluginSettings } from "@api/Settings";
+import { GuildStore } from "@api/Stores";
 import { getLegacyUserSetting, getUserSettingLazy } from "@api/UserSettings";
 import { Devs } from "@utils/constants";
 import { openModal } from "@utils/modal";
@@ -7,6 +8,7 @@ import definePlugin, { OptionType } from "@utils/types";
 
 interface Folder {
     id?: { value: string } | string | number;
+    name?: { value: string } | string;
     guildIds?: string[];
     guild_ids?: string[];
 }
@@ -76,21 +78,30 @@ function openImageModal(folderId: string): void {
     });
 }
 
-const guildContextMenuPatch: NavContextMenuPatchCallback = (children, { guildId }) => {
-    if (!guildId) return;
+const folderMenu: NavContextMenuPatchCallback = (children, { guildId, navId }) => {
+    const picker = navId === "folder-context";
+    if (!picker && !guildId) return;
     const proto = getUserSettingLazy<Folder[]>("guildFolders", "folders").getSetting();
     const folders = proto?.length ? proto : getLegacyUserSetting<Folder[]>("guild_folders", []);
     if (!Array.isArray(folders)) return;
-    const folder = folders.find(f => (f?.guildIds ?? f?.guild_ids)?.includes(guildId));
-    const id = typeof folder?.id === "object" ? folder.id?.value : folder?.id;
-    if (id == null || !/^-?\d{1,20}$/.test(String(id))) return;
-    const folderId = String(BigInt.asUintN(64, BigInt(id)));
-    if (folderId === "0") return;
-    children.push({
-        id: "custom-folder-icons",
-        label: "Change Folder Icon",
-        onClick: () => openImageModal(folderId),
-    });
+    const choices: Equicord.ContextMenuChildItem[] = [];
+    for (const folder of folders) {
+        const guilds = folder?.guildIds ?? folder?.guild_ids;
+        if (!Array.isArray(guilds) || !guilds.length || (!picker && !guilds.some(id => String(id) === guildId))) continue;
+        const id = typeof folder.id === "object" ? folder.id?.value : folder.id;
+        if (id == null || !/^-?\d{1,20}$/.test(String(id))) continue;
+        const folderId = String(BigInt.asUintN(64, BigInt(id)));
+        if (folderId === "0") continue;
+        const onClick = () => openImageModal(folderId);
+        if (!picker) {
+            children.push({ id: "custom-folder-icons", label: "Change Folder Icon", onClick });
+            return;
+        }
+        const name = typeof folder.name === "object" ? folder.name?.value : folder.name;
+        const label = name?.trim() || GuildStore.getGuild(String(guilds[0]))?.name || "Folder " + folderId;
+        choices.push({ id: "folder-icon-" + folderId, label, onClick });
+    }
+    if (choices.length) children.push({ id: "custom-folder-icons", label: "Change Folder Icon", children: choices });
 };
 
 definePlugin({
@@ -101,6 +112,7 @@ definePlugin({
     settings,
 
     contextMenus: {
-        "guild-context": guildContextMenuPatch,
+        "guild-context": folderMenu,
+        "folder-context": folderMenu,
     },
 });

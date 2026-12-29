@@ -16602,6 +16602,39 @@ fn favorite_emoji_first_targets_the_clicked_emoji_and_orders_alias_choices() {
 }
 
 #[test]
+fn custom_folder_icons_lists_named_folders_and_keeps_server_actions_direct() {
+    let mut rig = Rig::new();
+    crate::plugin_api::user_settings::ingest(
+        "READY",
+        &json!({
+            "user_settings":{"guild_folders":[
+                {"id":42,"name":"Dev","guild_ids":["90"]},
+                {"id":"-1","name":{"value":"Friends"},"guild_ids":["91"]},
+                {"guild_ids":["92"]}
+            ]}
+        }),
+    );
+    rig.builtin("CustomFolderIcons");
+    for (nav, guild, picker) in [
+        ("folder-context", "90", true),
+        ("guild-context", "91", false),
+    ] {
+        let menu = json!({"navId":nav,"navIds":[nav],"guildId":guild,"children":[[]]});
+        let Some(Verdict::Replace(data)) =
+            rig.before("equicord:context-menu-patch", &menu.to_string())
+        else {
+            panic!("missing menu for {nav}")
+        };
+        assert!(data.contains("custom-folder-icons"));
+        assert_eq!(data.contains("Dev"), picker);
+        assert_eq!(data.contains("Friends"), picker);
+        assert_eq!(data.contains("folder-icon-18446744073709551615"), picker);
+    }
+    rig.disable("CustomFolderIcons");
+    crate::plugin_api::user_settings::ingest("READY", &json!({"user_settings":{}}));
+}
+
+#[test]
 fn batch7_chat_commands_aliases_translate_and_media_plugins() {
     let mut rig = Rig::new();
     crate::api::state::reset();
