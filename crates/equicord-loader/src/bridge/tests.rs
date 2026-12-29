@@ -4294,7 +4294,10 @@ fn blur_nsfw_uses_the_destination_thread_for_forwarded_media() {
     let mut rig = Rig::new();
     state::reset();
     state::ingest("CHANNEL_CREATE", r#"{"id":"100","nsfw":true,"type":0}"#);
-    state::ingest("CHANNEL_CREATE", r#"{"id":"101","parent_id":"100","type":11}"#);
+    state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"101","parent_id":"100","type":11}"#,
+    );
     rig.builtin("BlurNSFW");
     let message = json!({"channel_id":"101","content":"forward","message_snapshots":[{"message":{
         "attachments":[{"filename":"a.jpg"},{"filename":"notes.txt"},{"filename":"SPOILER_clip.mp4"}]
@@ -4309,11 +4312,41 @@ fn blur_nsfw_uses_the_destination_thread_for_forwarded_media() {
     assert_eq!(files[1]["filename"], "notes.txt");
     assert_eq!(files[2]["filename"], "SPOILER_clip.mp4");
     assert_eq!(parsed["content"], "forward");
-    assert!(matches!(rig.before("MESSAGE_UPDATE", &data), Some(Verdict::Pass)));
+    assert!(matches!(
+        rig.before("MESSAGE_UPDATE", &data),
+        Some(Verdict::Pass)
+    ));
     let ignored = "plugins.BlurNSFW.ignoredChannels";
     settings_model::put(ignored, json!("100, 222"));
     rig.engine.handle(Task::Setting(ignored.to_owned()));
-    assert!(matches!(rig.before("MESSAGE_CREATE", &message), Some(Verdict::Pass)));
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &message),
+        Some(Verdict::Pass)
+    ));
+    let all = "plugins.BlurNSFW.blurAllChannels";
+    settings_model::set(all, true);
+    rig.engine.handle(Task::Setting(all.to_owned()));
+    for channel in ["101", "222", "333"] {
+        let edit = json!({"channel_id":channel,"attachments":[{"filename":"animation.APNG"},{"filename":"recording.M4V"}]}).to_string();
+        let result = rig.before("MESSAGE_UPDATE", &edit);
+        if channel == "333" {
+            let Some(Verdict::Replace(data)) = result else {
+                panic!("missing uncached media patch")
+            };
+            let parsed: Value = serde_json::from_str(&data).unwrap();
+            assert_eq!(
+                parsed["attachments"][0]["filename"],
+                "SPOILER_animation.APNG"
+            );
+            assert_eq!(
+                parsed["attachments"][1]["filename"],
+                "SPOILER_recording.M4V"
+            );
+        } else {
+            assert!(matches!(result, Some(Verdict::Pass)));
+        }
+    }
+    settings_model::remove(all);
     settings_model::remove(ignored);
     rig.disable("BlurNSFW");
     state::reset();

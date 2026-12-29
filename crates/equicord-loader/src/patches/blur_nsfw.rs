@@ -106,7 +106,7 @@ fn should_blur_active_nsfw_channel() -> bool {
         .and_then(|v| v.as_str().map(str::to_owned))
         .unwrap_or_default();
     if !ignored.is_empty() && !ch_id.is_empty() {
-        for tok in ignored.split(|c: char| c.is_ascii_whitespace() || c == ',') {
+        for tok in ignored.split(|c: char| c.is_whitespace() || c == ',') {
             let t = tok.trim();
             if !t.is_empty() && (t == ch_id || (!parent_id.is_empty() && t == parent_id)) {
                 return false;
