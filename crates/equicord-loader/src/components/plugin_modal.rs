@@ -483,6 +483,14 @@ pub fn open_custom(id: u64, owner: String, title: String, size: Option<&str>, bo
 #[cfg(test)]
 pub(crate) static OPENED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
+pub(super) fn timestamp_text(text: &str) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    format_timestamp_tags(text, now, super::settings::tabs::equicord::local_time)
+}
+
 fn format_timestamp_tags(text: &str, now: u64, local: fn(u64) -> [u16; 5]) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -1422,15 +1430,7 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
             block
         }
         "markdown" => {
-            let now = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            let text = format_timestamp_tags(
-                node["text"].as_str().unwrap_or_default(),
-                now,
-                super::settings::tabs::equicord::local_time,
-            );
+            let text = timestamp_text(node["text"].as_str().unwrap_or_default());
             let size = node["size"].as_f64().unwrap_or(14.0) as f32;
             let weight = node["weight"].as_f64().unwrap_or(0.0) as f32;
             let raw = node["color"].as_str();

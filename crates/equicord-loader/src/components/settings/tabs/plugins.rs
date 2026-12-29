@@ -1737,6 +1737,13 @@ fn render_extension_tree(
                 let icon = if let Some(tooltip) = node["tooltip"].as_str().filter(|text| !text.is_empty())
                     && let Some(place) = next()
                 {
+                    let formatted;
+                    let tooltip = if tooltip.contains("<t:") {
+                        formatted = crate::components::plugin_modal::timestamp_text(tooltip);
+                        &formatted
+                    } else {
+                        tooltip
+                    };
                     g.child(icon, g.cover_button_owned(place, "", tooltip, 0, |_| {}))
                 } else {
                     icon

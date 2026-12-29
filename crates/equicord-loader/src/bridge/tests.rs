@@ -11523,12 +11523,16 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
         invite["children"][0]["children"][1]["text"],
         "thororen invited you to Equicord"
     );
-    let row = &invite["children"][0];
+    assert!(invite["children"][0].get("action").is_none());
+    let row = &invite["children"][0]["children"][0];
     assert_eq!(row["action"], "100000000000000200");
     assert_eq!(row["children"][0]["userId"], row["action"]);
-    assert!(row["children"][0]["src"].as_str().unwrap().contains("a_inviter.gif"));
-    assert!(invite["children"][1]["text"].as_str().unwrap().contains("2030"));
-    assert!(invite["children"][1]["tooltip"].as_str().unwrap().starts_with("Expire"));
+    assert_eq!(
+        row["children"][0]["src"],
+        "https://cdn.discordapp.com/avatars/100000000000000200/a_inviter.webp?size=80"
+    );
+    assert_eq!(invite["children"][1]["icon"], "icons/CircleInformation.svg");
+    assert_eq!(invite["children"][1]["tooltip"], "This invite will expire <t:1896134400:R>");
     assert!(OPENED.lock().unwrap().is_empty());
     rig.after(
         "equicord:extension-action",
