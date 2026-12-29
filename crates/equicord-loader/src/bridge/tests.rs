@@ -6887,6 +6887,32 @@ fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
 }
 
 #[test]
+fn crash_handler_clears_only_the_restore_target_on_client_crash() {
+    use crate::api::datastore;
+    let mut rig = Rig::new();
+    let key = "KeepCurrentChannel_previousData";
+    let channel = json!({"channelId":"42","guildId":"1"});
+    datastore::set(None, key.into(), channel.clone()).unwrap();
+    datastore::set(None, "other".into(), json!(42)).unwrap();
+    rig.builtin("CrashHandler");
+    rig.after("equicord:modal-failed", r#"{"owner":"Example"}"#);
+    rig.pump();
+    assert_eq!(datastore::get(None, key), Some(channel.clone()));
+    let prevent = "plugins.CrashHandler.attemptToPreventCrashes";
+    settings_model::set(prevent, false);
+    rig.engine.handle(Task::Setting(prevent.to_owned()));
+    rig.after("equicord:ui-crash", "null");
+    rig.pump();
+    assert_eq!(datastore::get(None, key), None);
+    assert_eq!(datastore::get(None, "other"), Some(json!(42)));
+    rig.disable("CrashHandler");
+    datastore::set(None, key.into(), channel.clone()).unwrap();
+    rig.after("equicord:ui-crash", "null");
+    rig.pump();
+    assert_eq!(datastore::get(None, key), Some(channel));
+}
+
+#[test]
 fn crash_handler_keeps_recovery_notices_out_of_notification_history() {
     use crate::plugin_api::notifications;
     let mut rig = Rig::new();

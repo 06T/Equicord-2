@@ -49,6 +49,8 @@ pub mod color_sighted;
 pub mod content_warning;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod copy_file_contents;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod crash_handler;
 #[cfg(windows)]
 pub mod ctrl_q;
 pub mod custom_folder_icons;
