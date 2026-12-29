@@ -299,7 +299,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | Plugin | Web feature |
 | --- | --- |
 | f8break | Pauses the web client in DevTools. |
-| instantScreenshare | Voice join uses native mute and deafen controls. A configurable in-app shortcut requests a stream or stops the current user's stream. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
+| instantScreenshare | Voice join uses native mute and deafen controls. The shortcut can stop a stream already active in a call or server when the current user's voice update arrives, even without a stream creation event. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
 | openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |
 | petpet | Windows Stable 2.0.102170 shows User, URL and Image in chat. Settings offer 64, 128 or 256 px, 20, 50 or 100 ms per frame and a server avatar preference. Typed flags override these defaults. Enter after /petpet dismisses slash suggestions, User uses native mentions and a pasted HTTPS URL works directly. Both generated GIFs and the tester manually sent them. Check smaller composer widths. Hand frames require network access. |

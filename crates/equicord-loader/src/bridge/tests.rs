@@ -14759,8 +14759,24 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
     let stop: Value = serde_json::from_str(&sent[1]).unwrap();
     assert_eq!(stop["op"], 19);
     assert_eq!(stop["d"]["stream_key"], "call:vc-stream:100");
-    assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
     settings_model::set("plugins.InstantScreenshare.instantScreenshare", true);
+    for (guild, key) in [
+        (Value::Null, "call:vc-stream:100"),
+        (json!("g1"), "guild:g1:vc-stream:100"),
+    ] {
+        rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);
+        let mut voice = json!({"user_id":"100","guild_id":guild,"channel_id":"vc-stream","self_stream":true});
+        rig.after("VOICE_STATE_UPDATE", &voice.to_string());
+        rig.after("equicord:keydown", shortcut);
+        voice["self_stream"] = json!(false);
+        rig.after("VOICE_STATE_UPDATE", &voice.to_string());
+        let sent = crate::api::gateway::drain_queued_sends();
+        assert_eq!(sent.len(), 1);
+        let stop: Value = serde_json::from_str(&sent[0]).unwrap();
+        assert_eq!(stop["op"], 19);
+        assert_eq!(stop["d"]["stream_key"], key);
+    }
+    assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
     settings_model::set("plugins.InstantScreenshare.keybindScreenshare", false);
     settings_model::set("plugins.InstantScreenshare.focusDiscord", true);
     settings_model::put("plugins.InstantScreenshare.shortcut", json!(""));

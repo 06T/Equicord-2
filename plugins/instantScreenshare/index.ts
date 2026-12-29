@@ -200,6 +200,14 @@ definePlugin({
                 return;
             }
 
+            if (data.self_stream === true) {
+                const guildId = data.guild_id ?? ChannelStore.getChannel(channelId)?.guild_id;
+                streamKey = guildId ? `guild:${guildId}:${channelId}:${me.id}` : `call:${channelId}:${me.id}`;
+                lastChannelId = channelId;
+                hasStreamed = true;
+                return;
+            }
+            if (data.self_stream === false && streamKey?.endsWith(`:${channelId}:${me.id}`)) streamKey = null;
             if (channelId === lastChannelId && hasStreamed) return;
             lastChannelId = channelId;
 
