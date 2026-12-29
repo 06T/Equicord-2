@@ -27306,7 +27306,10 @@ fn channel_badges_read_the_current_thread_state() {
     use crate::plugin_api::extensions;
     let mut rig = Rig::new();
     let id = "300000000000000001";
-    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"321","guild_id":"20","type":0,"nsfw":true}"#);
+    crate::api::state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"321","guild_id":"20","type":0,"nsfw":true}"#,
+    );
     let thread = json!({ "id": id, "guild_id": "20", "type": 11, "parent_id":"321", "name": "Test", "thread_metadata": {"locked": true} });
     crate::api::state::ingest("THREAD_CREATE", &thread.to_string());
     extensions::record_active_channel(id.parse().unwrap());
@@ -27321,6 +27324,23 @@ fn channel_badges_read_the_current_thread_state() {
     assert_eq!(badge.meta["node"]["type"], "badge");
     assert_eq!(badge.meta["node"]["text"], "Locked");
     assert_eq!(badge.meta["tooltip"], "This channel is locked.");
+    for (metadata, label) in [
+        (json!({"archived": false}), "Locked"),
+        (json!({"locked": false}), "NSFW"),
+        (json!({"archived": true}), "Locked"),
+    ] {
+        crate::api::state::ingest(
+            "THREAD_UPDATE",
+            &json!({"id":id,"thread_metadata":metadata}).to_string(),
+        );
+        rig.after("equicord:render-header-bar", "{}");
+        rig.pump();
+        let badge = extensions::all_entries()
+            .into_iter()
+            .find(|entry| entry.owner == "ChannelBadges")
+            .unwrap();
+        assert_eq!(badge.meta["node"]["text"], label);
+    }
     for option in ["showLockedBadge", "showPublicThreadBadge"] {
         let key = format!("plugins.ChannelBadges.{option}");
         settings_model::set(&key, false);
@@ -27336,7 +27356,11 @@ fn channel_badges_read_the_current_thread_state() {
             assert_eq!(badge.unwrap().meta["visible"], false);
         }
     }
-    for option in ["oneBadgePerChannel", "showLockedBadge", "showPublicThreadBadge"] {
+    for option in [
+        "oneBadgePerChannel",
+        "showLockedBadge",
+        "showPublicThreadBadge",
+    ] {
         settings_model::remove(&format!("plugins.ChannelBadges.{option}"));
     }
     rig.disable("ChannelBadges");
