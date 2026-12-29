@@ -1128,6 +1128,74 @@ fn petpet_chat_options_keep_mentions_native_and_clear_on_exit() {
 }
 
 #[test]
+fn petpet_looks_up_uncached_avatars_and_respects_the_server_override() {
+    let mut rig = Rig::new();
+    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"100","type":0,"guild_id":"200"}"#);
+    settings_model::set("plugins.PetPet.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name PetPet\n"))
+        .unwrap();
+    rig.load(
+        "PetPet",
+        &[
+            "((equicord, fetch) => {",
+            code,
+            r#"
+            })({
+                ...equicord,
+                stores: {
+                    ...equicord.stores,
+                    profile: () => null,
+                    guild: () => null,
+                    user: id => id === "400" ? { id, avatar: "cached" } : null
+                },
+                RestAPI: { async get({url, query}) {
+                    equicord.storage.set("profile", [url, query?.guild_id ?? null]);
+                    if (url.includes("/400/")) throw Error("unavailable");
+                    return {body: {user: {avatar: "regular"}, guild_member: {avatar: "server"}}};
+                } },
+                commands: {...equicord.commands, sendBotMessage() {}}
+            }, async url => {
+                equicord.storage.set("image", url);
+                return {ok: false};
+            });
+            "#,
+        ]
+        .concat(),
+    );
+    for (args, profile, image) in [
+        (
+            "user:<@300>",
+            json!(["/users/300/profile", "200"]),
+            "https://cdn.discordapp.com/guilds/200/users/300/avatars/server.png?size=2048",
+        ),
+        (
+            "user:300 no-server-pfp:true",
+            json!(["/users/300/profile", null]),
+            "https://cdn.discordapp.com/avatars/300/regular.png?size=2048",
+        ),
+        (
+            "user:400",
+            json!(["/users/400/profile", "200"]),
+            "https://cdn.discordapp.com/avatars/400/cached.png?size=2048",
+        ),
+    ] {
+        let payload = json!({"channelId":"100","content":format!("/petpet {args}"),"nonce":"2"});
+        assert!(matches!(
+            rig.before("equicord:send", &payload.to_string()),
+            Some(Verdict::Drop)
+        ));
+        rig.engine.fire_all_timers();
+        rig.pump();
+        assert_eq!(rig.storage("PetPet")["profile"], profile);
+        assert_eq!(rig.storage("PetPet")["image"], image);
+    }
+    rig.disable("PetPet");
+    crate::api::state::reset();
+}
+
+#[test]
 fn image_commands_export_animations_resized_gifs_and_avatar_clouds_locally() {
     for (name, command, expected) in [
         (
