@@ -28569,6 +28569,7 @@ fn jump_to_top_skips_forum_posts_and_ignores_late_responses() {
     state::ingest("CHANNEL_CREATE", r#"{"id":"400","type":15}"#);
     extensions::record_hovered_message(0, CHANNEL, 0);
     rig.builtin("JumpToTop");
+    JUMPS.lock().unwrap().clear();
     let mut count = 0;
     rest::set_test_mock(Some(move |_: &Value| {
         count += 1;
@@ -28599,6 +28600,27 @@ fn jump_to_top_skips_forum_posts_and_ignores_late_responses() {
         extensions::all_entries()
             .iter()
             .any(|entry| entry.owner == "JumpToTop" && entry.meta["visible"] == false)
+    );
+    let thread = "100000000000000102";
+    state::ingest(
+        "CHANNEL_CREATE",
+        &json!({"id":thread,"type":11,"parent_id":CHANNEL.to_string(),"guild_id":"300"})
+            .to_string(),
+    );
+    state::ingest(
+        "MESSAGE_CREATE",
+        &json!({"id":thread,"channel_id":thread,"content":"starter"}).to_string(),
+    );
+    extensions::record_hovered_message(0, thread.parse().unwrap(), 0);
+    rig.after(
+        "equicord:channel-select",
+        &json!({"channelId":thread}).to_string(),
+    );
+    rig.click("header_bar", "JumpToTop", "jump-to-top", json!({}));
+    rig.pump();
+    assert_eq!(
+        JUMPS.lock().unwrap().last(),
+        Some(&json!([thread, "300", thread]))
     );
     extensions::clear_active_channel();
     rest::clear_test_mock();
