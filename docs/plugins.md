@@ -274,6 +274,8 @@ A command with a `usage` string reads its own text instead: `execute(ctx)` gets 
 
 `@api/AudioPlayer` is Equicord's AudioPlayer API. `audio` is a name from `defaultAudioNames()` such as `"message1"`, an https or localhost URL, or a data URI. Files on disk and blob URLs are not played. Volume goes from 0 to 100 and speed from 0.0625 to 16. Players stop with the plugin.
 
+Pass `{ analyze: true }` to `createAudioPlayer` to read signed 16-bit PCM at the playback position with `await player.samples`. Set `sampleCount` from 128 to 2048. The default is 128. The last frame can be shorter. The result is `null` if analysis is unavailable or fewer than 128 samples remain.
+
 `mixPcm(clips, duration, rate = 1)` returns a source for `playAudio` or `createAudioPlayer`. Each clip has `{ audio, offset, pitch }`. Offset and duration are in seconds. Pitch changes the speed and pitch of one clip, rate changes both for the whole mix. Later clips overwrite earlier samples where they overlap. The player uses the first channel of each integer PCM WAV. A mix can contain up to 512 clips from 32 sources of up to 1 MiB each and last up to 60 seconds before rate adjustment.
 
 A processor gets `{ audio, type, volume, speed }` and changes it in place. The processors of all plugins run in turn for each sound a plugin loads and for each sound Phoenix plays. For Phoenix's sounds they have the same 100 ms as other handlers that run before Phoenix goes on, and Phoenix's volume already includes the user's sound volume. A Discord sound name at speed 1 plays through Phoenix, anything else through the player of the operating system.

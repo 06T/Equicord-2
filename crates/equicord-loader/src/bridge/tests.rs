@@ -24382,7 +24382,7 @@ fn ask_off_thread(rig: &mut Rig, name: &'static str, volume: f64) -> Option<crat
 }
 
 #[test]
-fn better_audio_scales_the_spectrum_and_colors_the_waveform_from_both_samples() {
+fn better_audio_scales_the_spectrum_and_colors_the_waveform_for_full_and_short_frames() {
     let mut rig = Rig::new();
     let plugin = "BetterAudioPlayer";
     settings_model::set("plugins.BetterAudioPlayer.enabled", true);
@@ -24400,7 +24400,8 @@ fn better_audio_scales_the_spectrum_and_colors_the_waveform_from_both_samples() 
             r#"
             })({...equicord,
                 audio:{...equicord.audio, createAudioPlayer(url) {
-                    const samples = Array.from({length:128}, (_, i) => url.endsWith("quiet.wav") ? 0 : [0,16384,0,-16384][i%4]);
+                    const length = url.endsWith("tail.wav") ? 128 : 2048;
+                    const samples = Array.from({length}, (_, i) => url.endsWith("quiet.wav") ? 0 : [0,16384,0,-16384][i%4]);
                     return {play(){}, delete(){}, samples:Promise.resolve(samples)};
                 }},
                 ui:{...equicord.ui, modals:{...equicord.ui.modals, open() {
@@ -24423,11 +24424,12 @@ fn better_audio_scales_the_spectrum_and_colors_the_waveform_from_both_samples() 
         json!({
             "attachments": [
                 {"id":"10","filename":"quiet.wav","url":"https://example.org/quiet.wav"},
-                {"id":"11","filename":"signal.wav","url":"https://example.org/signal.wav"}
+                {"id":"11","filename":"signal.wav","url":"https://example.org/signal.wav"},
+                {"id":"12","filename":"tail.wav","url":"https://example.org/tail.wav"}
             ]
         }),
     );
-    for index in 0..2 {
+    for index in 0..3 {
         let event = json!({
             "slot":"message_accessory", "owner":plugin, "id":plugin,
             "action":row["children"][index]["action"]
@@ -24439,10 +24441,12 @@ fn better_audio_scales_the_spectrum_and_colors_the_waveform_from_both_samples() 
             assert_eq!(frame["bars"], 0);
             assert_eq!(frame["first"][1]["background"], "#0a141e");
         } else {
-            assert_eq!(frame["bars"], 1);
+            if index == 1 {
+                assert_eq!(frame["bars"], 2);
+            }
             assert_eq!(frame["peak"][0]["height"], 64);
             assert_eq!(frame["peak"][0]["background"], "#5b6b7b");
-            assert_eq!(frame["first"][0]["height"], 32);
+            assert_eq!(frame["first"][0]["height"], if index == 1 { 64 } else { 32 });
             assert_eq!(frame["first"][0]["background"], "#3c2d69");
         }
     }
@@ -24482,6 +24486,16 @@ fn better_audio_analyzes_only_the_selected_attachment_and_stops_on_disable() {
         matches!(ops.as_slice(), [(_, _, Op::Analyze(sound)), (_, _, Op::Play { .. })] if sound.audio == "https://example.com/clip.wav"),
         "{ops:?}, action {action}"
     );
+    rig.engine.handle(Task::AudioEvent {
+        plugin: "BetterAudioPlayer".to_owned(),
+        id: ops[0].1,
+        kind: "loaded",
+        data: "null".to_owned(),
+    });
+    assert!(matches!(
+        take_ops().as_slice(),
+        [(_, _, Op::Samples { count: 2048, .. })]
+    ));
     rig.disable("BetterAudioPlayer");
     assert!(take_ops().iter().any(|(_, _, op)| *op == Op::Clear));
 }

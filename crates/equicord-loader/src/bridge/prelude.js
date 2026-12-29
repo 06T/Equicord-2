@@ -2838,7 +2838,8 @@
                         const ask = () => {
                             const request = nextRequest++;
                             audioRequests.set(request, state => resolve(state[key]));
-                            send("state", p.id, request);
+                            if (key === "samples") send("samples", p.id, { request, count: options?.sampleCount });
+                            else send("state", p.id, request);
                         };
                         if (p.ready) ask();
                         else p.waiting.push({ ask, reject });

@@ -736,6 +736,7 @@ declare namespace Equicord {
 
     interface AudioPlayerOptions {
         analyze?: boolean;
+        sampleCount?: number;
         /** 0 to 100, 100 by default. */
         volume?: number;
         /** 0.0625 to 16, 1 by default. */
