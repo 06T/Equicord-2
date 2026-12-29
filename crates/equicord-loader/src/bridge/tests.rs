@@ -17896,6 +17896,60 @@ fn keyboard_navigation_reopens_after_settings_commands_and_selects_servers_by_id
 }
 
 #[test]
+fn command_palette_arrows_and_enter_target_the_open_actions_panel() {
+    let mut rig = Rig::new();
+    plugins::natives::register("openEquicordSettings", |_| Ok(json!(true)));
+    let key = "CommandPalette_pins";
+    crate::api::datastore::set(None, key.into(), json!(["equicord.updater"])).unwrap();
+    settings_model::set("plugins.CommandPalette.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name CommandPalette\n"))
+        .unwrap();
+    rig.load(
+        "CommandPalette",
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
+    })({...equicord,ui:{...equicord.ui,modals:{...equicord.ui.modals,open:()=>({
+        native:true,close(){},update({title,body}){
+            if(title==="Set Alias") equicord.storage.set("alias",body.children[0].text);
+        }
+    })}}});
+    "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    for event in [
+        json!({"key":"p","ctrl":true,"shift":true}),
+        json!({"key":"ArrowDown"}),
+        json!({"key":"k","ctrl":true}),
+        json!({"key":"ArrowDown"}),
+        json!({"key":"Enter"}),
+        json!({"key":"Escape"}),
+        json!({"key":"k","ctrl":true}),
+        json!({"key":"Enter"}),
+    ] {
+        assert!(
+            matches!(
+                rig.before("equicord:keydown", &event.to_string()),
+                Some(Verdict::Drop)
+            ),
+            "{event}"
+        );
+        rig.pump();
+    }
+    assert_eq!(
+        rig.storage("CommandPalette")["alias"],
+        "Alias for Open Updater"
+    );
+    assert_eq!(crate::api::datastore::get(None, key), Some(json!([])));
+    rig.disable("CommandPalette");
+}
+
+#[test]
 fn command_palette_runs_settings_shortcuts_and_releases_them_on_stop() {
     let mut rig = Rig::new();
     plugins::natives::register("openEquicordSettings", |args| {
