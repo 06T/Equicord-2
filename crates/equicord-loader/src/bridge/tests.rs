@@ -8619,8 +8619,12 @@ fn message_fetch_timer_in_role_save_favorite_gifs_and_song_link() {
         &json!({ "settings": { "type": 2, "proto": "EgA=" }, "partial": true }).to_string(),
     );
     assert_eq!(
-        crate::plugin_api::frecency::current(),
-        r#"{"favoriteGifs":{"gifs":{},"hideTooltip":false},"favoriteEmojis":{"emojis":[]},"guildAndChannelFrecency":{"guildAndChannels":{}}}"#
+        serde_json::from_str::<Value>(&crate::plugin_api::frecency::current()).unwrap(),
+        json!({
+            "favoriteGifs": {"gifs": {}, "hideTooltip": false},
+            "favoriteEmojis": {"emojis": []},
+            "guildAndChannelFrecency": {"guildAndChannels": {}}
+        })
     );
     plugins::unregister("TestFrecency");
     plugins::unregister("SaveFavoriteGIFs");
