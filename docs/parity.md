@@ -196,7 +196,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noPendingCount | Hides friend and message request badges independently on Windows and Linux x64 without removing requests. Needs live checks and arm64 support. Premium offer filtering still suppresses the offers themselves. |
 | noProfileThemes | Filters gateway themes and hides other users' theme colors in cached profile responses read by plugins. The native profile renderer still needs a patch. |
 | noReplyMention | checks listed users and roles from member events, merged members and cached messages at send time. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
-| noServerEmojis | strips all guild emojis from gateway payloads, which removes them everywhere (picker, rendering) not only autocomplete; currentServer option does nothing |
+| noServerEmojis | Windows x64 filters autocomplete by Unicode, current server or all emoji before ranking. The current server uses cached channel and guild data. Gateway emoji lists stay intact. Other platforms and live suggestion checks remain open. |
 | noSystemBadge | only the macOS Dock badge is suppressed; Windows taskbar overlay and tray icon badge and Linux badge not handled |
 | noUnblockToJump | Native hook on Phoenix's jump guard monomorphizations bypasses the unblock, unignore and spammer confirmation modal across Windows, Linux and macOS. Live jump checks remain open. |
 | normalizeMessageLinks | Native hook on Phoenix's URL join helper rewrites canary.discord.com and ptb.discord.com to discord.com for channel and message links across Windows, Linux and macOS. Live Canary and PTB copy checks remain open. |

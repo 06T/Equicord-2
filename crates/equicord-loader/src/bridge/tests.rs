@@ -11587,8 +11587,7 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
     assert_eq!(v["user"]["theme_colors"], json!([1, 2]));
     assert!(v["users"][0].get("theme_colors").is_none());
     assert_eq!(v["relationships"].as_array().unwrap().len(), 2);
-    // Server emojis cleared
-    assert!(v["guilds"][0]["emojis"].as_array().unwrap().is_empty());
+    assert_eq!(v["guilds"][0]["emojis"], json!([{"id":"e1","name":"pepe"}]));
     // Hidden channel revealed + VAD deny cleared
     let hidden_ch = &v["guilds"][0]["channels"][0];
     assert_eq!(hidden_ch["name"], "🔒-mods");

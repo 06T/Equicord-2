@@ -5,7 +5,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{better_plus_reacts, locate::caller_functions};
-use crate::api::{datastore, settings_model};
+use crate::api::{datastore, settings_model, state};
+use crate::plugin_api::extensions;
 use crate::utils::arguments;
 use crate::utils::flow::{self, Holder, Value};
 use crate::utils::hook::Hook;
@@ -42,19 +43,16 @@ struct Whitelist {
 
 impl Whitelist {
     fn current() -> Option<Self> {
-        if !settings_model::get_or("plugins.WhitelistedEmojis.enabled", false) {
-            return None;
-        }
+        let enabled = settings_model::get_or("plugins.WhitelistedEmojis.enabled", false);
         let mut list = Self {
-            unicode: settings_model::get_or("plugins.WhitelistedEmojis.defaultEmojis", true),
-            server: settings_model::get_or("plugins.WhitelistedEmojis.serverEmojis", true),
+            unicode: enabled && settings_model::get_or("plugins.WhitelistedEmojis.defaultEmojis", true),
+            server: enabled && settings_model::get_or("plugins.WhitelistedEmojis.serverEmojis", true),
             ..Self::default()
         };
-        if !list.unicode && !list.server {
-            return None;
-        }
-        if let Some(saved) = datastore::get(None, "whitelisted-emojis") {
-            for item in saved.as_array()? {
+        if (list.unicode || list.server)
+            && let Some(serde_json::Value::Array(saved)) = datastore::get(None, "whitelisted-emojis")
+        {
+            for item in saved {
                 if let Some(id) = item["id"].as_str().and_then(|id| id.parse().ok()) {
                     list.ids.insert(id);
                 }
@@ -65,7 +63,31 @@ impl Whitelist {
                 }
             }
         }
-        Some(list)
+        if settings_model::get_or("plugins.NoServerEmojis.enabled", false) {
+            let scope = settings_model::value("plugins.NoServerEmojis.shownEmojis");
+            match scope.as_ref().and_then(|value| value.as_str()).unwrap_or("onlyUnicode") {
+                "onlyUnicode" => {
+                    list.server = true;
+                    list.ids.clear();
+                }
+                "currentServer" => {
+                    let channel = extensions::live_context().channel_id;
+                    let guild = state::channel_guild_id(channel)
+                        .map(|id| state::query("guild", &id.to_string(), ""))
+                        .unwrap_or_default();
+                    list.ids = guild["emojis"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|emoji| emoji["id"].as_str()?.parse().ok())
+                        .filter(|id| !list.server || list.ids.contains(id))
+                        .collect();
+                    list.server = true;
+                }
+                _ => {}
+            }
+        }
+        (list.unicode || list.server).then_some(list)
     }
 }
 
@@ -311,6 +333,44 @@ fn whitelisted_emojis_locates_the_emoji_sort_and_release() {
         pins.address("sort", target.sort);
         pins.address("drop_slice", target.drop_slice);
     }
+}
+
+#[test]
+#[cfg(feature = "quickjs")]
+fn no_server_emojis_limits_suggestions_to_the_active_guild() {
+    use serde_json::json;
+    let _lock = settings_model::tests::LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let enabled = "plugins.NoServerEmojis.enabled";
+    let scope = "plugins.NoServerEmojis.shownEmojis";
+    let whitelist = "plugins.WhitelistedEmojis.enabled";
+    settings_model::set(whitelist, false);
+    settings_model::set(enabled, true);
+    settings_model::remove(scope);
+    let list = Whitelist::current().unwrap();
+    assert!(list.server && !list.unicode && list.ids.is_empty());
+    settings_model::put(scope, json!("all"));
+    assert!(Whitelist::current().is_none());
+    settings_model::put(scope, json!("currentServer"));
+    state::reset();
+    state::ingest("READY",&json!({"guilds":[
+        {"id":"300000000000000010","channels":[{"id":"300000000000000011","type":0}],"emojis":[{"id":"20"},{"id":"22"}]},
+        {"id":"300000000000000012","channels":[{"id":"300000000000000013","type":0}],"emojis":[{"id":"21"}]}
+    ]}).to_string());
+    extensions::record_active_channel(300000000000000011);
+    assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([20, 22]));
+    state::ingest(
+        "GUILD_EMOJIS_UPDATE",
+        r#"{"guild_id":"300000000000000010","emojis":[{"id":"23"}]}"#,
+    );
+    assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([23]));
+    extensions::record_active_channel(300000000000000013);
+    assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([21]));
+    extensions::clear_active_channel();
+    assert!(Whitelist::current().unwrap().ids.is_empty());
+    for key in [enabled, scope, whitelist] {
+        settings_model::remove(key);
+    }
+    state::reset();
 }
 
 #[test]
