@@ -7463,6 +7463,39 @@ fn clean_channel_name_one_ping_per_dm_and_voice_join_messages() {
         Some(Verdict::Replace(_))
     ));
     settings_model::remove("plugins.OnePingPerDM.allowEveryone");
+    rig.after("MESSAGE_ACK", r#"{"channel_id":"999","message_id":"20"}"#);
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &num_dm("22")),
+        Some(Verdict::Replace(_))
+    ));
+    rig.after(
+        "MESSAGE_ACK",
+        r#"{"channel_id":"999","message_id":"22","read_state_type":1}"#,
+    );
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &num_dm("23")),
+        Some(Verdict::Replace(_))
+    ));
+    let old_ack = json!({"method":"POST","url":"/channels/999/messages/22/ack","body":{}}).to_string();
+    rig.before("equicord:rest-before", &old_ack);
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &num_dm("24")),
+        Some(Verdict::Replace(_))
+    ));
+    let bulk = json!({"method":"POST","url":"/read-states/ack-bulk","body":{"read_states":[
+        {"channel_id":"999","message_id":"24","read_state_type":0},
+        {"channel_id":"888","message_id":"18","read_state_type":0}
+    ]}})
+    .to_string();
+    rig.before("equicord:rest-before", &bulk);
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &num_dm("25")),
+        Some(Verdict::Pass)
+    ));
+    assert!(matches!(
+        rig.before("MESSAGE_CREATE", &num_dm("26").replace("999", "888")),
+        Some(Verdict::Replace(_))
+    ));
     plugins::unregister("OnePingPerDM");
 
     // VoiceJoinMessages
