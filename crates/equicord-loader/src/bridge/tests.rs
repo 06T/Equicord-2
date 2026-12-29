@@ -19419,12 +19419,24 @@ fn favorite_emotes_accept_row_drops_and_slider_moves_before_saving() {
             stores: {
                 ...equicord.stores,
                 loadFrecency: async () => ({favoriteEmojis:{emojis:["wave","heart","fire"]}}),
-                reorderFavoriteEmojis: order => equicord.storage.set("order",order)
+                reorderFavoriteEmojis: order => {
+                    equicord.storage.set("writes", (equicord.storage.get("writes") || 0) + 1);
+                    equicord.storage.set("order",order);
+                }
             },
             native: {...equicord.native, emojiForShortcode: () => undefined},
             ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
                 Promise.resolve().then(async () => {
                     const rows = options.body.children[2].children;
+                    if (!equicord.storage.get("opened")) {
+                        equicord.storage.set("opened", true);
+                        await options.onAction(rows[0].pressAction);
+                        await options.onAction(rows[1].action);
+                        await options.onAction("move", "3");
+                        await options.onAction("move", "1");
+                        await options.onAction("save");
+                        return;
+                    }
                     await options.onAction(rows[2].action);
                     await options.onAction(rows[0].pressAction);
                     await options.onAction(rows[2].action);
@@ -19447,7 +19459,11 @@ fn favorite_emotes_accept_row_drops_and_slider_moves_before_saving() {
     rig.pump();
     rig.ui_action("DragFavoriteEmotes", "", "reorder", None);
     rig.pump();
+    assert!(rig.storage("DragFavoriteEmotes")["writes"].is_null());
+    rig.ui_action("DragFavoriteEmotes", "", "reorder", None);
+    rig.pump();
     let saved = rig.storage("DragFavoriteEmotes");
+    assert_eq!(saved["writes"], 1);
     assert_eq!(saved["forward"], json!([":heart:", ":wave:", ":fire:"]));
     assert_eq!(saved["backward"], json!([":fire:", ":heart:", ":wave:"]));
     assert_eq!(saved["order"], json!(["fire", "wave", "heart"]));

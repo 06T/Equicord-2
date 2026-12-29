@@ -9,18 +9,19 @@ let active = false;
 
 async function editFavorites() {
     if (!active || editor) return;
-    let order: string[];
+    let original: string[];
     try {
-        order = [...(await FrecencyStore.load()).favoriteEmojis.emojis];
+        original = [...(await FrecencyStore.load()).favoriteEmojis.emojis];
     } catch {
         showToast?.("Could not load favorite emotes.", "critical");
         return;
     }
     if (!active || editor) return;
-    if (order.length < 2) {
+    if (original.length < 2) {
         showToast?.("Favorite at least two emotes to reorder them.", "info");
         return;
     }
+    const order = [...original];
     let saving = false;
     let selected = order[0];
     let dragged: string | undefined;
@@ -69,7 +70,7 @@ async function editFavorites() {
         body: body(),
         footer: [{ label: "Save", action: "save", variant: "primary" }],
         async onAction(action, value) {
-            if (saving) return;
+            if (saving || editor !== modal) return;
             if (action.startsWith("drag-")) {
                 dragged = order[Number(action.slice(5))];
                 return;
@@ -79,7 +80,8 @@ async function editFavorites() {
             if (action === "save") {
                 saving = true;
                 try {
-                    await equicord.stores.reorderFavoriteEmojis(order);
+                    if (order.some((id, index) => id !== original[index]))
+                        await equicord.stores.reorderFavoriteEmojis(order);
                     modal.close();
                 } catch {
                     saving = false;
@@ -105,7 +107,7 @@ async function editFavorites() {
             }
             modal.update({ body: body() });
         },
-        onClose() { editor = undefined; },
+        onClose() { if (editor === modal) editor = undefined; },
     });
 }
 
