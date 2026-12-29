@@ -13235,6 +13235,24 @@ fn mention_avatars_deduplicate_and_skip_hidden_users() {
     let pair = &node["children"][0]["children"];
     assert_eq!(pair[0]["userId"], "100");
     assert_eq!(pair[1]["text"], "@Alice");
+    let view = rig.message_accessory(
+        "MentionAvatars",
+        11,
+        23,
+        json!({"content":r"``<@201>`` <@2||hidden||02> \\<@203> \<@204>"}),
+    );
+    assert_eq!(view["children"].as_array().unwrap().len(), 1);
+    assert_eq!(view["children"][0]["children"][0]["userId"], "203");
+    settings_model::set("plugins.ShowMeYourName.hideDefaultAtSign", true);
+    rig.builtin("ShowMeYourName");
+    let view = rig.message_accessory(
+        "MentionAvatars",
+        11,
+        24,
+        json!({"content":"<@205> <@&206>","mentions":[{"id":"205","username":"Bob"}]}),
+    );
+    assert_eq!(view["children"][0]["children"][1]["text"], "Bob");
+    assert_eq!(view["children"][1]["children"][1]["text"], "@206");
 }
 
 #[test]
