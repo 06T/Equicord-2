@@ -19699,8 +19699,10 @@ fn music_controls_copy_full_track_details_and_adjust_tidal_volume() {
             ...equicord,
             native: {...equicord.native,showToast(){},setExternalMusicState(){},setMusicLyrics(){},
                 getSpotifyState: () => null,
+                openExternal: url => equicord.storage.set("links",[...equicord.storage.get("links",[]),url]),
                 copyToClipboard: text => {equicord.storage.set("copied",text);return true;}
             },
+            stores: {...equicord.stores,status:()=>({activities:[{name:"Spotify",type:2,sync_id:"abc",metadata:{album_id:"xyz",artist_ids:["def"]}}]})},
             localSocket: {...equicord.localSocket,connectWs: (_,events) => {
                 Promise.resolve().then(() => {
                     events.onOpen();
@@ -19715,6 +19717,8 @@ fn music_controls_copy_full_track_details_and_adjust_tidal_volume() {
                     options.onAction("Track");
                     options.onAction("volume","55");
                     options.onAction("volume","101");
+                    options.onAction("openArtist");
+                    options.onAction("openAlbum");
                 });
                 return {close:options.onClose};
             }}}
@@ -19731,6 +19735,24 @@ fn music_controls_copy_full_track_details_and_adjust_tidal_volume() {
     assert_valid_ui_node(&data["body"], plugin);
     assert_eq!(data["body"]["children"][5]["value"], 72);
     assert_eq!(data["action"], json!({"action":"volume","volume":55}));
+    for id in ["old", "abc"] {
+        rig.after("equicord:music-info",&json!({"service":"Spotify","title":"Song","artist":"Artist","album":"Album","link":format!("https://open.spotify.com/track/{id}")}).to_string());
+        rig.pump();
+        let data = rig.storage(plugin);
+        assert_valid_ui_node(&data["body"], plugin);
+        if id == "old" {
+            assert!(data["links"].is_null());
+        } else {
+            assert_eq!(data["body"]["children"][1]["children"][1]["action"], "openArtist");
+            assert_eq!(
+                data["links"],
+                json!([
+                    "https://open.spotify.com/artist/def",
+                    "https://open.spotify.com/album/xyz"
+                ])
+            );
+        }
+    }
     rig.disable(plugin);
     for key in ["enabled", "showTidalControls", "showTidalLyrics", "showSpotifyLyrics"] {
         settings_model::remove(&format!("plugins.{plugin}.{key}"));
