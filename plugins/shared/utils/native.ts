@@ -4,6 +4,7 @@ export const openChannel = equicord.native.openChannel?.bind(equicord.native);
 export const openUserProfile = equicord.native.openUserProfile?.bind(equicord.native);
 export const openAccountPanelProfile = equicord.native.openAccountPanelProfile?.bind(equicord.native);
 export const anonymisedUploads = equicord.native.anonymisedUploads?.bind(equicord.native);
+export const mediaHoverBlur = equicord.native.mediaHoverBlur?.bind(equicord.native);
 export const selfVideo = equicord.native.selfVideo?.bind(equicord.native);
 export const toggleSelfVideo = equicord.native.toggleSelfVideo?.bind(equicord.native);
 export const showToast = equicord.native.showToast?.bind(equicord.native);

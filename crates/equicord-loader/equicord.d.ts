@@ -844,6 +844,7 @@ declare namespace Equicord {
         openAccountPanelProfile?(guildId: string | null, trigger: { x: number; y: number; width: number; height: number; }): boolean;
         /** Whether the anonymise button is on for each upload the composer shows, in the order the message sends them. */
         anonymisedUploads?(): boolean[];
+        mediaHoverBlur?(): boolean;
         /** Whether your camera is on, null before Phoenix has a voice client. */
         selfVideo?(): boolean | null;
         /** Turns your camera on or off the way Phoenix's Toggle Camera keybind does. False when it can't. */

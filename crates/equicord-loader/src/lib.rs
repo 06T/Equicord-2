@@ -272,7 +272,6 @@ fn on_attach() {
         status.push(patches::instant_screenshare::install(host));
         #[cfg(any(target_os = "macos", target_arch = "aarch64"))]
         status.push(patches::middle_click_tweaks::install_keyboard(host));
-        status.push(patches::blur_nsfw::install(host));
         status.push(patches::better_gif_picker::install(host));
         status.push(patches::better_plus_reacts::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
@@ -383,6 +382,9 @@ fn on_attach() {
             Ok(()) => "surface classes: native inline style resolver installed".to_owned(),
             Err(error) => format!("surface classes: native inline style resolver unavailable, {error}"),
         });
+    }
+    if let Some(image) = &host {
+        status.push(patches::blur_nsfw::install(image));
     }
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     if let (Some(host), Some(Ok(_))) = (&host, &settings) {

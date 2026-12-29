@@ -65,7 +65,7 @@ pub(super) fn uses_native_collapse_layout(id: &str) -> bool {
     sidebar_width_probe::uses_native_width(id) || (id == "channel-header" && header_cache::available())
 }
 
-pub(super) fn uses_native_collapse_hover() -> bool {
+pub(crate) fn uses_native_collapse_hover() -> bool {
     surface_input::can_read_window_pointer()
 }
 

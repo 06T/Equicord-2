@@ -4574,6 +4574,23 @@ fn text_replace_applies_string_regex_scopes_and_exempt_channels() {
 }
 
 #[test]
+fn blur_nsfw_native_hover_keeps_attachment_names() {
+    let mut rig = Rig::new();
+    plugins::natives::register("mediaHoverBlur", |_| Ok(json!(true)));
+    rig.builtin("BlurNSFW");
+    plugins::natives::register("mediaHoverBlur", |_| Ok(json!(false)));
+    let all = "plugins.BlurNSFW.blurAllChannels";
+    settings_model::set(all, true);
+    rig.engine.handle(Task::Setting(all.to_owned()));
+    let message = r#"{"channel_id":"101","attachments":[{"filename":"photo.jpg"},{"filename":"SPOILER_video.mp4"}]}"#;
+    for event in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
+        assert!(matches!(rig.before(event, message), Some(Verdict::Pass)));
+    }
+    settings_model::remove(all);
+    rig.disable("BlurNSFW");
+}
+
+#[test]
 fn blur_nsfw_uses_the_destination_thread_for_forwarded_media() {
     use crate::api::state;
     let mut rig = Rig::new();
