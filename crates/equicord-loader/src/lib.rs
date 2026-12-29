@@ -289,6 +289,8 @@ fn on_attach() {
         #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
         status.push(patches::channel_tabs::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
+        status.push(patches::content_warning::install(host));
+        #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::clips_enhancements::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::clip_experiments::install(host));

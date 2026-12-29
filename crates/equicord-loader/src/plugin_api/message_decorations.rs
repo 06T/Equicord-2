@@ -1115,7 +1115,7 @@ fn render_edit_history_lines(g: &Gpui, history: &crate::api::state::MessageRowOv
 
 /// Wrap an `AnyElement` inside a collapsed 0x0 `overflow: Hidden` / `opacity: 0` `Div`
 /// so GPUI retains ownership and drops its `Rc<ArenaCell>` cleanly instead of leaking it.
-fn hidden_wrapper(g: &Gpui, orig: [u64; 4]) -> gpui::Div {
+pub(super) fn hidden_wrapper(g: &Gpui, orig: [u64; 4]) -> gpui::Div {
     let wrap = g.style(g.div(), |style| {
         style.px::<2>(style.layout.size, 0.0);
         style.px::<2>(style.layout.min_size, 0.0);
@@ -1576,7 +1576,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
     });
     if let Display::Cover { key, click } = warning {
         let g = Gpui;
-        let cover = content_warning::cover(&g, hidden_wrapper(&g, orig), row_msg_id, key, click);
+        let cover = content_warning::cover(&g, orig, row_msg_id, key, click);
         g.into_any(cover, out.cast());
         return;
     }
