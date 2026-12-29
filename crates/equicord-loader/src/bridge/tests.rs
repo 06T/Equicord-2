@@ -30541,6 +30541,20 @@ fn platform_indicators_appear_in_chat_once_the_presence_arrives() {
         rig.pump();
         assert_eq!(icons(row), [json!(icon)]);
     }
+    rig.after(
+        "PRESENCES_REPLACE",
+        &json!([{"user_id":FRIEND.1,"status":"offline"}]).to_string(),
+    );
+    icons(FRIEND);
+    rig.pump();
+    assert!(icons(FRIEND).is_empty());
+    rig.after(
+        "GUILD_MEMBERS_CHUNK",
+        &json!({"presences":[{"user_id":FRIEND.1,"status":"idle","client_status":{"web":"idle"}}]}).to_string(),
+    );
+    icons(FRIEND);
+    rig.pump();
+    assert_eq!(icons(FRIEND), [json!("equicord/platform/web.svg")]);
     let offline = json!({"user":{"id":FRIEND.1},"status":"offline"}).to_string();
     crate::api::state::ingest("PRESENCE_UPDATE", &offline);
     rig.after("PRESENCE_UPDATE", &offline);
