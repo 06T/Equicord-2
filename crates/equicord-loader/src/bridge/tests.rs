@@ -10734,6 +10734,65 @@ fn show_hidden_things_displays_cached_details_without_changing_roles() {
 }
 
 #[test]
+fn better_poll_details_tracks_votes_once_and_preserves_final_results() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("READY", r#"{"user":{"id":"100"}}"#);
+    rig.builtin("BetterPollDetails");
+    state::ingest(
+        "MESSAGE_CREATE",
+        &json!({
+            "id":"2","channel_id":"1","poll":{
+                "answers":[{"answer_id":1,"poll_media":{"text":"Yes"}}],
+                "results":{"answer_counts":[{"id":1,"count":2,"me_voted":false}]}
+            }
+        })
+        .to_string(),
+    );
+    let vote = r#"{"channel_id":"1","message_id":"2","answer_id":1,"user_id":"100"}"#;
+    for (event, count, me) in [
+        ("MESSAGE_POLL_VOTE_ADD", 3, true),
+        ("MESSAGE_POLL_VOTE_REMOVE", 2, false),
+    ] {
+        for _ in 0..2 {
+            rig.after(event, vote);
+            rig.pump();
+            let message = state::query("message", "1", "2");
+            assert_eq!(
+                message["poll"]["results"]["answer_counts"],
+                json!([{"id":1,"count":count,"me_voted":me}])
+            );
+            assert_eq!(message["poll"]["answers"][0]["poll_media"]["text"], "Yes");
+        }
+    }
+    rig.after(
+        "MESSAGE_POLL_VOTE_ADD",
+        r#"{"channel_id":"1","message_id":"2","answer_id":77,"user_id":"200"}"#,
+    );
+    rig.pump();
+    let mut final_message = state::query("message", "1", "2");
+    assert_eq!(
+        final_message["poll"]["results"]["answer_counts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    final_message["poll"]["results"]["is_finalized"] = json!(true);
+    state::ingest("MESSAGE_UPDATE", &final_message.to_string());
+    rig.after("MESSAGE_POLL_VOTE_ADD", vote);
+    rig.pump();
+    assert_eq!(
+        state::query("message", "1", "2")["poll"],
+        final_message["poll"]
+    );
+    rig.disable("BetterPollDetails");
+    state::reset();
+}
+
+#[test]
 fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
     let mut rig = Rig::new();
 
