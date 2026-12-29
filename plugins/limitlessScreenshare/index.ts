@@ -61,6 +61,10 @@ function setPresets(isResolution: boolean, next: Preset[]): void {
     else settings.store.fpss = sorted;
 }
 
+function parsePreset(value: string) {
+    return /^\d+$/.test(value) ? Number(value) : NaN;
+}
+
 function renderPresetEditor(isResolution: boolean): Equicord.UiNode {
     const list = getPresets(isResolution);
     const prefix = isResolution ? "res" : "fps";
@@ -68,7 +72,7 @@ function renderPresetEditor(isResolution: boolean): Equicord.UiNode {
     const min = isResolution ? MIN_RESOLUTION : MIN_FPS;
     const suffix = isResolution ? "p" : "fps";
 
-    const parsed = Number(pending);
+    const parsed = parsePreset(pending);
     const rows: Equicord.UiNode[] = list.map(preset => ({
         type: "row",
         gap: 6,
@@ -125,7 +129,6 @@ function handlePresetAction(isResolution: boolean, action: string, value?: strin
     const suffix = isResolution ? "p" : "fps";
 
     if (action === "input") {
-        if (value && /\D/.test(value)) return;
         if (isResolution) pendingResInput = value ?? "";
         else pendingFpsInput = value ?? "";
         return;
@@ -133,7 +136,7 @@ function handlePresetAction(isResolution: boolean, action: string, value?: strin
 
     if (action === "add") {
         const raw = isResolution ? pendingResInput : pendingFpsInput;
-        const parsed = Number(raw);
+        const parsed = parsePreset(raw);
         if (!Number.isSafeInteger(parsed) || parsed < min) {
             showToast?.(`Value must be >= ${min}${suffix}`, "warning");
             return;
@@ -213,7 +216,7 @@ const settings = definePluginSettings({
 
 definePlugin({
     name: "LimitlessScreenshare",
-    description: "Adds a slider for screenshare resolution and fps.",
+    description: "Manage screenshare resolution and FPS presets.",
     tags: ["Utility", "Voice"],
     authors: [EquicordDevs.KawaiianPizza],
     settings,

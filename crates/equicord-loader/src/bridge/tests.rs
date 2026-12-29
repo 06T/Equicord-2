@@ -22778,7 +22778,8 @@ fn limitless_screenshare_validates_and_sorts_presets() {
         ("fpsComponent", "0", "45", "45fps"),
     ] {
         let initial = rig.render_ui(plugin, component).unwrap();
-        for value in [invalid, "-5", "1.5", "9007199254740993", valid] {
+        rig.ui_action(plugin, component, "input", Some(valid));
+        for value in ["5e2", "0x100", invalid, "-5", "1.5", "9007199254740993", valid] {
             rig.ui_action(plugin, component, "input", Some(value));
             let ui = rig.render_ui(plugin, component).unwrap();
             assert_eq!(
