@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 245 are partial, 15 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 246 are partial, 14 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -190,6 +190,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noMaskedUrlPaste | On x64 a single HTTP or HTTPS link replaces selected chat text through the plain paste path. Preserves authored Markdown. Needs live confirmation and arm64 editor support. |
 | noMiddleClickPaste | Included only in Linux builds. Cancels middle button release like upstream. Needs live verification of primary selection paste timing. |
 | noMosaic | The native layout stacks attachments and limits their widths to the chat column. The inlineVideo option is unused. |
+| noOnboardingDelay | Sets the native welcome timer to zero and restores three seconds when disabled. The Windows, Linux and macOS locators pass offline. Live welcome screen timing remains unverified. |
 | noPendingCount | Hides friend and message request badges independently on Windows and Linux x64 without removing requests. Needs live checks and arm64 support. Premium offer filtering still suppresses the offers themselves. |
 | noProfileThemes | Filters gateway themes and hides other users' theme colors in cached profile responses read by plugins. The native profile renderer still needs a patch. |
 | noReplyMention | checks listed users and roles from member events, merged members and cached messages at send time. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
@@ -300,7 +301,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | fullVcPfp | Native QuickCSS targets call tile avatars and their image corners. Full tile coverage needs a visual check. No high-resolution image replacement or speaking avatar variant. |
 | instantScreenshare | Voice join uses native mute and deafen controls. A configurable in-app shortcut requests a stream or stops the current user's stream. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
-| noOnboardingDelay | only web class CSS that zeroes animations, unclear it has any effect on Phoenix; the onboarding delay itself is not skipped |
 | openInApp | The native and plugin URL openers convert direct HTTPS links for all seven services. Unit tests cover service toggles and unsupported inputs. The Stable 2.0.102170 survey located the Phoenix opener. Check actual app launches and connected accounts. Short links remain unresolved. |
 | petpet | Windows Stable 2.0.102170 shows User, URL and Image in chat. Settings offer 64, 128 or 256 px, 20, 50 or 100 ms per frame and a server avatar preference. Typed flags override these defaults. Enter after /petpet dismisses slash suggestions, User uses native mentions and a pasted HTTPS URL works directly. Both generated GIFs and the tester manually sent them. Check smaller composer widths. Hand frames require network access. |
 | profileSets | Toolbox and profile action manage local Main and Server presets with cached text and colors, JSON transfer, ordering and confirmed removal. Mock CRUD and account switching passed. Stable 2.0.102170 switched between Main and Server in both directions. Pending editor integration, media and cosmetic capture, settings tab and Stable checks remain open. |
