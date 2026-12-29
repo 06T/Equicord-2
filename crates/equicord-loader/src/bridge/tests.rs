@@ -10790,12 +10790,17 @@ fn rest_and_command_batch3_stop_auto_unread_status_presets_read_all_unsuppress_p
     let footer = rig.message_accessory("BetterForwards", 2, 8, forwarded.clone());
     let server = &footer["children"][0];
     assert_eq!(server["action"], "server:101");
-    assert_eq!(server["label"], "Source");
-    assert!(server["image"].as_str().unwrap().contains("a_test.gif"));
+    assert_eq!(server["children"][1]["text"], "Source");
+    assert!(server["children"][0]["src"].as_str().unwrap().contains("a_test.gif"));
+    assert_eq!(server["children"][2]["icon"], "icons/ChevronSmallRight.svg");
     let source = &footer["children"][1];
     assert_eq!(source["action"], "101:9001:1200000000000000000");
-    assert_eq!(source["children"][0]["text"], "#nsfw");
-    assert!(source["children"][1]["text"].as_str().unwrap().contains("2024"));
+    assert_eq!(source["children"][0]["icon"], "icons/Text.svg");
+    assert_eq!(source["children"][1]["text"], "nsfw");
+    assert_eq!(source["children"][2]["icon"], "icons/ChevronSmallRight.svg");
+    let timestamp = &footer["children"][2];
+    assert!(timestamp["text"].as_str().unwrap().contains("2024"));
+    assert!(timestamp.get("action").is_none());
     rig.after(
         "equicord:extension-action",
         &json!({"owner":"BetterForwards","slot":"message_accessory","id":"BetterForwards","action":server["action"]})
@@ -10814,8 +10819,8 @@ fn rest_and_command_batch3_stop_auto_unread_status_presets_read_all_unsuppress_p
         r#"{"id":"3","guild_id":"101","type":0,"name":"other"}"#,
     );
     let footer = rig.message_accessory("BetterForwards", 3, 9, forwarded);
-    assert_eq!(footer["children"].as_array().unwrap().len(), 1);
-    assert_eq!(footer["children"][0]["children"][0]["text"], "#nsfw");
+    assert_eq!(footer["children"].as_array().unwrap().len(), 2);
+    assert_eq!(footer["children"][0]["children"][1]["text"], "nsfw");
     rig.disable("BetterForwards");
     crate::api::state::reset();
 }
@@ -10831,6 +10836,29 @@ fn better_forwards_shows_private_channel_icons_and_names() {
         r#"{"user":{"id":"1"},"users":[{"id":"8","username":"Ava","avatar":"a_pic"}],"relationships":[{"id":"8","type":1,"nickname":"Av"}]}"#,
     );
     rig.builtin("BetterForwards");
+    state::ingest("GUILD_CREATE", r#"{"id":"100","name":"Cat's Club"}"#);
+    let footer = rig.message_accessory(
+        "BetterForwards",
+        2,
+        6,
+        json!({"message_reference":{"type":1,"guild_id":"100","channel_id":"24","message_id":"1200000000000000000"}}),
+    );
+    assert_eq!(footer["children"][0]["children"][0]["text"], "CC");
+    assert_eq!(footer["children"][1]["children"][1]["text"], "unknown channel");
+    for (kind, icon) in [(2, "VoiceNormal"), (5, "Announcements"), (11, "Thread"), (15, "Forum")] {
+        let channel = json!({"id":"24","guild_id":"100","name":"events","type":kind});
+        state::ingest("CHANNEL_CREATE", &channel.to_string());
+        let footer = rig.message_accessory(
+            "BetterForwards",
+            24,
+            kind,
+            json!({
+                "guild_id":"100",
+                "message_reference":{"type":1,"guild_id":"100","channel_id":"24","message_id":"1200000000000000000"}
+            }),
+        );
+        assert_eq!(footer["children"][0]["children"][0]["icon"], format!("icons/{icon}.svg"));
+    }
     for (channel, label, image) in [
         (
             json!({"id":"21","type":1,"recipient_ids":["8"]}),
