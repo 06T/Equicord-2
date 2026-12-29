@@ -20258,10 +20258,15 @@ fn reply_timestamp_uses_the_original_message_and_skips_deleted_targets() {
         (91, Some(original), "[11:12]"),
         (92, None, "[11:12]"),
         (93, Some(Value::Null), ""),
+        (94, Some(json!({"timestamp":"2026-01-01T11:12:13","deleted":true})), ""),
+        (95, None, ""),
     ] {
         let mut message = json!({"id":id.to_string(),"channel_id":"23","type":19,"timestamp":"2026-01-01T12:00:00","message_reference":{"message_id":"90"}});
         if let Some(source) = source {
             message["referenced_message"] = source;
+        }
+        if id == 95 {
+            message["message_reference"]["type"] = json!(1);
         }
         crate::api::state::ingest("MESSAGE_CREATE", &message.to_string());
         let slot = "message_decoration";
@@ -20271,7 +20276,7 @@ fn reply_timestamp_uses_the_original_message_and_skips_deleted_targets() {
         if time.is_empty() {
             assert!(nodes.is_empty());
         } else {
-            assert_eq!(nodes[0].meta["node"]["children"][1]["text"], time);
+            assert_eq!(nodes[0].meta["node"]["text"], time);
         }
     }
     crate::api::state::reset();
