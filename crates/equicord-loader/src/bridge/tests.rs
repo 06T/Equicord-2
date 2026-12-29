@@ -21175,6 +21175,71 @@ fn better_youtube_embeds_updates_history_and_keeps_each_description() {
 }
 
 #[test]
+fn call_timer_uses_the_voice_guild_color_and_exact_join_time() {
+    use crate::api::{state, styles};
+    use crate::plugin_api::member_list_decorators::{Row, for_row};
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("READY", r#"{"user":{"id":"10","username":"me"}}"#);
+    for guild in ["55", "66"] {
+        state::ingest(
+            "GUILD_CREATE",
+            &json!({"id":guild,"roles":[
+                {"id":"1","position":1,"color":255},
+                {"id":"2","position":2,"colors":{"primary_color":65280}},
+                {"id":"3","position":3,"color":0}
+            ]})
+            .to_string(),
+        );
+    }
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        - 3665;
+    state::ingest("VOICE_STATE_UPDATE", &json!({
+        "guild_id":"55","user_id":"10","channel_id":"20","connected_at":since,"member":{"roles":["3","2","1"]}
+    }).to_string());
+    let keys = [
+        "allCallTimers",
+        "showWithoutHover",
+        "showRoleColor",
+        "trackSelf",
+    ];
+    for key in keys {
+        settings_model::set(&format!("plugins.CallTimer.{key}"), true);
+    }
+    rig.builtin("CallTimer");
+    let green = styles::parse_css_color("#00ff00").unwrap().0;
+    for guild in [55, 66] {
+        let row = Row::Member {
+            guild,
+            user: 10,
+            owner: false,
+        };
+        for_row(row);
+        rig.after(
+            "equicord:member-decorators",
+            &json!({
+                "rows":[{"type":"guild","guildId":guild.to_string(),"userId":"10","isOwner":false}]
+            })
+            .to_string(),
+        );
+        let shown = for_row(row);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].text.as_deref(), Some("01:01"));
+        assert_eq!(shown[0].tooltip.as_deref(), Some("In voice for 01:01"));
+        assert_eq!(shown[0].color == green, guild == 55);
+    }
+    rig.disable("CallTimer");
+    for key in keys {
+        settings_model::remove(&format!("plugins.CallTimer.{key}"));
+    }
+    state::reset();
+}
+
+#[test]
 fn call_timer_tracks_the_active_voice_session() {
     let mut rig = Rig::new();
     use crate::api::state;
