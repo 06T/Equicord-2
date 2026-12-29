@@ -11075,19 +11075,40 @@ fn rich_magnet_links_open_only_the_selected_topic() {
         settings_model::put("test.magnet", args[0].clone());
         Ok(Value::Null)
     });
-    rig.builtin("RichMagnetLinks");
-    let expected = "magnet:?dn=C%2B%2B+100%25&xt=urn:btih:abc&tr=udp://example.org";
+    settings_model::set("plugins.RichMagnetLinks.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name RichMagnetLinks\n"))
+        .unwrap();
+    rig.load(
+        "RichMagnetLinks",
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({...equicord, ui:{...equicord.ui, modals:{...equicord.ui.modals, confirm(options) {
+                equicord.storage.set("asked", options.body);
+                equicord.gateway.on("test:confirm", () => options.onConfirm());
+            }}}});
+            "#,
+        ]
+        .concat(),
+    );
+    let expected =
+        "magnet:?dn=C%2B%2B+100%25&xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp://example.org";
+    let first = "magnet:?xt=urn:btih:ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     let frame = rig.message_accessory(
         "RichMagnetLinks",
         88,
         99,
         json!({
-            "content":format!("magnet:?dn=invalid magnet:?xt=urn:btih:def <{expected}>")
+            "content":format!("magnet:?dn=invalid magnet:?xt=urn:btih:def {first} <{expected}>")
         }),
     );
     let links = frame["children"].as_array().unwrap();
     assert_eq!(links.len(), 2);
-    assert_eq!(links[1]["children"][1]["text"], "C++ 100%");
+    assert_eq!(links[0]["action"], first);
+    assert_eq!(links[1]["label"], "C++ 100%");
     assert_eq!(settings_model::value("test.magnet"), None);
     rig.after(
         "equicord:extension-action",
@@ -11097,6 +11118,14 @@ fn rich_magnet_links_open_only_the_selected_topic() {
         })
         .to_string(),
     );
+    assert_eq!(settings_model::value("test.magnet"), None);
+    assert!(
+        rig.storage("RichMagnetLinks")["asked"]
+            .as_str()
+            .unwrap()
+            .contains("C++ 100%")
+    );
+    rig.after("test:confirm", "{}");
     assert_eq!(settings_model::value("test.magnet"), Some(json!(expected)));
     settings_model::remove("test.magnet");
 }
