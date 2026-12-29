@@ -20584,6 +20584,50 @@ fn draft_navigator_refreshes_channel_names_and_closes_on_account_switch() {
 }
 
 #[test]
+fn edit_users_updates_merged_members_and_incremental_sidebar_rows() {
+    let mut rig = Rig::new();
+    let key = "plugins.EditUsers.users";
+    settings_model::put(
+        key,
+        json!({"848339671629299742":{"username":"Alias","flags":8}}),
+    );
+    rig.builtin("EditUsers");
+    for event in ["READY", "READY_SUPPLEMENTAL"] {
+        let data = json!({"merged_members":[[
+            {"user_id":"848339671629299742","nick":"old","avatar":"server"},
+            {"user_id":"1","nick":"nobody"}
+        ]]});
+        let Some(Verdict::Replace(out)) = rig.before(event, &data.to_string()) else {
+            panic!("{event}")
+        };
+        let result = serde_json::from_str::<Value>(&out).unwrap();
+        assert_eq!(
+            result["merged_members"][0][0],
+            json!({"user_id":"848339671629299742","nick":"Alias","avatar":null})
+        );
+        assert_eq!(result["merged_members"][0][1], data["merged_members"][0][1]);
+    }
+    let member = json!({"member":{"user":{"id":"848339671629299742","username":"thororen"}}});
+    let data = json!({"ops":[
+        {"op":"SYNC","items":[{"group":{"id":"online"}},member]},
+        {"op":"UPDATE","item":member}
+    ]});
+    let Some(Verdict::Replace(out)) = rig.before("GUILD_MEMBER_LIST_UPDATE", &data.to_string())
+    else {
+        panic!("member rows")
+    };
+    let result = serde_json::from_str::<Value>(&out).unwrap();
+    let ops = &result["ops"];
+    assert_eq!(ops[0]["items"][0], data["ops"][0]["items"][0]);
+    for row in [&ops[0]["items"][1], &ops[1]["item"]] {
+        assert_eq!(row["member"]["user"]["global_name"], "Alias");
+        assert_eq!(row["member"]["nick"], "Alias");
+    }
+    rig.disable("EditUsers");
+    settings_model::remove(key);
+}
+
+#[test]
 fn edit_users_passes_avatar_preferences_and_both_decoration_formats_to_member_rows() {
     let mut rig = Rig::new();
     let plugin = "EditUsers";
