@@ -11643,9 +11643,15 @@ fn copy_status_urls_matches_the_activity_and_original_button_index() {
     rig.after("test:press", r#"{"nativeId":"activity-button-test-app-0"}"#);
     rig.pump();
     assert_eq!(rig.storage(plugin)["handled"], true);
-    assert_eq!(rig.storage(plugin)["copies"], json!(["https://example.org/first"]));
+    assert_eq!(
+        rig.storage(plugin)["copies"],
+        json!(["https://example.org/first"])
+    );
     assert!(rig.storage(plugin)["request"].is_null());
-    rig.after("test:press", r#"{"nativeId":"mh.kactivity-button-test-app-1.0"}"#);
+    rig.after(
+        "test:press",
+        r#"{"nativeId":"mh.kactivity-button-test-app-1.0"}"#,
+    );
     rig.pump();
     assert_eq!(
         rig.storage(plugin)["request"],
@@ -11667,7 +11673,8 @@ fn copy_status_urls_matches_the_activity_and_original_button_index() {
         "navId":"activity-context","navIds":["activity-context"],"activityId":"other",
         "children":[[{"id":"copy-activity-id","native":0}]]
     });
-    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
+    let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string())
+    else {
         panic!("missing activity menu");
     };
     assert!(data.contains("copy-status-url"));
@@ -11677,7 +11684,32 @@ fn copy_status_urls_matches_the_activity_and_original_button_index() {
         "copy-status-url",
         json!({"target":"activity-context"}),
     );
-    assert_eq!(rig.storage(plugin)["copies"][2], "https://example.org/other");
+    assert_eq!(
+        rig.storage(plugin)["copies"][2],
+        "https://example.org/other"
+    );
+    let profile = json!({
+        "navId":"user-profile-actions","navIds":["user-profile-actions"],"userId":"848339671629299742",
+        "children":[]
+    });
+    let Some(Verdict::Replace(data)) =
+        rig.before("equicord:context-menu-patch", &profile.to_string())
+    else {
+        panic!("missing profile menu");
+    };
+    assert!(data.contains("Second") && !data.contains("example.org"));
+    state::ingest(
+        "PRESENCE_UPDATE",
+        r#"{"user":{"id":"848339671629299742"},"activities":[]}"#,
+    );
+    rig.click(
+        "context_menu",
+        plugin,
+        "copy-status-url-1",
+        json!({"target":"user-profile-actions","userId":"848339671629299742"}),
+    );
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["copies"].as_array().unwrap().len(), 3);
     rig.disable(plugin);
     state::reset();
 }
@@ -13216,8 +13248,8 @@ fn copy_status_urls_lists_only_available_activity_links() {
         "PRESENCE_UPDATE",
         &json!({
             "user": {"id":"200"}, "status":"online",
-            "activities":[{"name":"QA", "buttons":["Listen","Missing","Unsafe","Watch"],
-                "metadata":{"button_urls":["https://example.org/one",null,"file:///ignored","https://example.org/two"]}}]
+            "activities":[{"name":"QA", "buttons":["Listen","Missing","Unsafe","Watch","Credentials"],
+                "metadata":{"button_urls":["https://example.org/one",null,"file:///ignored","https://example.org/two","https://user@example.org"]}}]
         })
         .to_string(),
     );
@@ -13228,7 +13260,7 @@ fn copy_status_urls_lists_only_available_activity_links() {
             panic!("missing activity menu on {nav}");
         };
         assert!(rows.contains("Listen") && rows.contains("Watch"), "{rows}");
-        assert!(!rows.contains("Missing") && !rows.contains("Unsafe") && !rows.contains("example.org"));
+        assert!(!rows.contains("Missing") && !rows.contains("Unsafe") && !rows.contains("Credentials") && !rows.contains("example.org"));
     }
     rig.disable("CopyStatusUrls");
 }
