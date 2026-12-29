@@ -34,7 +34,7 @@ const FONT_WEIGHT: f32 = 500.0;
 
 static NAME_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static DM_TRAMP: AtomicUsize = AtomicUsize::new(0);
-static TOOLTIP: OnceLock<usize> = OnceLock::new();
+pub(crate) static TOOLTIP: OnceLock<usize> = OnceLock::new();
 static ROLE_TAG: OnceLock<usize> = OnceLock::new();
 
 thread_local! {
