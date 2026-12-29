@@ -253,7 +253,7 @@ function registerMenus(): void {
                 if (!context.channelId || !context.messageId) return null;
                 const raw = MessageStore.getMessage(context.channelId, context.messageId);
                 const msg = raw?.message_snapshots?.[0]?.message ?? raw;
-                const emojis = extractMessageEmojis(msg);
+                const emojis = extractMessageEmojis(msg).filter(e => !context.emojiId || e.id === context.emojiId);
                 if (!emojis.length) return null;
                 if (emojis.length === 1) {
                     const [e] = emojis;
@@ -275,46 +275,31 @@ function registerMenus(): void {
     );
 
     if (settings.store.stickerCopyAndOpen) {
-        cleanups.push(
-            addContextMenuItem("message", {
-                icon: "icons/Link.svg",
-                id: "vc-em-msg-copy-sticker",
-                label: "Copy Sticker Link",
+        for (const action of ["copy", "open"]) {
+            const id = `vc-em-msg-${action}-sticker`;
+            cleanups.push(addContextMenuItem("message", {
+                icon: action === "copy" ? "icons/Link.svg" : "icons/LinkExternalSmall.svg",
+                id,
+                label: action === "copy" ? "Copy Sticker Link" : "Open Sticker Link",
                 render(context) {
                     if (!context.channelId || !context.messageId) return null;
                     const raw = MessageStore.getMessage(context.channelId, context.messageId);
                     const msg = raw?.message_snapshots?.[0]?.message ?? raw;
-                    const stickers = extractMessageStickers(msg);
+                    const stickers = extractMessageStickers(msg).filter(s => !context.stickerId || s.id === context.stickerId);
                     if (!stickers.length) return null;
-                    const first = stickers[0];
-                    return {
+                    const children = stickers.map(sticker => ({
+                        id: `${id}-${sticker.id}`,
+                        label: sticker.name,
                         onClick() {
-                            if (copyToClipboard?.(formatStickerUrl(first.id, first.formatType))) {
-                                showToast?.("Link copied!", "success");
-                            }
+                            const url = formatStickerUrl(sticker.id, sticker.formatType);
+                            if (action === "open") openExternal?.(url);
+                            else if (copyToClipboard?.(url)) showToast?.("Link copied!", "success");
                         },
-                    };
+                    }));
+                    return children.length === 1 ? { onClick: children[0].onClick } : { children };
                 },
-            }),
-            addContextMenuItem("message", {
-                icon: "icons/LinkExternalSmall.svg",
-                id: "vc-em-msg-open-sticker",
-                label: "Open Sticker Link",
-                render(context) {
-                    if (!context.channelId || !context.messageId) return null;
-                    const raw = MessageStore.getMessage(context.channelId, context.messageId);
-                    const msg = raw?.message_snapshots?.[0]?.message ?? raw;
-                    const stickers = extractMessageStickers(msg);
-                    if (!stickers.length) return null;
-                    const first = stickers[0];
-                    return {
-                        onClick() {
-                            openExternal?.(formatStickerUrl(first.id, first.formatType));
-                        },
-                    };
-                },
-            }),
-        );
+            }));
+        }
     }
 
     for (const nav of ["message", "image-context"]) {

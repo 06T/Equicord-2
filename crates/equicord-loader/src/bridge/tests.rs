@@ -23403,6 +23403,49 @@ fn expression_manager_only_offers_the_selected_image_or_emoji() {
     let plugin = "ExpressionManager";
     rig.builtin(plugin);
     let rest = rig.record_rest();
+    crate::api::state::ingest("MESSAGE_CREATE", &json!({
+        "id":"223","channel_id":"111","message_snapshots":[{"message":{
+            "content":"<:one:111111111111111111> <:two:222222222222222222>",
+            "sticker_items":[{"id":"7","name":"Sky","format_type":1},{"id":"8","name":"Rain","format_type":4},{"id":"9","name":"Hidden","format_type":3}]
+        }}]
+    }).to_string());
+    for id in [
+        "vc-em-msg-copy-sticker",
+        "vc-em-msg-open-sticker",
+        "vc-em-msg-clone-emoji",
+    ] {
+        let emoji = id.ends_with("emoji");
+        let field = if emoji { "emojiId" } else { "stickerId" };
+        let selected = if emoji { "222222222222222222" } else { "8" };
+        for target in [None, Some(selected), Some("9")] {
+            let menu = json!({
+                "navId":"message","channelId":"111","messageId":"223",(field):target,
+                "rows":[{"owner":plugin,"target":"message","id":id}],"answers":{}
+            });
+            let Some(Verdict::Replace(data)) = rig.before(
+                crate::plugin_api::context_menu::OPEN_EVENT,
+                &menu.to_string(),
+            ) else {
+                panic!("{id}")
+            };
+            let answer = &serde_json::from_str::<Value>(&data).unwrap()["answers"][plugin][id];
+            if target.is_none() {
+                let choices = answer["children"].as_array().unwrap();
+                assert_eq!(choices.len(), 2);
+                assert_eq!(choices[1]["label"], if emoji { ":two:" } else { "Rain" });
+            } else if target == Some(selected) {
+                assert!(
+                    answer.is_object() && answer["children"].is_null(),
+                    "{answer}"
+                );
+                if emoji {
+                    assert_eq!(answer["label"], "Clone :two:");
+                }
+            } else {
+                assert!(answer.is_null(), "{answer}");
+            }
+        }
+    }
     let upload = "vc-em-upload-as-emoji";
     let clone = "vc-em-clone";
     for (nav, id, field, value, message, visible) in [
@@ -23419,8 +23462,10 @@ fn expression_manager_only_offers_the_selected_image_or_emoji() {
             "navId":nav, "channelId":"111", "messageId":message, (field):value,
             "rows":[{"owner":plugin,"target":nav,"id":id}], "answers":{}
         });
-        let Some(Verdict::Replace(data)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string())
-        else {
+        let Some(Verdict::Replace(data)) = rig.before(
+            crate::plugin_api::context_menu::OPEN_EVENT,
+            &menu.to_string(),
+        ) else {
             panic!("missing menu response");
         };
         let answer = &serde_json::from_str::<Value>(&data).unwrap()["answers"][plugin][id];
