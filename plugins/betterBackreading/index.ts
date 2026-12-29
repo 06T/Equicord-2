@@ -178,10 +178,15 @@ definePlugin({
 
     onBeforeRestRequest(request) {
         if (settings.store.useDiscordMessageCount || request.method !== "GET") return;
-        if (!/^\/channels\/\d+\/messages\?/.test(request.url)) return;
+        const [path, query] = request.url.split("?", 2);
+        if (!/^\/channels\/\d+\/messages$/.test(path)) return;
         const count = Number(settings.store.messageCount);
         if (!Number.isInteger(count) || count < 30 || count > 100) return;
-        request.url = request.url.replace(/([?&]limit=)\d+(?=&|$)/, (_, prefix) => prefix + count);
+        const params = new URLSearchParams(query);
+        const limit = params.get("limit");
+        if (limit !== null && (!/^\d+$/.test(limit) || Number(limit) <= 1)) return;
+        params.set("limit", String(count));
+        request.url = path + "?" + params;
     },
 
     start() {

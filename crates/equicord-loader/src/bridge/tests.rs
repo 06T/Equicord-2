@@ -21171,6 +21171,22 @@ fn better_backreading_selects_the_opening_mode_and_limits_only_history_requests(
         Some(json!("bottom"))
     );
     for (method, url, expected) in [
+        ("GET", "/channels/100/messages", "/channels/100/messages?limit=65"),
+        (
+            "GET",
+            "/channels/100/messages?before=20",
+            "/channels/100/messages?before=20&limit=65",
+        ),
+        (
+            "GET",
+            "/channels/100/messages?limit=1&around=42",
+            "/channels/100/messages?limit=1&around=42",
+        ),
+        (
+            "GET",
+            "/channels/100/messages?after=42&limit=",
+            "/channels/100/messages?after=42&limit=",
+        ),
         (
             "GET",
             "/channels/100/messages?before=20&limit=50&after=1",
