@@ -17796,6 +17796,71 @@ fn batch7_rest_and_navigation_plugins_husk_dms_and_newplugins() {
 }
 
 #[test]
+fn orbolay_refreshes_voice_members_after_ready_and_clears_departed_channels() {
+    use crate::api::state;
+    let mut rig = Rig::new();
+    let plugin = "OrbolayBridge";
+    state::reset();
+    settings_model::set("plugins.OrbolayBridge.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name OrbolayBridge\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            native:{...equicord.native,showToast(){}},
+            localSocket:{...equicord.localSocket,connectWs: (_,events) => {
+                Promise.resolve().then(() => events.onOpen());
+                return {close(){},send(payload) {
+                    if (payload.cmd === "CHANNEL_JOINED" || payload.cmd === "CHANNEL_LEFT")
+                        equicord.storage.set("voice",[...equicord.storage.get("voice",[]),payload]);
+                }};
+            }}
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    let user = json!({"id":"848339671629299742","username":"thororen"});
+    let ready = json!({"user":user,"guilds":[{"id":"500","voice_states":[
+        {"user_id":user["id"],"channel_id":"600","self_mute":true},
+        {"user_id":"1","channel_id":"600","member":{"nick":"Example","user":{"id":"1","username":"nobody"}}}
+    ]}]})
+    .to_string();
+    state::ingest("READY", &ready);
+    rig.after("READY", &ready);
+    rig.pump();
+    let voice = rig.storage(plugin)["voice"].clone();
+    assert_eq!(voice[0]["cmd"], "CHANNEL_JOINED");
+    let members = voice[0]["states"].as_array().unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(
+        members
+            .iter()
+            .any(|state| state["userId"] == "1" && state["username"] == "Example")
+    );
+    assert!(
+        members
+            .iter()
+            .any(|state| state["userId"] == user["id"] && state["mute"] == true)
+    );
+    let empty = json!({"user":user,"guilds":[]}).to_string();
+    state::ingest("READY", &empty);
+    rig.after("READY", &empty);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["voice"][1]["cmd"], "CHANNEL_LEFT");
+    rig.disable(plugin);
+    state::reset();
+}
+
+#[test]
 fn mpv_popover_picks_only_current_discord_videos() {
     use crate::api::state;
     use crate::plugin_api::extensions::visible_for_slot;
