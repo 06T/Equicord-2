@@ -5336,6 +5336,50 @@ fn toast_notifications_read_both_guild_settings_formats() {
 }
 
 #[test]
+fn ping_notifications_keep_category_mutes_and_late_dm_recipients_after_renames() {
+    use crate::plugin_api::notifications::{CARDS, card};
+    use std::sync::atomic::Ordering;
+
+    let mut rig = Rig::new();
+    rig.builtin("PingNotifications");
+    CARDS.store(true, Ordering::Relaxed);
+    card::drain();
+    rig.after(
+        "READY",
+        &json!({
+            "user":{"id":"848339671629299742"},
+            "relationships":[{"id":"2","type":2}],
+            "guilds":[{"id":"10","channels":[{"id":"11","type":0,"parent_id":"12"}]}],
+            "user_guild_settings":[{"guild_id":"10","channel_overrides":[{"channel_id":"12","muted":true}]}]
+        })
+        .to_string(),
+    );
+    rig.after(
+        "READY_SUPPLEMENTAL",
+        r#"{"lazy_private_channels":[{"id":"13","type":3,"recipient_ids":["2"]},{"id":"14","type":1}]}"#,
+    );
+    for channel in ["11", "13", "14", "11"] {
+        rig.after("CHANNEL_UPDATE", &json!({"id":channel,"name":"New"}).to_string());
+        rig.after(
+            "MESSAGE_CREATE",
+            &json!({
+                "channel_id":channel,"content":channel,"author":{"id":"1","username":"nobody"},
+                "mentions":if channel=="14" {json!([])} else {json!([{"id":"848339671629299742"}])}
+            })
+            .to_string(),
+        );
+        if channel == "11" {
+            rig.after("CHANNEL_UPDATE", r#"{"id":"11","parent_id":null}"#);
+        }
+    }
+    CARDS.store(false, Ordering::Relaxed);
+    assert_eq!(
+        card::drain().into_iter().map(|card| card.body).collect::<Vec<_>>(),
+        ["14", "11"]
+    );
+}
+
+#[test]
 fn partial_guild_updates_keep_mutes_and_notification_levels() {
     use crate::plugin_api::notifications::{CARDS, card};
     use std::sync::atomic::Ordering;
