@@ -21651,6 +21651,38 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
 }
 
 #[test]
+fn console_janitor_filters_known_noise_without_silencing_other_errors() {
+    let mut rig = Rig::new();
+    rig.builtin("ConsoleJanitor");
+    rig.load(
+        "ConsoleProbe",
+        r#"
+        const logged = [];
+        for (const [level, text] of [
+            ["error", "[RPCServer:WSS] Error: EADDRINUSE"],
+            ["error", "[RPCServer:WSS] Error: EACCES"],
+            ["error", "[Other] Error: EADDRINUSE"],
+            ["warn", "Unable to determine render window for element"],
+            ["error", "Unable to determine render window for element"],
+            ["error", "xx-XX is not a valid locale."],
+            ["log", "[Spotify] state"]
+        ]) console[level](text, { toJSON() { logged.push(text); } });
+        equicord.storage.set("logged", logged);
+    "#,
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage("ConsoleProbe")["logged"],
+        json!([
+            "[RPCServer:WSS] Error: EACCES",
+            "[Other] Error: EADDRINUSE",
+            "Unable to determine render window for element"
+        ])
+    );
+    rig.disable("ConsoleJanitor");
+}
+
+#[test]
 fn batch15_animalese_client_theme_font_loader_keyboard_sounds_and_media_plugins() {
     let mut rig = Rig::new();
     played();
