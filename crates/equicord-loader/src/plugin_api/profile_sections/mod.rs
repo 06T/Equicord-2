@@ -1898,6 +1898,10 @@ pub fn install(image: &Image) -> String {
     CARD_USER.store(bodies.card_user, Ordering::Relaxed);
     CARD_MODE.store(bodies.card_mode, Ordering::Relaxed);
     #[cfg(windows)]
+    if let Err(err) = crate::patches::better_blocked_users::install_popout(image, bodies.card_user) {
+        crate::log(&format!("BetterBlockedUsers: {err}"));
+    }
+    #[cfg(windows)]
     if let Some(fields) = theme_fields(image, bodies.popout_any) {
         let _ = THEME_FIELDS.set(fields);
     }
