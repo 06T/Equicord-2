@@ -8323,7 +8323,7 @@ fn friend_tags_searches_friends_and_dms_in_the_frequent_switcher() {
                     {tagName:"Gamers", userIds:["5"]}]) : {}},
             stores: {...equicord.stores,
                 friends: () => [{id:"1"},{id:"4"},{id:"5"}],
-                channels: () => [{id:"12",type:1,recipient_ids:["2"]}],
+                channels: () => [{id:"12",type:1,recipients:[],recipient_ids:["2"]},{id:"13",type:3,recipients:["3"]}],
                 user: id => ({username:"User " + id}),
                 frecency: () => ({})
             },
@@ -13466,14 +13466,17 @@ fn friend_tags_search_combines_tags_and_limits_results_to_friends_and_dms() {
         &json!({
             "user": { "id": "100", "username": "me" },
             "relationships": [{ "id": "200", "type": 1 }],
-            "private_channels": [{ "id": "400", "type": 1, "recipients": [{ "id": "300", "username": "alice" }] }]
+            "private_channels": [
+                { "id": "400", "type": 1, "recipients": [{ "id": "300", "username": "alice" }] },
+                { "id": "401", "type": 1, "recipients": ["301"] }
+            ]
         })
         .to_string(),
     );
     let plugin = "FriendTags";
     rig.builtin(plugin);
     rig.pump();
-    for (tag, ids) in [("games", "200,300,999"), ("work", "200")] {
+    for (tag, ids) in [("games", "200,300,301,999"), ("work", "200")] {
         rig.ui_action(plugin, "tagConfiguration", "tag-name", Some(tag));
         rig.ui_action(plugin, "tagConfiguration", "add", None);
         rig.ui_action(plugin, "tagConfiguration", &format!("draft-users:{tag}"), Some(ids));
@@ -13485,6 +13488,7 @@ fn friend_tags_search_combines_tags_and_limits_results_to_friends_and_dms() {
     let rows = results.to_string();
     assert_eq!(rows.matches("dm:200").count(), 1, "{rows}");
     assert!(rows.contains("dm:300") && !rows.contains("dm:999"), "{rows}");
+    assert!(rows.contains("dm:301"), "{rows}");
     rig.ui_action(plugin, "findFriends", "find", Some("&missing"));
     assert!(
         !rig.render_ui(plugin, "findFriends")
