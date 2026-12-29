@@ -18,7 +18,7 @@ use super::gpui::{
 };
 
 const MODAL_PLACE_PREFIX: &str = "modal\x1f";
-const MOST_PLACES: usize = 256;
+const MOST_PLACES: usize = 1024;
 const CLOSE_ACTION: &str = "__eq_close__";
 const CONFIRM_ACTION: &str = "__eq_confirm__";
 const CLOSE_PLACE: &str = "modal\x1fclose";
@@ -132,23 +132,36 @@ impl Drop for Preview {
 }
 
 fn prepare_previews(node: &mut Value, previews: &mut Vec<Arc<Preview>>, depth: usize) {
-    if depth >= MAX_NODE_DEPTH || previews.len() >= 8 {
+    if depth >= MAX_NODE_DEPTH {
         return;
     }
-    if node["type"] == "image"
-        && let Some(data) = node["src"]
-            .as_str()
-            .and_then(|src| src.strip_prefix("data:image/png;base64,"))
-        && data.len() <= 512 * 1024
+    let preview = match node["type"].as_str() {
+        Some("image") => Some(("src", "data:image/png;base64,", ".png", 512 * 1024, 8)),
+        Some("button") => Some(("image", "data:image/webp;base64,", ".webp", 160 * 1024, 100)),
+        _ => None,
+    };
+    if let Some((field, prefix, extension, limit, count)) = preview
+        && let Some(data) = node[field].as_str()
+        && let Some(data) = data.strip_prefix(prefix)
+        && data.len() <= limit
+        && previews.iter().filter(|asset| asset.0.ends_with(extension)).count() < count
     {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let bytes = crate::bridge::b64_decode(data);
-        let reader = image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png);
-        if let Ok((1..=512, 1..=512)) = reader.into_dimensions() {
+        let input = std::io::Cursor::new(&bytes);
+        let valid = if extension == ".webp" {
+            use image::ImageDecoder;
+            image::codecs::webp::WebPDecoder::new(input)
+                .is_ok_and(|decoder| !decoder.has_animation() && matches!(decoder.dimensions(), (1..=160, 1..=160)))
+        } else {
+            let reader = image::ImageReader::with_format(input, image::ImageFormat::Png);
+            matches!(reader.into_dimensions(), Ok((1..=512, 1..=512)))
+        };
+        if valid {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = format!("equicord/modal/{id}.png");
+            let path = format!("equicord/modal/{id}{extension}");
             super::artwork::add(path.clone(), bytes);
-            node["src"] = Value::String(path.clone());
+            node[field] = Value::String(path.clone());
             previews.push(Arc::new(Preview(path)));
         }
     }
@@ -1538,10 +1551,14 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
                 return g.slot_glyph_button_owned(place, action, tooltip, glyph, 32.0, 4.0, bg, on_modal_button);
             }
             let image = glyph.or_else(|| g.button_image(node, 28.0)).or_else(|| {
-                let url = node["image"]
-                    .as_str()
-                    .filter(|url| !disabled && url.starts_with("https://"))?;
+                let url = node["image"].as_str().filter(|_| !disabled)?;
                 let size = node["imageSize"].as_f64().unwrap_or(28.0).clamp(12.0, 128.0) as f32;
+                if url.starts_with("equicord/modal/") && url.ends_with(".webp") && super::artwork::has_runtime(url) {
+                    return Some((g.raster_image(url, size, 4.0), size));
+                }
+                if !url.starts_with("https://") {
+                    return None;
+                }
                 let (asset, _) = crate::plugin_api::notifications::loaded_image(url)?;
                 Some((g.raster_image(asset, size, 4.0), size))
             });
@@ -1654,6 +1671,25 @@ fn render_active_modal(g: &Gpui, _title: &str) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modal_previews_release_button_thumbnails_and_reject_oversize_images() {
+        for (width, expected) in [(160, 100), (161, 0)] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            image::RgbaImage::new(width, 80)
+                .write_to(&mut bytes, image::ImageFormat::WebP)
+                .unwrap();
+            let image = format!("data:image/webp;base64,{}", crate::bridge::b64_encode(bytes.get_ref()));
+            let mut body = json!({"type":"row","children":vec![json!({"type":"button","image":image}); 101]});
+            let mut previews = Vec::new();
+            prepare_previews(&mut body, &mut previews, 0);
+            assert_eq!(previews.len(), expected);
+            let path = body["children"][0]["image"].as_str().unwrap();
+            assert_eq!(crate::components::artwork::has_runtime(path), expected > 0);
+            drop(previews);
+            assert!(!crate::components::artwork::has_runtime(path));
+        }
+    }
 
     #[test]
     fn modal_previews_only_register_small_pngs() {

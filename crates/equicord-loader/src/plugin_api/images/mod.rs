@@ -55,6 +55,7 @@ pub struct Layer {
 
 pub enum Job {
     Decode(Vec<u8>),
+    Thumbnail(Vec<u8>, u32),
     Canvas(u32, u32, Vec<Layer>),
     Text {
         text: String,
@@ -67,6 +68,14 @@ pub enum Job {
     },
     Gif(Vec<Frame>),
     Png(RgbaImage),
+}
+
+fn decode_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 << 20);
+    limits
 }
 
 fn size(width: u32, height: u32) -> Result<usize, &'static str> {
@@ -99,6 +108,9 @@ impl Job {
         let slot = Slot::acquire().map_err(invalid)?;
         if op == "decode" {
             return Ok((slot, Self::Decode(copy(ctx, args.get(0)?, 8 << 20)?)));
+        }
+        if op == "thumbnail" {
+            return Ok((slot, Self::Thumbnail(copy(ctx, args.get(0)?, 8 << 20)?, width)));
         }
         if op == "text" {
             size(width, 1).map_err(invalid)?;
@@ -216,11 +228,21 @@ impl Job {
     pub fn run(self) -> Result<Output, Box<dyn std::error::Error>> {
         let mut bytes = Vec::new();
         match self {
+            Self::Thumbnail(data, side) => {
+                if !(1..=512).contains(&side) {
+                    return Err("Thumbnail size must be between 1 and 512 pixels.".into());
+                }
+                let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
+                reader.limits(decode_limits());
+                let mut image = reader.decode()?;
+                if image.width().max(image.height()) > side {
+                    image = image.thumbnail(side, side);
+                }
+                DynamicImage::ImageRgba8(image.into_rgba8())
+                    .write_to(&mut Cursor::new(&mut bytes), ImageFormat::WebP)?;
+            }
             Self::Decode(data) => {
-                let mut limits = Limits::default();
-                limits.max_image_width = Some(4096);
-                limits.max_image_height = Some(4096);
-                limits.max_alloc = Some(64 << 20);
+                let limits = decode_limits();
                 let mut reader = ImageReader::new(Cursor::new(&data)).with_guessed_format()?;
                 if reader.format() == Some(ImageFormat::Gif) {
                     let mut decoder = GifDecoder::new(Cursor::new(data))?;
@@ -407,6 +429,21 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumbnails_preserve_aspect_ratio_without_enlarging_small_images() {
+        for (w, h, expected) in [(320, 120, (160, 60)), (200, 400, (80, 160)), (8, 6, (8, 6))] {
+            let Output::Bytes(input) = Job::Png(RgbaImage::new(w, h)).run().unwrap() else {
+                panic!()
+            };
+            let Output::Bytes(bytes) = Job::Thumbnail(input, 160).run().unwrap() else {
+                panic!()
+            };
+            assert_eq!(image::guess_format(&bytes).unwrap(), ImageFormat::WebP);
+            let preview = image::load_from_memory(&bytes).unwrap();
+            assert_eq!((preview.width(), preview.height()), expected);
+        }
+    }
 
     #[test]
     fn jpeg_and_webp_decode_to_rgba() {

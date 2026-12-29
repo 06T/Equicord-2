@@ -1393,6 +1393,36 @@ fn image_commands_export_animations_resized_gifs_and_avatar_clouds_locally() {
 }
 
 #[test]
+fn image_worker_makes_a_static_preview_from_the_first_gif_frame() {
+    let mut rig = Rig::new();
+    rig.load("PreviewTest", r#"
+        let result = {};
+        equicord.definePlugin({
+            gatewayBefore: { TEST: () => result },
+            async start() {
+                const { decode, encodeGif, thumbnail } = equicord.images;
+                const red = { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]), delay: 30 };
+                const blue = { ...red, data: new Uint8Array([0, 0, 255, 255]) };
+                const file = await encodeGif([red, blue]);
+                const frames = await decode(await thumbnail(file, 160));
+                result = { count: frames.length, pixel: [...frames[0].data] };
+            },
+        });
+    "#);
+    for _ in 0..3 {
+        let task = rig.tasks.recv_timeout(Duration::from_secs(3)).unwrap();
+        rig.engine.handle(task);
+    }
+    let Some(Verdict::Replace(json)) = rig.before("TEST", "{}") else {
+        panic!()
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&json).unwrap(),
+        json!({"count":1, "pixel":[255,0,0,255]})
+    );
+}
+
+#[test]
 fn image_layers_clip_and_round_trip_through_png_and_animated_gif() {
     let mut rig = Rig::new();
     rig.load("ImageTest", r#"
@@ -1604,10 +1634,14 @@ fn better_image_editor_filters_pins_and_removes_one_saved_picture() {
         })({
             ...equicord,
             dataStore: {...equicord.dataStore, createStore() {
-                let index = Array.from({length:13}, (_, i) => ({id:String(i), name:"Photo " + i, kind:"AVATAR", group:"original"}));
+                let index = Array.from({length:13}, (_, i) => ({id:String(i), name:"Photo " + i, kind:"AVATAR", group:"original", added:13-i}));
                 index.push({id:"crop", name:"Crop", kind:"AVATAR", group:"cropped"}, {id:"banner", name:"Header", kind:"BANNER", group:"original"});
                 return {
-                    async get() { return index; },
+                    async get(key) {
+                        if (key === "index") return index;
+                        if (key === "thumb:12") return "data:image/webp;base64,AQID";
+                        if (key === "history:AVATAR") return ["crop"];
+                    },
                     async set(key, entries) { index = entries; equicord.storage.set(key, entries); },
                     async delMany(keys) { equicord.storage.set("removed", keys); }
                 };
@@ -1619,8 +1653,11 @@ fn better_image_editor_filters_pins_and_removes_one_saved_picture() {
                     equicord.storage.set("found", body.children[2].text);
                     await options.onAction("pin:12");
                     equicord.storage.set("pin", body.children[3].children[1].label);
+                    await options.onAction("search", "");
+                    equicord.storage.set("first", body.children[3].children[0].image);
                     await options.onAction("cropped");
                     equicord.storage.set("crop", body.children[2].children[0].label);
+                    equicord.storage.set("worn", body.children[2].children[0].tooltip);
                     await options.onAction("remove:crop");
                     await options.onAction("cancel");
                     await options.onAction("delete:crop");
@@ -1639,12 +1676,77 @@ fn better_image_editor_filters_pins_and_removes_one_saved_picture() {
     let state = rig.storage("BetterImageEditor");
     assert_eq!(state["found"], "1 of 13");
     assert_eq!(state["pin"], "Unpin");
+    assert_eq!(state["first"], "data:image/webp;base64,AQID");
     assert_eq!(state["crop"], "Crop");
-    assert_eq!(state["cancelled"], "1 picture");
-    assert_eq!(state["left"], "0 pictures");
+    assert_eq!(state["worn"], "Crop\nYou are wearing this");
+    assert_eq!(state["cancelled"], "1 kept");
+    assert_eq!(state["left"], "0 kept");
     assert_eq!(state["removed"], json!(["file:crop", "thumb:crop"]));
     assert_eq!(state["index"][12]["pinned"], true);
     assert_eq!(state["index"][13]["id"], "banner");
+    rig.disable("BetterImageEditor");
+}
+
+#[test]
+fn better_image_editor_replaces_only_unpinned_crops_of_the_same_picture() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterImageEditor\n"))
+        .unwrap();
+    settings_model::set("plugins.BetterImageEditor.enabled", true);
+    rig.load("BetterImageEditor", &[
+        "((equicord) => {\n", code, r#"
+        })({
+            ...equicord,
+            images: {
+                async decode() { return [{width:1, height:1}]; },
+                async canvas() { return {}; },
+                async encodePng() { return new Uint8Array([2]); },
+                async thumbnail(data, side) { return new Uint8Array([side, data[0]]); }
+            },
+            files: {...equicord.files, async saveBytes() { return true; }},
+            dataStore: {...equicord.dataStore, createStore() {
+                const crop = {kind:"AVATAR", group:"cropped", name:"Old", from:"original", added:1};
+                let index = [
+                    {id:"source", kind:"AVATAR", group:"original", name:"Snow.day.jpg", sig:"original", added:2},
+                    {...crop, id:"old"}, {...crop, id:"pin", pinned:true}, {...crop, id:"other", from:"other"},
+                    {...crop, id:"banner", kind:"BANNER"}
+                ];
+                return {
+                    async get(key) {
+                        if (key === "index") return index;
+                        if (key === "file:source" || key === "thumb:source") return "data:image/jpeg;base64,AQ==";
+                    },
+                    async set(key, value) {
+                        if (key === "index") index = value;
+                        equicord.storage.set(key, value);
+                    },
+                    async setMany(pairs) { equicord.storage.set("blobs", pairs.map(pair => pair[1])); },
+                    async delMany(keys) { equicord.storage.set("removed", keys); }
+                };
+            }},
+            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                Promise.resolve().then(async () => {
+                    await options.onAction("edit:source");
+                    await options.onAction("save");
+                });
+                return {update() {}, close() {}};
+            }}}
+        });
+        "#,
+    ].concat());
+    rig.ui_action("BetterImageEditor", "pictures", "AVATAR", None);
+    rig.pump();
+    let state = rig.storage("BetterImageEditor");
+    assert_eq!(state["thumb:source"], "data:image/webp;base64,oAE=");
+    assert_eq!(state["blobs"], json!(["data:image/png;base64,Ag==", "data:image/webp;base64,oAI="]));
+    assert_eq!(state["removed"], json!(["file:old", "thumb:old"]));
+    let entries = state["index"].as_array().unwrap();
+    assert_eq!(entries.len(), 5);
+    let saved = entries.iter().find(|entry| entry["name"] == "Snow.day (cropped).png").unwrap();
+    assert_eq!(saved["from"], "original");
+    assert!(entries.iter().any(|entry| entry["id"] == "source" && entry["used"].is_number()));
     rig.disable("BetterImageEditor");
 }
 

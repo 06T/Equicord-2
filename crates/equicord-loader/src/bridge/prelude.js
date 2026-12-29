@@ -1428,6 +1428,7 @@
         }),
         images: Object.freeze({
             decode: bytes => imageJob("decode", [bytes]),
+            thumbnail: (bytes, maxSide) => imageJob("thumbnail", [bytes], maxSide),
             async text(width, text, { font = "sans-serif", size = 16, padding = 0, color = 0x000000ff, background = 0 } = {}) {
                 if (typeof text !== "string" || text.length > 2048) throw new RangeError("Invalid image text.");
                 return (await imageJob("text", [{ text, font, size, padding, color, background }], width))[0];
