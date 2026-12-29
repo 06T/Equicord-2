@@ -281,6 +281,9 @@ function openPresets() {
                     const source = server ? member : user;
                     const decoration = source?.avatar_decoration_data;
                     const plate = source?.collectibles?.nameplate;
+                    const effect = (Array.isArray(profile.collectibles) && profile.collectibles.find(
+                        (item: any) => item?.type === 1 && item.sku_id && (!item.expires_at || Date.parse(item.expires_at) > Date.now())
+                    )) || profile.profile_effect;
                     const style = source?.display_name_styles ?? user.display_name_styles;
                     const fontId = style?.font_id ?? style?.fontId;
                     const effectId = style?.effect_id ?? style?.effectId;
@@ -294,6 +297,12 @@ function openPresets() {
                         primaryGuildId: server ? null : user.primary_guild?.identity_guild_id ?? null,
                         avatarDecoration: decoration?.asset && decoration.sku_id
                             ? { asset: decoration.asset, skuId: decoration.sku_id } : null,
+                        profileEffect: effect?.sku_id && (!effect.expires_at || Date.parse(effect.expires_at) > Date.now()) ? {
+                            skuId: effect.sku_id, type: 1, title: effect.title, description: effect.description,
+                            accessibilityLabel: effect.accessibility_label, reducedMotionSrc: effect.reduced_motion_src,
+                            thumbnailPreviewSrc: effect.thumbnail_preview_src, effects: effect.effects,
+                            animationType: effect.animation_type, staticFrameSrc: effect.static_frame_src,
+                        } : null,
                         nameplate: plate?.sku_id ? {
                             skuId: plate.sku_id, asset: plate.asset, label: plate.label, palette: plate.palette, type: plate.type ?? 2,
                         } : null,

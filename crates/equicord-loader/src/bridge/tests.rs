@@ -19798,10 +19798,13 @@ fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile()
                     channel: () => ({guild_id:"20"}),
                     me: () => ({id:"30", global_name:"Main", primary_guild:{identity_guild_id:"40"}}),
                     profile: (_, guild) => ({
-                        user_profile: {bio:"Global", accent_color:123},
+                        user_profile: {bio:"Global", accent_color:123, collectibles:[
+                            {type:2, sku_id:"60"}, {type:1, sku_id:"70", expires_at:"2000-01-01T00:00:00Z"},
+                            {type:1, sku_id:"80", title:"Stars", animation_type:2}
+                        ]},
                         user: {avatar_decoration_data:{sku_id:"50", asset:"flower"},
                             display_name_styles:{font_id:1, effect_id:2, colors:[9]}},
-                        guild_member_profile: guild === "20" ? {bio:"Local", theme_colors:[1,2]} : null,
+                        guild_member_profile: guild === "20" ? {bio:"Local", theme_colors:[1,2], profile_effect:{sku_id:"90"}} : null,
                         guild_member: {nick:"Nickname", collectibles:{nameplate:{sku_id:"60", asset:"stars"}}}
                     })
                 },
@@ -19824,6 +19827,9 @@ fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile()
     assert_eq!(main["primaryGuildId"], "40");
     assert_eq!(main["accentColor"], 123);
     assert_eq!(main["avatarDecoration"]["skuId"], "50");
+    assert_eq!(main["profileEffect"]["skuId"], "80");
+    assert_eq!(main["profileEffect"]["animationType"], 2);
+    assert_eq!(server["profileEffect"]["skuId"], "90");
     assert_eq!(server["globalName"], "Nickname");
     assert_eq!(server["themeColors"], json!([1, 2]));
     assert_eq!(server["nameplate"]["skuId"], "60");
