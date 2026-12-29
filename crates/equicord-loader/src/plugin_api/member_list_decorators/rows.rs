@@ -313,6 +313,10 @@ extern "C" fn eq_dm_name_post(out: *mut [u64; 4], channel: u64, app: *mut c_void
             style.put(style.layout.align_items, 4u8);
             style.px::<2>(style.layout.gap, GAP);
             style.px::<1>(style.layout.min_size, 0.0);
+            if let Some(item) = decorations.iter().find(|item| item.color_dm_name) {
+                style.put(style.layout.text_color, 1u32);
+                style.put(style.layout.text_color + 4, item.color);
+            }
         });
         // SAFETY: the line takes over the element, and `out` gets the line instead.
         let mut line = g.push_any(line, unsafe { out.read() });

@@ -244,6 +244,8 @@ The API is Equicord's: `renderMemberListDecorator(props)` in the manifest, or `a
 
 There is no JSX here. `render` returns a decoration, an array of them or nothing. A decoration is `{ icon, text, color, background, size, tooltip, onClick }` with at least an `icon` (one of Phoenix's icon paths or an https URL) or a `text`.
 
+Set `colorDmName: true` on a decoration with a `color` to apply it to the DM name wrapper. The first such decoration sets the color.
+
 `render` runs on the JS thread when a row shows, at most once a second for each row, and its answer shows right after. Answer at once, a promise is ignored. Call `refreshMemberListDecorators(userId)` when something other than the row itself changed what it would return.
 
 ## Context menus

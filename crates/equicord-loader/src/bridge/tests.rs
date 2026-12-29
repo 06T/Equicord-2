@@ -23651,6 +23651,56 @@ fn message_peek_shows_the_latest_dm_below_the_name_and_honors_mutes() {
 }
 
 #[test]
+fn custom_user_colors_targets_dm_recipients_and_group_channels() {
+    use crate::api::{datastore, state};
+    use crate::plugin_api::member_list_decorators::{Row, for_row};
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "READY",
+        &json!({
+            "user":{"id":"1","username":"me"},
+            "private_channels":[
+                {"id":"77","type":1,"recipient_ids":["2"]},
+                {"id":"78","type":3,"recipient_ids":["2","3"]}
+            ]
+        })
+        .to_string(),
+    );
+    datastore::set(
+        None,
+        "equicord-customcolors".into(),
+        json!({"2":"ff0000","78":"00ff00"}),
+    )
+    .unwrap();
+    let plugin = "CustomUserColors";
+    let key = "plugins.CustomUserColors.dmList";
+    settings_model::set(key, true);
+    rig.builtin(plugin);
+    rig.pump();
+    let rows = json!({"rows":[{"type":"dm","channelId":"77"},{"type":"dm","channelId":"78"}]});
+    let direct = Row::Dm { channel: 77 };
+    let group = Row::Dm { channel: 78 };
+    for_row(direct);
+    for_row(group);
+    rig.after("equicord:member-decorators", &rows.to_string());
+    for (row, hex) in [(direct, "#ff0000"), (group, "#00ff00")] {
+        let items = for_row(row);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].color_dm_name);
+        assert_eq!(items[0].tooltip.as_deref(), Some(hex));
+    }
+    settings_model::set(key, false);
+    rig.engine.handle(Task::Setting(key.into()));
+    rig.after("equicord:member-decorators", &rows.to_string());
+    assert!(for_row(direct).is_empty() && for_row(group).is_empty());
+    rig.disable(plugin);
+    settings_model::remove(key);
+    datastore::del(None, "equicord-customcolors").unwrap();
+    state::reset();
+}
+
+#[test]
 fn a_member_list_decorator_shows_in_the_lists_it_is_for_and_gets_its_clicks() {
     use crate::plugin_api::member_list_decorators::{Row, clicked, for_row};
     let mut rig = Rig::new();

@@ -1082,6 +1082,7 @@ declare namespace Equicord {
 
     interface MemberListDecoration {
         belowName?: boolean;
+        colorDmName?: boolean;
         /** One of Phoenix's icon paths, e.g. "icons/GameController.svg", or an https URL. */
         icon?: string;
         /** Width of the icon, 8 to 24. Default: 16. */

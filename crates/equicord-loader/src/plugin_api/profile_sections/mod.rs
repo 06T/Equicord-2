@@ -990,6 +990,7 @@ extern "C-unwind" fn append_role_control(mut list: usize, add_role: usize) -> us
         });
         let button = Decoration {
             below_name: false,
+            color_dm_name: false,
             icon: Some(Icon::Native(icon.to_owned())),
             text: None,
             tooltip: Some(short_label(entry, 32)),

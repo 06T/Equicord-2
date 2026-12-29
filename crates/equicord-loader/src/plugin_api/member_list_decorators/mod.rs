@@ -69,6 +69,7 @@ pub enum Icon {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decoration {
     pub below_name: bool,
+    pub color_dm_name: bool,
     pub icon: Option<Icon>,
     pub text: Option<String>,
     pub tooltip: Option<String>,
@@ -98,6 +99,7 @@ impl Decoration {
         });
         let decoration = Decoration {
             below_name: value["belowName"] == true,
+            color_dm_name: value["colorDmName"] == true && value["color"].is_string(),
             icon,
             text: text("text"),
             tooltip: text("tooltip"),
