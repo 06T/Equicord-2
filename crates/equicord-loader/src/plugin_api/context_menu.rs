@@ -3,6 +3,10 @@
 // `Vec<MenuEntry>::extend` (chat message right-click with quick-reactions header bar and `...`
 // More button). Uses string and call-graph anchors (no hex byte signatures).
 
+#[cfg(target_arch = "x86_64")]
+#[path = "settings_menu.rs"]
+mod better_settings;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::ops::ControlFlow;
@@ -4628,6 +4632,12 @@ pub fn install(image: &Image) -> String {
             found.submenu_flag = None;
         }
         let _ = LEYLINE.set(found);
+        if found.submenu_flag.is_some() {
+            hooked.push(match better_settings::install(image) {
+                Ok(at) => format!("settings={:#x}", at - image.base),
+                Err(err) => format!("settings off: {err}"),
+            });
+        }
     }
     if let (Ok(found), true) = (header, HEADER_CLICK_TRAMP.load(Ordering::Acquire) != 0) {
         let _ = HEADER.set(found);
