@@ -24864,6 +24864,63 @@ fn member_count_follows_the_selected_channel_without_overwriting_guild_counts() 
 }
 
 #[test]
+fn message_peek_fetches_only_missing_unmuted_dm_previews() {
+    use crate::api::state;
+    use crate::plugin_api::member_list_decorators::{Row, for_row};
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "READY",
+        r#"{"user":{"id":"100"},"private_channels":[
+        {"id":"77","type":1,"last_message_id":"111111111111111111","recipient_ids":["200"]},
+        {"id":"78","type":3,"last_message_id":"211111111111111111","recipient_ids":["200","300"]},
+        {"id":"79","type":1,"last_message_id":"311111111111111111","recipient_ids":["300"]}],
+        "user_guild_settings":{"entries":[{"guild_id":null,"channel_overrides":[{"channel_id":"78","muted":true}]}]}}"#,
+    );
+    state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"channel_id":"79","id":"311111111111111111","content":"cached"}"#,
+    );
+    let calls = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let requests = calls.clone();
+    crate::api::rest::set_test_mock(Some(move |req: &Value| {
+        requests.lock().unwrap().push(req.clone());
+        let text = r#"[{"channel_id":"77","id":"111111111111111111","author":{"id":"200","username":"Alice"},"content":"preview"}]"#.to_string();
+        Ok(crate::api::rest::Response {
+            status: 200,
+            headers: Default::default(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    settings_model::set("plugins.MessagePeek.hideMuted", true);
+    rig.builtin("MessagePeek");
+    rig.pump();
+    let calls = calls.lock().unwrap().clone();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert_eq!(calls[0]["path"], "/channels/77/messages?limit=1");
+    let render = |rig: &mut Rig| {
+        let row = Row::Dm { channel: 77 };
+        for_row(row);
+        rig.after(
+            "equicord:member-decorators",
+            r#"{"rows":[{"type":"dm","guildId":"","userId":"","channelId":"77","isOwner":false}]}"#,
+        );
+        for_row(row)
+    };
+    assert_eq!(render(&mut rig)[1].text.as_deref(), Some("Alice: preview"));
+    rig.after(
+        "MESSAGE_UPDATE",
+        r#"{"channel_id":"77","id":"111111111111111111","content":"changed"}"#,
+    );
+    assert_eq!(render(&mut rig)[1].text.as_deref(), Some("Alice: changed"));
+    rig.after("MESSAGE_DELETE", r#"{"channel_id":"77","id":"111111111111111111"}"#);
+    assert_eq!(render(&mut rig).len(), 1);
+    rig.disable("MessagePeek");
+    state::reset();
+}
+
+#[test]
 fn message_peek_shows_the_latest_dm_below_the_name_and_honors_mutes() {
     use crate::plugin_api::member_list_decorators::{Row, for_row};
     let mut rig = Rig::new();
