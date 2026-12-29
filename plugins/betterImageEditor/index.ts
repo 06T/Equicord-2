@@ -381,6 +381,9 @@ function dataUrl(bytes: Uint8Array, mime: string) {
 
 async function openShelf(kind: Kind) {
     let entries = (await readIndex()).filter(entry => entry.kind === kind);
+    let group: Group = entries.length && entries.every(item => item.group === "cropped") ? "cropped" : "original";
+    let search = "";
+    let removing: string | undefined;
     let entry: Entry | undefined;
     let frames: Equicord.ImageFrame[] = [];
     let zoom = 100, x = 0, y = 0;
@@ -391,15 +394,31 @@ async function openShelf(kind: Kind) {
     const ratio = kind.includes("BANNER") ? 2.5 : 1;
 
     function shelf(): Equicord.UiNode {
-        return {
-            type: "stack", gap: 6,
-            children: [
-                { type: "button", id: "pick", action: "pick", label: "Add Original" },
-                ...entries.map(({ name, id, group }): Equicord.UiNode => ({
-                    type: "button", id, action: "edit:" + id, label: name + (group === "original" ? " (Original)" : " (Cropped)"),
-                })),
+        const items = entries.filter(item => item.group === group);
+        const query = search.trim().toLowerCase();
+        const shown = items.filter(item => item.name.toLowerCase().includes(query));
+        const children: Equicord.UiNode[] = [{
+            type: "row", gap: 6, wrap: true, children: [
+                { type: "button", id: "original", action: "original", label: "Originals", variant: group === "original" ? "primary" : "secondary" },
+                { type: "button", id: "cropped", action: "cropped", label: "Cropped", variant: group === "cropped" ? "primary" : "secondary" },
+                { type: "button", id: "pick", action: "pick", label: "Add Original", variant: "secondary" },
             ],
-        };
+        }];
+        if (items.length > 12 || search) {
+            children.push({ type: "input", id: "search", action: "search", value: search, placeholder: "Search saved pictures" });
+        }
+        children.push({ type: "text", color: "muted", text: query ? `${shown.length} of ${items.length}` : pluralise(items.length, "picture") });
+        for (const { id, name, pinned } of shown) {
+            const confirm = removing === id;
+            children.push({
+                type: "row", gap: 6, wrap: true, children: [
+                    { type: "button", id, action: "edit:" + id, label: name, variant: "secondary" },
+                    { type: "button", id: "pin:" + id, action: confirm ? "cancel" : "pin:" + id, label: confirm ? "Cancel" : pinned ? "Unpin" : "Pin", size: "small", variant: "secondary" },
+                    { type: "button", id: "remove:" + id, action: (confirm ? "delete:" : "remove:") + id, label: confirm ? "Confirm removal" : "Remove", size: "small", variant: confirm ? "danger" : "secondary" },
+                ],
+            });
+        }
+        return { type: "stack", gap: 6, children };
     }
 
     function crop(image: Equicord.ImageFrame, width: number) {
@@ -448,6 +467,43 @@ async function openShelf(kind: Kind) {
             if (saving) return;
             clearTimeout(previewTimer);
             try {
+                if (action === "original" || action === "cropped" || action === "search" || action === "cancel") {
+                    revision++;
+                    removing = undefined;
+                    if (action === "search") search = String(value ?? "");
+                    if (action === "original" || action === "cropped") {
+                        group = action;
+                        search = "";
+                    }
+                    modal.update({ body: shelf() });
+                    return;
+                }
+                if (action.startsWith("pin:") || action.startsWith("remove:") || action.startsWith("delete:")) {
+                    const [operation, id] = action.split(":");
+                    if (!entries.some(item => item.group === group && item.id === id)) return;
+                    const ticket = ++revision;
+                    if (operation === "remove") {
+                        removing = id;
+                    } else {
+                        if (operation === "delete" && removing !== id) return;
+                        removing = undefined;
+                        await queued(async () => {
+                            const stored = await readIndex();
+                            const item = stored.find(other => other.kind === kind && other.id === id);
+                            if (!item) return;
+                            if (operation === "pin") {
+                                item.pinned = !item.pinned;
+                                await writeIndex(stored);
+                            } else {
+                                await writeIndex(stored.filter(other => other !== item));
+                                await forgetBlobs([id]);
+                            }
+                        });
+                        entries = (await readIndex()).filter(item => item.kind === kind);
+                    }
+                    if (ticket === revision) modal.update({ body: shelf() });
+                    return;
+                }
                 if (action === "back") {
                     revision++;
                     frames = [];
@@ -457,6 +513,7 @@ async function openShelf(kind: Kind) {
                     return;
                 }
                 if (action === "pick" || action.startsWith("edit:")) {
+                    removing = undefined;
                     const ticket = ++revision;
                     let selected = entries.find(item => item.id === action.slice(5));
                     let bytes: Uint8Array | undefined;
@@ -478,6 +535,8 @@ async function openShelf(kind: Kind) {
                     if (!decoded.length || ticket !== revision) return;
                     if (mime) selected = await addDataUrl(dataUrl(bytes, mime), kind, "original", settings.store.librarySize, name) ?? undefined;
                     if (!selected || ticket !== revision) return;
+                    if (action === "pick") search = "";
+                    group = selected.group;
                     entry = selected;
                     frames = decoded;
                     const saved = settings.store.rememberCrop ? entry.crop : undefined;
@@ -514,7 +573,7 @@ async function openShelf(kind: Kind) {
                             await writeIndex(stored);
                         });
                         modal.close();
-                        handleCapturedImage(dataUrl(bytes, animated ? "image/gif" : "image/png"), kind, false);
+                        if (entry.group === "original") handleCapturedImage(dataUrl(bytes, animated ? "image/gif" : "image/png"), kind, false);
                     } finally {
                         saving = false;
                     }

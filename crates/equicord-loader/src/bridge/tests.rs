@@ -1474,6 +1474,63 @@ fn plugins_cannot_see_each_other() {
 }
 
 #[test]
+fn better_image_editor_filters_pins_and_removes_one_saved_picture() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterImageEditor\n"))
+        .unwrap();
+    settings_model::set("plugins.BetterImageEditor.enabled", true);
+    rig.load("BetterImageEditor", &[
+        "((equicord) => {\n", code, r#"
+        })({
+            ...equicord,
+            dataStore: {...equicord.dataStore, createStore() {
+                let index = Array.from({length:13}, (_, i) => ({id:String(i), name:"Photo " + i, kind:"AVATAR", group:"original"}));
+                index.push({id:"crop", name:"Crop", kind:"AVATAR", group:"cropped"}, {id:"banner", name:"Header", kind:"BANNER", group:"original"});
+                return {
+                    async get() { return index; },
+                    async set(key, entries) { index = entries; equicord.storage.set(key, entries); },
+                    async delMany(keys) { equicord.storage.set("removed", keys); }
+                };
+            }},
+            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                let body = options.body;
+                Promise.resolve().then(async () => {
+                    await options.onAction("search", "PHOTO 12");
+                    equicord.storage.set("found", body.children[2].text);
+                    await options.onAction("pin:12");
+                    equicord.storage.set("pin", body.children[3].children[1].label);
+                    await options.onAction("cropped");
+                    equicord.storage.set("crop", body.children[2].children[0].label);
+                    await options.onAction("remove:crop");
+                    await options.onAction("cancel");
+                    await options.onAction("delete:crop");
+                    equicord.storage.set("cancelled", body.children[1].text);
+                    await options.onAction("remove:crop");
+                    await options.onAction("delete:crop");
+                    equicord.storage.set("left", body.children[1].text);
+                });
+                return {update(next) { body = next.body; }};
+            }}}
+        });
+        "#,
+    ].concat());
+    rig.ui_action("BetterImageEditor", "pictures", "AVATAR", None);
+    rig.pump();
+    let state = rig.storage("BetterImageEditor");
+    assert_eq!(state["found"], "1 of 13");
+    assert_eq!(state["pin"], "Unpin");
+    assert_eq!(state["crop"], "Crop");
+    assert_eq!(state["cancelled"], "1 picture");
+    assert_eq!(state["left"], "0 pictures");
+    assert_eq!(state["removed"], json!(["file:crop", "thumb:crop"]));
+    assert_eq!(state["index"][12]["pinned"], true);
+    assert_eq!(state["index"][13]["id"], "banner");
+    rig.disable("BetterImageEditor");
+}
+
+#[test]
 fn icon_viewer_previews_and_copies_the_selected_icon() {
     let mut rig = Rig::new();
     let (_, code) = BUILTIN
