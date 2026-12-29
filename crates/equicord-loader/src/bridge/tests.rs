@@ -7453,6 +7453,58 @@ fn scheduled_messages_better_sessions_and_status_while_active_drive_rest_and_tim
 }
 
 #[test]
+fn clean_channel_name_restores_only_the_matching_editor_copy() {
+    let mut rig = Rig::new();
+    let event = "equicord:channel-settings-name";
+    settings_model::put("plugins.CleanChannelName.ignoredChannels", json!("333"));
+    rig.builtin("CleanChannelName");
+    for (id, name) in [("111", "🔥│general"), ("222", "🌙│general"), ("333", "🔥│general")] {
+        rig.before(
+            "CHANNEL_CREATE",
+            &json!({ "id": id, "name": name, "type": 0 }).to_string(),
+        );
+    }
+    for request in [
+        r#"{"channelId":"111","name":"renamed"}"#,
+        r#"{"channelId":"333","name":"general"}"#,
+        r#"{"channelId":"444","name":"general"}"#,
+    ] {
+        assert!(matches!(rig.before(event, request), Some(Verdict::Pass)));
+    }
+    let request = r#"{"channelId":"111","name":"general"}"#;
+    let save = r#"{"method":"PATCH","url":"/channels/111","body":{"name":"general"}}"#;
+    let Some(Verdict::Replace(original)) = rig.before(event, request) else {
+        panic!("missing original channel name");
+    };
+    assert_eq!(serde_json::from_str::<Value>(&original).unwrap()["name"], "🔥│general");
+    let Some(Verdict::Replace(protected)) = rig.before("equicord:rest-before", save) else {
+        panic!("missing save protection before the editor restores the name");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&protected).unwrap()["body"]["name"],
+        "🔥│general"
+    );
+    rig.after(event, &original);
+    rig.before("CHANNEL_UPDATE", r#"{"id":"111","topic":"new"}"#);
+    match rig.before("equicord:rest-before", save) {
+        Some(Verdict::Pass) => {}
+        Some(Verdict::Replace(out)) => {
+            assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["body"]["name"], "general")
+        }
+        _ => panic!("intentional rename was blocked"),
+    }
+    rig.before("CHANNEL_UPDATE", r#"{"id":"111","name":"🎉│general"}"#);
+    let Some(Verdict::Replace(reset)) = rig.before(event, request) else {
+        panic!("missing updated channel name");
+    };
+    assert_eq!(serde_json::from_str::<Value>(&reset).unwrap()["name"], "🎉│general");
+    rig.after("CHANNEL_DELETE", r#"{"id":"111"}"#);
+    assert!(matches!(rig.before(event, request), Some(Verdict::Pass)));
+    settings_model::put("plugins.CleanChannelName.ignoredChannels", json!(""));
+    plugins::unregister("CleanChannelName");
+}
+
+#[test]
 fn clean_channel_name_one_ping_per_dm_and_voice_join_messages() {
     static TOASTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut rig = Rig::new();

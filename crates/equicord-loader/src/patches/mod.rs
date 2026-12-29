@@ -36,6 +36,8 @@ pub mod channel_badges;
 pub mod channel_tabs;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod character_counter;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod clean_channel_name;
 pub mod cleaner_channel_groups;
 pub mod clickable_roles;
 pub mod color_sighted;

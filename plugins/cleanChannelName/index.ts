@@ -32,7 +32,7 @@ function getIgnored(): Set<string> {
     return out;
 }
 
-const lastDecoratedPayloads = new Map<string, { payload: any; cleaned: string; }>();
+const lastDecoratedPayloads = new Map<string, { payload: any; cleaned: string; editorRestored?: boolean; }>();
 let applied = new Set<string>();
 
 function applyIgnored() {
@@ -145,10 +145,16 @@ definePlugin({
         const id = /^\/channels\/(\d+)(?:\?|$)/.exec(req.url)?.[1];
         if (!id || getIgnored().has(id)) return;
         const channel = lastDecoratedPayloads.get(id);
-        if (channel && req.body.name === channel.cleaned) req.body.name = channel.payload.name;
+        if (channel && !channel.editorRestored && req.body.name === channel.cleaned) req.body.name = channel.payload.name;
     },
 
     gatewayBefore: {
+        "equicord:channel-settings-name"({ channelId, name }: { channelId: string; name: string; }) {
+            const channel = lastDecoratedPayloads.get(channelId);
+            if (!channel || channel.cleaned !== name || getIgnored().has(channelId)) return;
+            channel.editorRestored = false;
+            return { channelId, name: channel.payload.name };
+        },
         READY(data: any) {
             lastDecoratedPayloads.clear();
             const ignored = getIgnored();
@@ -182,6 +188,10 @@ definePlugin({
     },
 
     gateway: {
+        "equicord:channel-settings-name"({ channelId, name }: { channelId: string; name: string; }) {
+            const channel = lastDecoratedPayloads.get(channelId);
+            if (channel && channel.payload.name === name) channel.editorRestored = true;
+        },
         GUILD_DELETE({ id, unavailable }) {
             if (!id || unavailable) return;
             for (const [channelId, { payload }] of lastDecoratedPayloads) {
