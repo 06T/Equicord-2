@@ -19641,7 +19641,11 @@ fn fast_delete_channels_requires_the_visible_trash_on_the_same_row() {
                     draw(items) { equicord.storage.set("frame",items); return true; },
                 }},
                 native: {...equicord.native,showToast(){}},
-                RestAPI: {async del(url) { equicord.storage.set("requested",url); }},
+                RestAPI: {async del(url) {
+                    equicord.storage.set("requested",url);
+                    equicord.storage.set("requests",(equicord.storage.get("requests") || 0) + 1);
+                    await new Promise(resolve => equicord.gateway.on("test:done", resolve));
+                }},
                 SurfaceClasses: {...equicord.SurfaceClasses, addSurfacePropsProvider(_, get) {
                     const props = get();
                     return equicord.gateway.on("test-pointer", ({down, x, id, shift = true}) => {
@@ -19683,7 +19687,15 @@ fn fast_delete_channels_requires_the_visible_trash_on_the_same_row() {
     rig.after("test-pointer", click);
     rig.pump();
     assert_eq!(rig.storage(plugin)["requested"], "/channels/123456789012345678");
+    rig.after("test-pointer", hover);
+    rig.after("test-pointer", click);
+    assert_eq!(rig.storage(plugin)["requests"], 1);
     assert_eq!(rig.storage(plugin)["frame"], json!([]));
+    rig.after("test:done", "{}");
+    rig.pump();
+    rig.after("test-pointer", hover);
+    assert_eq!(rig.storage(plugin)["frame"][0]["icon"], "icons/Trash.svg");
+    rig.disable(plugin);
 }
 
 #[test]
