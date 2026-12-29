@@ -17234,7 +17234,7 @@ fn greet_sticker_picker_limits_selection_and_keeps_the_reply_target() {
                     await options.onAction(ids[0], false);
                     if (body.children.at(-1).disabled) equicord.storage.set("disabled", true);
                     for (const id of ids.slice(1, 5)) await options.onAction(id, true);
-                    await options.onAction("send");
+                    equicord.gateway.on("test:greet", () => options.onAction("send"));
                 });
                 return { update(opts) {
                     body = opts.body;
@@ -17251,6 +17251,23 @@ fn greet_sticker_picker_limits_selection_and_keeps_the_reply_target() {
         "greet-with-sticker",
         json!({"target":"message","channelId":"123","messageId":"456"}),
     );
+    rig.after("MESSAGE_DELETE", r#"{"channel_id":"123","id":"999"}"#);
+    rig.after("test:greet", "{}");
+    rig.pump();
+    for (event, data) in [
+        ("MESSAGE_DELETE", r#"{"channel_id":"123","id":"458"}"#),
+        ("MESSAGE_DELETE_BULK", r#"{"channel_id":"123","ids":["459","458"]}"#),
+    ] {
+        rig.click(
+            "context_menu",
+            "GreetStickerPicker",
+            "greet-with-sticker",
+            json!({"target":"message","channelId":"123","messageId":"458"}),
+        );
+        rig.after(event, data);
+        rig.after("test:greet", "{}");
+        rig.pump();
+    }
     crate::api::state::ingest(
         "MESSAGE_CREATE",
         r#"{"id":"457","channel_id":"123","deleted":true,"author":{"id":"99"}}"#,
@@ -17261,6 +17278,8 @@ fn greet_sticker_picker_limits_selection_and_keeps_the_reply_target() {
         "greet-with-sticker",
         json!({"target":"message","channelId":"123","messageId":"457"}),
     );
+    rig.after("test:greet", "{}");
+    rig.pump();
     crate::api::state::reset();
     assert_eq!(rig.storage("GreetStickerPicker")["count"], 6);
     assert_eq!(rig.storage("GreetStickerPicker")["disabled"], true);

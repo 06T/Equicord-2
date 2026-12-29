@@ -62,10 +62,16 @@ const welcome = [
     { value: "819128604311027752", label: "Peach raising her arms in distress" },
 ];
 
-let panel: Equicord.CustomModalHandle | undefined;
+let panel: { modal: Equicord.CustomModalHandle; channelId: string; messageId: string; } | undefined;
+
+function closePicker() {
+    const current = panel;
+    panel = undefined;
+    current?.modal.close();
+}
 
 function pickGreeting(channelId: string, messageId: string) {
-    panel?.close();
+    closePicker();
     let multi = !!settings.store.unholyMultiGreetEnabled;
     let choices = readConfiguredChoices().filter(id => welcome.some(s => s.value === id)).slice(0, 3);
     let single = choices[0] ?? DEFAULT_WELCOME_STICKER_ID;
@@ -95,7 +101,7 @@ function pickGreeting(channelId: string, messageId: string) {
     const modal: Equicord.CustomModalHandle = openModal({
         title: "Reply with greet sticker", body: body(),
         async onAction(action, value) {
-            if (panel !== modal || sending) return;
+            if (panel?.modal !== modal || sending) return;
             if (action === "mode" && (value === "Greet" || value === "Message")) settings.store.greetMode = value;
             else if (action === "multi" && typeof value === "boolean") settings.store.unholyMultiGreetEnabled = multi = value;
             else if (action === "single" && typeof value === "string" && welcome.some(s => s.value === value)) single = value;
@@ -104,14 +110,15 @@ function pickGreeting(channelId: string, messageId: string) {
                 if (!value) choices = choices.filter(id => id !== action);
                 settings.store.multiGreetChoices = choices.slice();
             } else if (action === "send" && (!multi || choices.length)) {
+                if (MessageStore.getMessage(channelId, messageId)?.deleted) return closePicker();
                 sending = true;
                 modal.update({ body: body() });
                 try {
                     await sendStickers(channelId, multi ? choices : [single], messageId);
-                    if (panel === modal) modal.close();
+                    if (panel?.modal === modal) closePicker();
                     return;
                 } catch {
-                    if (panel !== modal) return;
+                    if (panel?.modal !== modal) return;
                     sending = false;
                     showToast?.("Could not send greeting.", "critical");
                 }
@@ -119,10 +126,10 @@ function pickGreeting(channelId: string, messageId: string) {
             modal.update({ body: body() });
         },
         onClose() {
-            if (panel === modal) panel = undefined;
+            if (panel?.modal === modal) panel = undefined;
         },
     });
-    panel = modal;
+    panel = { modal, channelId, messageId };
 }
 
 definePlugin({
@@ -132,6 +139,15 @@ definePlugin({
     authors: [Devs.Ven],
     isVencord: true,
     settings,
+
+    gateway: {
+        MESSAGE_DELETE(data: { channel_id: string; id: string }) {
+            if (panel && panel.channelId === data.channel_id && panel.messageId === data.id) closePicker();
+        },
+        MESSAGE_DELETE_BULK(data: { channel_id: string; ids: string[] }) {
+            if (panel && panel.channelId === data.channel_id && data.ids.includes(panel.messageId)) closePicker();
+        },
+    },
 
     start() {
         cleanups.push(
@@ -152,8 +168,7 @@ definePlugin({
     },
 
     stop() {
-        panel?.close();
-        panel = undefined;
+        closePicker();
         while (cleanups.length) cleanups.pop()?.();
     },
 });
