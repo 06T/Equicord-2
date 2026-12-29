@@ -176,10 +176,10 @@ definePlugin({
             const now = Date.now();
             if (now - last < 1000 / settings.store.fps) return;
             const view = viewport();
-            if (!view) return;
+            if (!view || view.width <= 0 || view.height <= 0) return;
             last = now;
             const horse = settings.store.buddy === "fathorse";
-            const size = horse ? Math.min(settings.store.size, 512) : 32;
+            const size = horse ? Math.max(1, Math.min(settings.store.size, 512, view.width, view.height)) : 32;
             if (mouseX !== view.x || mouseY !== view.y || !horse || !settings.store.freeroam) {
                 targetX = mouseX = view.x;
                 targetY = mouseY = view.y;
@@ -194,6 +194,8 @@ definePlugin({
                 targetY = Math.abs((targetY + Math.cos(angle) * stride) % view.height);
                 nextMove = now + 3000;
             }
+            x = Math.max(size / 2, Math.min(view.width - size / 2, x));
+            y = Math.max(size / 2, Math.min(view.height - size / 2, y));
             const dx = targetX - x, dy = targetY - y;
             const distance = Math.hypot(dx, dy);
             const speed = roaming ? Math.min(settings.store.speed, 12) : settings.store.speed;
@@ -217,11 +219,9 @@ definePlugin({
             const direction = distance ? (Math.round(Math.atan2(vertical, horizontal) * 4 / Math.PI) + 8) % 8 : 2;
             frame = moving ? frame + 1 : 0;
             if (moving && !alert && (!horse || frame % 2 || distance > Math.hypot(view.width, view.height) / 2)) {
-                x += dx * speed / distance;
-                y += dy * speed / distance;
+                x = Math.max(size / 2, Math.min(view.width - size / 2, x + dx * speed / distance));
+                y = Math.max(size / 2, Math.min(view.height - size / 2, y + dy * speed / distance));
             }
-            x = Math.max(size / 2, Math.min(view.width - size / 2, x));
-            y = Math.max(size / 2, Math.min(view.height - size / 2, y));
             let [column, row] = alert ? [7, 3] : moving ? cat[direction][frame % 2] : [3, 3];
             if (pose.length) {
                 const sleeping = pose[0][0] === 2 && pose[0][1] === 0;

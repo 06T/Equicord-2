@@ -28188,7 +28188,10 @@ fn cursor_buddy_fades_near_the_pointer_and_stops_roaming_when_it_moves() {
         .concat(),
     );
     let mut frame = |time, x, y| {
-        rig.after("test:pointer", &json!({ "time":time, "x":x, "y":y }).to_string());
+        rig.after(
+            "test:pointer",
+            &json!({ "time":time, "x":x, "y":y }).to_string(),
+        );
         rig.engine.fire_all_timers();
         rig.storage(plugin)["sprite"].clone()
     };
@@ -28205,6 +28208,16 @@ fn cursor_buddy_fades_near_the_pointer_and_stops_roaming_when_it_moves() {
     assert_eq!(following["opacity"], 1);
     assert_eq!(following["sprite"]["row"], 0);
     assert!(following["x"].as_f64().unwrap() > 26.0);
+    rig.after(
+        "test:pointer",
+        r#"{"time":9500,"width":64,"height":64,"x":32,"y":32}"#,
+    );
+    rig.engine.fire_all_timers();
+    let resized = rig.storage(plugin)["sprite"].clone();
+    assert_eq!(resized["size"], 64);
+    assert_eq!(resized["x"], 0);
+    assert_eq!(resized["y"], 0);
+    assert_eq!(resized["opacity"], 0.15);
     settings_model::remove("plugins.CursorBuddy.speed");
     settings_model::remove("plugins.CursorBuddy.buddy");
 }
