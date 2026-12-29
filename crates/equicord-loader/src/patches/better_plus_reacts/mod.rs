@@ -4,6 +4,9 @@ use std::sync::OnceLock;
 use crate::plugins::natives;
 use crate::utils::image::Image;
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod autocomplete;
+
 pub(super) const ENTRY: usize = 48;
 static EMOJI: OnceLock<Emoji> = OnceLock::new();
 
@@ -106,6 +109,10 @@ pub fn install(image: &Image) -> String {
     };
     let count = table.by_name.len();
     let _ = EMOJI.set(table);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let Err(err) = autocomplete::install(image) {
+        crate::log(&format!("BetterPlusReacts: {err}"));
+    }
     natives::register("emojiForShortcode", |args| {
         let emoji = args[0].as_str().and_then(|name| EMOJI.get()?.by_name.get(name));
         Ok(serde_json::json!(emoji))
