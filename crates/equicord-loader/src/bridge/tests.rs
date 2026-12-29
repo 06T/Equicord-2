@@ -23819,6 +23819,35 @@ fn better_audio_analyzes_only_the_selected_attachment_and_stops_on_disable() {
 }
 
 #[test]
+fn media_playback_speed_only_changes_discord_media() {
+    use crate::plugin_api::audio_player::{Op, take_ops};
+    let mut rig = Rig::new();
+    settings_model::put("plugins.MediaPlaybackSpeed.defaultAudioSpeed", json!(1.5));
+    settings_model::put("plugins.MediaPlaybackSpeed.defaultVideoSpeed", json!(2.0));
+    rig.builtin("MediaPlaybackSpeed");
+    take_ops();
+    rig.load("MediaTest", r#"
+        equicord.definePlugin({
+            name: "MediaTest", description: "Audio sources",
+            start() {
+                equicord.audio.playAudio("https://example.org/alert.mp3");
+                equicord.audio.playAudio("https://cdn.discordapp.com/attachments/42/101/song.ogg");
+                equicord.audio.playAudio("https://media.discordapp.net/attachments/42/102/movie.mp4?ex=123");
+                equicord.audio.playAudio("https://cdn.discordapp.com/attachments/42/103/test.wav", {speed: 0.75});
+            }
+        });
+    "#);
+    let rates: Vec<_> = take_ops()
+        .into_iter()
+        .filter_map(|(_, _, op)| match op {
+            Op::Load(sound) => Some(sound.speed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rates, [1.0, 1.5, 2.0, 0.75]);
+}
+
+#[test]
 fn media_playback_speed_controls_only_start_on_play() {
     use crate::plugin_api::audio_player::{Op, take_ops};
     let mut rig = Rig::new();
