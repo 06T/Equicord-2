@@ -108,32 +108,49 @@ function trace(samples: number[], spectrum: boolean): Equicord.UiNode {
     const raw = spectrum ? prefs.spectrographColor : prefs.oscilloscopeColor;
     const rgb = parseHexToRgb(raw) ?? raw.split(",").map(Number);
     const columns: Equicord.UiNode[] = [];
+    const magnitudes: number[] = [];
+    if (spectrum) {
+        for (let bin = 1; bin <= 64; bin++) {
+            const coefficient = 2 * Math.cos(2 * Math.PI * bin / samples.length);
+            let last = 0, prior = 0;
+            for (const sample of samples) {
+                const next = sample / 32768 + coefficient * last - prior;
+                prior = last;
+                last = next;
+            }
+            const power = last * last + prior * prior - coefficient * last * prior;
+            magnitudes.push(Math.log1p(Math.sqrt(Math.max(0, power))));
+        }
+    }
+    const peak = Math.max(0, ...magnitudes);
     let previous = 32;
     for (let i = 0; i < 64; i++) {
         let height = 0;
         let offset = 0;
+        let amplitude = 0;
         if (spectrum) {
-            const step = 2 * Math.PI * (i + 1) / samples.length;
-            let real = 0, imaginary = 0;
-            for (let j = 0; j < samples.length; j++) {
-                const sample = samples[j] / 32768;
-                real += sample * Math.cos(step * j);
-                imaginary -= sample * Math.sin(step * j);
-            }
-            height = Math.min(64, 16 * Math.log1p(Math.hypot(real, imaginary)));
+            height = peak > 1e-8 ? Math.round(64 * magnitudes[i] / peak) : 0;
         } else {
-            const y = 32 - samples[i * 2] / 1024;
-            offset = Math.min(previous, y);
-            height = Math.abs(y - previous);
-            previous = y;
+            let top = previous, bottom = previous;
+            for (let j = Math.floor(i * samples.length / 64); j < (i + 1) * samples.length / 64; j++) {
+                const sample = samples[j] / 32768;
+                amplitude = Math.max(amplitude, Math.abs(sample));
+                previous = Math.max(0, Math.min(64, 32 - sample * 96));
+                top = Math.min(top, previous);
+                bottom = Math.max(bottom, previous);
+            }
+            offset = Math.min(62, top);
+            height = Math.max(2, bottom - top);
         }
-        const color = solid ? rgb : [i * 4, 176, 255 - i * 2];
-        const background = "#" + color.map(n => Math.round(n).toString(16).padStart(2, "0")).join("");
+        const background = "#" + rgb.map((channel, index) => {
+            const value = solid ? channel : channel + 155 * i / 64 + amplitude * [100, 50, 150][index];
+            return Math.min(255, Math.round(value)).toString(16).padStart(2, "0");
+        }).join("");
         columns.push({
             type: "stack", width: 5, height: 64, gap: 0, justify: spectrum ? "end" : "start",
             children: [
                 ...(offset > 0 ? [{ type: "stack" as const, height: offset, children: [] }] : []),
-                { type: "stack", height: Math.max(height, 2), width: spectrum ? 4 : 5, background, children: [] },
+                ...(height ? [{ type: "stack" as const, height, width: spectrum ? 4 : 5, background, children: [] }] : []),
             ],
         });
     }
@@ -212,7 +229,7 @@ definePlugin({
                 if (!paused) {
                     const samples = await player.samples?.catch(() => null);
                     if (current !== session) return;
-                    if (!samples) {
+                    if (!samples?.length) {
                         modal.update({ body: { type: "text", text: "No samples available. Compressed audio requires FFmpeg." } });
                         return;
                     }

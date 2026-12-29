@@ -21744,6 +21744,82 @@ fn ask_off_thread(rig: &mut Rig, name: &'static str, volume: f64) -> Option<crat
 }
 
 #[test]
+fn better_audio_scales_the_spectrum_and_colors_the_waveform_from_both_samples() {
+    let mut rig = Rig::new();
+    let plugin = "BetterAudioPlayer";
+    settings_model::set("plugins.BetterAudioPlayer.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterAudioPlayer\n"))
+        .unwrap();
+    settings_model::put(
+        "plugins.BetterAudioPlayer.oscilloscopeColor",
+        json!("10, 20, 30"),
+    );
+    settings_model::put(
+        "plugins.BetterAudioPlayer.spectrographColor",
+        json!("#102030"),
+    );
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({...equicord,
+                audio:{...equicord.audio, createAudioPlayer(url) {
+                    const samples = Array.from({length:128}, (_, i) => url.endsWith("quiet.wav") ? 0 : [0,16384,0,-16384][i%4]);
+                    return {play(){}, delete(){}, samples:Promise.resolve(samples)};
+                }},
+                ui:{...equicord.ui, modals:{...equicord.ui.modals, open() {
+                    return {close(){}, update({body}) {
+                        const [wave, spectrum] = body.children;
+                        equicord.storage.set("first",wave.children[0].children);
+                        equicord.storage.set("peak",spectrum.children[31].children);
+                        equicord.storage.set("bars",spectrum.children.filter(col => col.children.length).length);
+                    }};
+                }}}
+            });
+            "#,
+        ]
+        .concat(),
+    );
+    let row = rig.message_accessory(
+        plugin,
+        100,
+        201,
+        json!({
+            "attachments": [
+                {"id":"10","filename":"quiet.wav","url":"https://example.org/quiet.wav"},
+                {"id":"11","filename":"signal.wav","url":"https://example.org/signal.wav"}
+            ]
+        }),
+    );
+    for index in 0..2 {
+        let event = json!({
+            "slot":"message_accessory", "owner":plugin, "id":plugin,
+            "action":row["children"][index]["action"]
+        });
+        rig.after("equicord:extension-action", &event.to_string());
+        rig.pump();
+        let frame = rig.storage(plugin);
+        if index == 0 {
+            assert_eq!(frame["bars"], 0);
+            assert_eq!(frame["first"][1]["background"], "#0a141e");
+        } else {
+            assert_eq!(frame["bars"], 1);
+            assert_eq!(frame["peak"][0]["height"], 64);
+            assert_eq!(frame["peak"][0]["background"], "#5b6b7b");
+            assert_eq!(frame["first"][0]["height"], 32);
+            assert_eq!(frame["first"][0]["background"], "#3c2d69");
+        }
+    }
+    rig.disable(plugin);
+    settings_model::remove("plugins.BetterAudioPlayer.oscilloscopeColor");
+    settings_model::remove("plugins.BetterAudioPlayer.spectrographColor");
+}
+
+#[test]
 fn better_audio_analyzes_only_the_selected_attachment_and_stops_on_disable() {
     use crate::plugin_api::audio_player::{Op, take_ops};
     let mut rig = Rig::new();
