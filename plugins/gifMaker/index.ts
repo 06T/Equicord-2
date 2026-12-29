@@ -64,11 +64,12 @@ const settings = definePluginSettings({
 
 const makeGif: Equicord.NavContextMenuPatchCallback = (children, { channelId, messageId, attachmentId, emojiId }) => {
     if (!channelId || !messageId || emojiId) return;
-    const message = MessageStore.getMessage(channelId, messageId);
+    const original = MessageStore.getMessage(channelId, messageId);
+    const message = original?.message_snapshots?.[0]?.message ?? original;
     const attachment = message?.attachments?.find((file: Record<string, string>) =>
         (!attachmentId || file.id === attachmentId) && (file.content_type
             ? /^image\/(png|jpeg|webp|gif)(?:;|$)/i.test(file.content_type)
-            : /\.(png|jpe?g|webp|gif)$/i.test(file.filename)),
+            : /\.(png|jpe?g|webp|gif)$/i.test(file.filename || (file.url || file.proxy_url || "").split(/[?#]/, 1)[0])),
     );
     let url = attachment?.proxy_url ?? attachment?.url;
     if (!url && !attachmentId) {
