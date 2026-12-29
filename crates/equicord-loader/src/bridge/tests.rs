@@ -24351,7 +24351,13 @@ fn copy_file_contents_uses_the_clicked_attachment_for_copy_and_preview() {
     rig.load(
         "CopyFileContents",
         &[
-            "((equicord, fetch) => {\n",
+            r#"
+            const timers = [];
+            let release;
+            equicord.gateway.on("test:finish", () => release());
+            equicord.gateway.on("test:expire", () => timers.shift()());
+            ((equicord, fetch, setTimeout, clearTimeout) => {
+            "#,
             code,
             r#"
             })({
@@ -24370,14 +24376,17 @@ fn copy_file_contents_uses_the_clicked_attachment_for_copy_and_preview() {
                         open(options) {
                             equicord.storage.set("preview", options.body.children[0].text);
                             Promise.resolve().then(() => options.onAction("copy"));
-                            return { native: true, close() {} };
+                            return { native: true, close() {}, update({footer}) {
+                                equicord.storage.set("button",footer[0]);
+                            }};
                         }
                     }
                 }
             }, async url => {
                 equicord.storage.set("url", url);
+                if (url.endsWith("/one") && equicord.storage.get("preview")) await new Promise(resolve => release = resolve);
                 return { ok: true, bytes: () => new TextEncoder().encode(url.split("/").pop()) };
-            });
+            }, callback => timers.push(callback), () => {});
             "#,
         ]
         .concat(),
@@ -24410,6 +24419,24 @@ fn copy_file_contents_uses_the_clicked_attachment_for_copy_and_preview() {
         assert_eq!(result["url"], format!("https://example.invalid/{expected}"));
     }
     assert_eq!(rig.storage("CopyFileContents")["preview"], "one");
+    let button = rig.storage("CopyFileContents")["button"].clone();
+    assert_eq!(button["label"], "Copied!");
+    assert_eq!(button["disabled"], true);
+    rig.after("test:expire", "{}");
+    rig.pump();
+    assert_eq!(rig.storage("CopyFileContents")["button"], button);
+    rig.after("test:expire", "{}");
+    rig.pump();
+    assert_eq!(rig.storage("CopyFileContents")["button"]["disabled"], false);
+    for action in ["preview:1:2:3", "preview:1:2:5"] {
+        rig.after("equicord:extension-action",
+            &json!({"owner":"CopyFileContents","slot":"message_accessory","id":"CopyFileContents","action":action}).to_string());
+        rig.pump();
+    }
+    rig.after("test:finish", "{}");
+    rig.pump();
+    assert_eq!(rig.storage("CopyFileContents")["preview"], "two");
+    rig.disable("CopyFileContents");
 }
 
 #[test]
