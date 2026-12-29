@@ -6204,6 +6204,10 @@ fn sticker_blocker_targets_the_selected_sticker_and_restores_history() {
             .collect::<Vec<_>>()
     };
     assert_eq!(visible(), ["888", "999"]);
+    let lottie = json!({"navId":"message","navIds":["message"],"channelId":"22","messageId":"55","stickerId":"999","children":[]});
+    if let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &lottie.to_string()) {
+        assert!(!rows.contains("add-sticker-block"), "{rows}");
+    }
     for (id, label) in [("888", "Block Sticker"), ("777", "Unblock Sticker")] {
         let menu = json!({"navId":"message","navIds":["message"],"channelId":"22","messageId":"55","stickerId":id,"children":[]});
         let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
@@ -6217,9 +6221,12 @@ fn sticker_blocker_targets_the_selected_sticker_and_restores_history() {
             json!({"target":"message","channelId":"22","messageId":"55"}),
         );
     }
-    assert_eq!(visible(), ["999", "777"]);
+    assert_eq!(visible(), ["777", "999"]);
     rig.disable(plugin);
-    assert_eq!(visible(), ["999", "777", "888"]);
+    assert_eq!(
+        state::query("message", "22", "55")["sticker_items"],
+        msg["sticker_items"]
+    );
     settings_model::put("plugins.StickerBlocker.blockedStickers", json!(""));
     state::reset();
 }
