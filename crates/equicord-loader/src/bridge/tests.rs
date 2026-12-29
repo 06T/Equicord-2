@@ -23915,6 +23915,8 @@ fn console_janitor_filters_known_noise_without_silencing_other_errors() {
 #[test]
 fn console_shortcuts_expose_the_live_plugin_registry() {
     let mut rig = Rig::new();
+    settings_model::put("plugins.ShortcutFixture.mode", json!("keep"));
+    settings_model::set("plugins.ShortcutFixture.enabled", false);
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name ConsoleShortcuts\n"))
@@ -23932,8 +23934,16 @@ fn console_shortcuts_expose_the_live_plugin_registry() {
                 equicord.storage.set("registry", [
                     globalThis.shortcutList?.PluginsApi === equicord.PluginManager,
                     globalThis.shortcutList?.plugins === equicord.PluginManager.plugins,
-                    globalThis.plugins === equicord.PluginManager.plugins
+                    globalThis.plugins === equicord.PluginManager.plugins,
+                    globalThis.UserStore === shortcutList.Stores.UserStore,
+                    shortcutList.MessageStore === findStore("MessageStore"),
+                    shortcutList.preEnable("ShortcutFixture"),
+                    globalThis.preEnable("NotYetInstalled")
                 ]);
+                try { preEnable("ShortcutFixture.mode"); } catch { equicord.storage.set("rejected", true); }
+            },stop(){
+                plugin.stop();
+                equicord.storage.set("removed", !("UserStore" in globalThis || "preEnable" in globalThis));
             }});
         }});
     "#,
@@ -23941,8 +23951,26 @@ fn console_shortcuts_expose_the_live_plugin_registry() {
         .concat(),
     );
     rig.pump();
-    assert_eq!(rig.storage("ConsoleShortcuts")["registry"], json!([true, true, true]));
+    assert_eq!(
+        rig.storage("ConsoleShortcuts")["registry"],
+        json!([true, true, true, true, true, true, true])
+    );
+    assert_eq!(rig.storage("ConsoleShortcuts")["rejected"], true);
+    assert!(settings_model::get("plugins.ShortcutFixture.enabled"));
+    assert!(settings_model::get("plugins.NotYetInstalled.enabled"));
+    assert_eq!(
+        settings_model::value("plugins.ShortcutFixture.mode"),
+        Some(json!("keep"))
+    );
     rig.disable("ConsoleShortcuts");
+    assert_eq!(rig.storage("ConsoleShortcuts")["removed"], true);
+    for key in [
+        "ShortcutFixture.enabled",
+        "ShortcutFixture.mode",
+        "NotYetInstalled.enabled",
+    ] {
+        settings_model::remove(&format!("plugins.{key}"));
+    }
 }
 
 #[test]
