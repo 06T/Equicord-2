@@ -19445,7 +19445,7 @@ fn export_messages_respects_the_open_text_setting() {
     crate::api::state::reset();
     crate::api::state::ingest(
         "MESSAGE_CREATE",
-        r#"{"id":"123","channel_id":"456","content":"héllo","author":{"id":"100","username":"test"}}"#,
+        r#"{"id":"123","channel_id":"456","timestamp":1704110400000,"content":"héllo","author":{"id":"100","username":"test"}}"#,
     );
     let (_, code) = BUILTIN
         .iter()
@@ -19458,7 +19458,7 @@ fn export_messages_respects_the_open_text_setting() {
         })({
             ...equicord,
             files: {...equicord.files, saveBytes(name, bytes, options) {
-                equicord.storage.set("saved", [name.endsWith(".txt"), new TextDecoder().decode(bytes).includes("héllo"), options.openText]);
+                equicord.storage.set("saved", [name, new TextDecoder().decode(bytes), options.openText]);
                 return false;
             }}
         });"#,
@@ -19475,7 +19475,12 @@ fn export_messages_respects_the_open_text_setting() {
             json!({"target":"message","channelId":"456","messageId":"123"}),
         );
         rig.pump();
-        assert_eq!(rig.storage("ExportMessages")["saved"], json!([true, true, open]));
+        let data = rig.storage("ExportMessages");
+        let saved = &data["saved"];
+        assert_eq!(saved[0], "message-123-2024-01-01.txt");
+        let text = saved[1].as_str().unwrap();
+        assert!(text.contains("héllo") && !text.contains("1704110400000"), "{text}");
+        assert_eq!(saved[2], open);
     }
     rig.disable("ExportMessages");
     crate::api::state::reset();

@@ -15,10 +15,8 @@ function formatTag(username: string, discriminator?: string): string {
     return discriminator && discriminator !== "0" ? `${username}#${discriminator}` : username;
 }
 
-function formatMessage(message: Record<string, any>): string {
+function formatMessage(message: Record<string, any>, timestamp: string): string {
     const author = message.author ?? {};
-    const parsedDate = new Date(String(message.timestamp ?? Date.now()));
-    const timestamp = Number.isNaN(parsedDate.getTime()) ? String(message.timestamp ?? "") : parsedDate.toLocaleString();
 
     let content = `[${timestamp}] ${formatTag(String(author.username ?? "Unknown"), author.discriminator ? String(author.discriminator) : "0")}`;
     content += `: ${typeof message.content === "string" ? message.content : ""}`;
@@ -45,10 +43,12 @@ function formatMessage(message: Record<string, any>): string {
 }
 
 async function exportSingleMessage(message: Record<string, any>): Promise<void> {
-    const parsed = new Date(String(message.timestamp ?? Date.now()));
-    const datePart = Number.isNaN(parsed.getTime()) ? new Date().toISOString().split("T")[0] : parsed.toISOString().split("T")[0];
+    const raw = message.timestamp ?? Date.now();
+    const parsed = new Date(typeof raw === "string" && /^\d{13}$/.test(raw) ? Number(raw) : raw);
+    const valid = !Number.isNaN(parsed.getTime());
+    const datePart = (valid ? parsed : new Date()).toISOString().split("T")[0];
     const filename = `message-${message.id}-${datePart}.txt`;
-    const content = formatMessage(message);
+    const content = formatMessage(message, valid ? parsed.toLocaleString() : String(raw));
 
     try {
         const saved = await saveBytes(filename, new TextEncoder().encode(content), { openText: settings.store.openFileAfterExport });
