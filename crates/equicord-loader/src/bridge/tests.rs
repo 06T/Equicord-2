@@ -20459,16 +20459,19 @@ fn draft_navigator_refreshes_channel_names_and_closes_on_account_switch() {
         plugin,
         &[
             r#"
-        let account = "1", name = "before";
+        let account = "1", name = "before", modal;
+        equicord.gateway.on("test:jump", () => modal.onAction("jump:42"));
         equicord.gateway.on("test:switch", data => { account = data.id; name = data.name; });
         (equicord => {
         "#,
             code,
             r#"
         })({...equicord,
-            composer: {...equicord.composer, getDrafts: () => [{channelId:"42", draft:"private",timestamp:1}]},
-            stores: {...equicord.stores, me: () => ({id:account}), channel: () => ({name, type:0, guild_id:"20"})},
+            native: {...equicord.native, openChannel: id => equicord.storage.set("jump", id)},
+            composer: {...equicord.composer, getDrafts: () => [{channelId:"42", draft:"x".repeat(499)+"😀",timestamp:1}]},
+            stores: {...equicord.stores, me: () => ({id:account}), channel: () => name ? {name, type:0, guild_id:"20"} : null},
             ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                modal = options;
                 equicord.storage.set("body", options.body);
                 return {
                     update: data => equicord.storage.set("body", data.body),
@@ -20487,8 +20490,28 @@ fn draft_navigator_refreshes_channel_names_and_closes_on_account_switch() {
     rig.after("CHANNEL_UPDATE", r#"{"id":"42","name":"after"}"#);
     rig.pump();
     assert!(rig.storage(plugin)["body"].to_string().contains("#after"));
+    assert!(
+        rig.storage(plugin)["body"]
+            .to_string()
+            .contains(&("x".repeat(499) + "…"))
+    );
+    rig.after("test:switch", r#"{"id":"1","name":null}"#);
+    rig.after("test:jump", "{}");
+    rig.pump();
+    assert!(
+        rig.storage(plugin)["body"]
+            .to_string()
+            .contains("Channel unavailable")
+    );
+    assert!(rig.storage(plugin)["jump"].is_null());
     rig.after("test:switch", r#"{"id":"2","name":"other"}"#);
-    rig.after("READY", r#"{"user":{"id":"2"}}"#);
+    rig.after("test:jump", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["body"], "closed");
+    assert!(rig.storage(plugin)["jump"].is_null());
+    rig.ui_action(plugin, "", "open", None);
+    rig.after("test:switch", r#"{"id":"1","name":"back"}"#);
+    rig.after("READY", r#"{"user":{"id":"1"}}"#);
     rig.pump();
     assert_eq!(rig.storage(plugin)["body"], "closed");
 }
