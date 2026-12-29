@@ -15123,7 +15123,23 @@ fn custom_rpc_ignores_disabled_edits_and_late_assets_for_another_profile() {
     assert_eq!(saved["frames"].as_array().unwrap().len(), 2);
     rig.after("test:asset", r#"{"id":"222"}"#);
     rig.pump();
-    assert_eq!(rig.storage(plugin)["frames"][2][0]["assets"]["small_image"], "222");
+    assert_eq!(
+        rig.storage(plugin)["frames"][2][0]["assets"]["small_image"],
+        "222"
+    );
+    let beta = rig.storage(plugin)["frames"][2][0].clone();
+    let mut game = beta.clone();
+    game["details"] = json!("In a match");
+    let frame = json!({"op":3,"name":"PRESENCE_UPDATE","d":{"activities":[game,beta]}});
+    let Some(Verdict::Replace(result)) =
+        rig.before("equicord:out:PRESENCE_UPDATE", &frame.to_string())
+    else {
+        panic!("missing activity update");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&result).unwrap()["d"]["activities"],
+        frame["d"]["activities"]
+    );
     settings_model::set(enabled, false);
     rig.engine.handle(Task::Setting(enabled.to_owned()));
     rig.ui_action(plugin, "config", "select-profile", Some("add"));
