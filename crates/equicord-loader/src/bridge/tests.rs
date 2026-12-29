@@ -18975,24 +18975,24 @@ fn custom_timestamps_match_iso_week_boundaries_and_fractional_seconds() {
     let key = "plugins.CustomTimestamps.formats";
     settings_model::put(
         key,
-        json!({"cozyFormat": r"GGGG-[W]WW-E W Wo Q Qo Mo DDD DDDD DDDo d do e S SS SSS SSSSSSSSS [S] \M"}),
+        json!({"cozyFormat": r"GGGG-[W]WW-E W Wo Q Qo Mo DDD DDDD DDDo d do e S SS SSS SSSSSSSSS [S] \M gggg gg ww w wo [w]"}),
     );
     rig.builtin("CustomTimestamps");
     for (id, timestamp, expected) in [
         (
             322,
             "2024-12-31T12:34:56.078",
-            "2025-W01-2 1 1st 4 4th 12th 366 366 366th 2 2nd 2 0 07 078 078000000 S M",
+            "2025-W01-2 1 1st 4 4th 12th 366 366 366th 2 2nd 2 0 07 078 078000000 S M 2025 25 01 1 1st w",
         ),
         (
             323,
             "2024-03-01T12:34:56.906",
-            "2024-W09-5 9 9th 1 1st 3rd 61 061 61st 5 5th 5 9 90 906 906000000 S M",
+            "2024-W09-5 9 9th 1 1st 3rd 61 061 61st 5 5th 5 9 90 906 906000000 S M 2024 24 09 9 9th w",
         ),
         (
             324,
             "2023-01-01T12:34:56.015",
-            "2022-W52-7 52 52nd 1 1st 1st 1 001 1st 0 0th 0 0 01 015 015000000 S M",
+            "2022-W52-7 52 52nd 1 1st 1st 1 001 1st 0 0th 0 0 01 015 015000000 S M 2023 23 01 1 1st w",
         ),
     ] {
         let data = json!({"id":id.to_string(),"channel_id":"123","timestamp":timestamp});

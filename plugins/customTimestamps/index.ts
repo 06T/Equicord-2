@@ -125,7 +125,7 @@ function formatMomentRaw(d: Date, pattern: string): string {
     const ms = d.getMilliseconds();
     const ampm = h24 < 12 ? "AM" : "PM";
 
-    const tokenRe = /\[([^\]]*)\]|\\?(?:YYYY|YY|GGGG|GG|WW|Wo|W|Qo|Q|MMMM|MMM|MM|Mo|M|dddd|ddd|dd|do|d|e|E|DDDD|DDDo|DDD|Do|DD|D|HH|H|hh|h|kk|k|mm|m|ss|s|S{1,9}|A|a|LLLL|LLL|LL|LTS|LT|L|llll|lll|ll|l|ZZ|Z|X|x)|\\./g;
+    const tokenRe = /\[([^\]]*)\]|\\?(?:YYYY|YY|GGGG|GG|WW|Wo|W|gggg|gg|ww|wo|w|Qo|Q|MMMM|MMM|MM|Mo|M|dddd|ddd|dd|do|d|e|E|DDDD|DDDo|DDD|Do|DD|D|HH|H|hh|h|kk|k|mm|m|ss|s|S{1,9}|A|a|LLLL|LLL|LL|LTS|LT|L|llll|lll|ll|l|ZZ|Z|X|x)|\\./g;
     return pattern.replace(tokenRe, (tok, escaped: string | undefined) => {
         if (escaped !== undefined) return escaped;
         if (tok.startsWith("\\")) return tok.slice(1);
@@ -133,17 +133,24 @@ function formatMomentRaw(d: Date, pattern: string): string {
         switch (tok) {
             case "YYYY": return String(year);
             case "YY": return String(year).slice(-2);
+            case "gggg":
+            case "gg":
+            case "wo":
+            case "ww":
+            case "w":
             case "GGGG":
             case "GG":
             case "Wo":
             case "WW":
             case "W": {
-                const thursday = new Date(Date.UTC(year, month, day + 4 - (dow || 7)));
-                const weekYear = thursday.getUTCFullYear();
-                if (tok === "GGGG") return String(weekYear);
-                if (tok === "GG") return String(weekYear).slice(-2);
-                const week = 1 + Math.floor((thursday.getTime() - Date.UTC(weekYear, 0, 1)) / 604_800_000);
-                return tok === "Wo" ? ordinal(week) : tok === "WW" ? pad2(week) : String(week);
+                const iso = tok[0] === "G" || tok[0] === "W";
+                const offset = iso ? 4 - (dow || 7) : 6 - dow;
+                const anchor = new Date(Date.UTC(year, month, day + offset));
+                const weekYear = anchor.getUTCFullYear();
+                if (tok === "GGGG" || tok === "gggg") return String(weekYear);
+                if (tok === "GG" || tok === "gg") return String(weekYear).slice(-2);
+                const week = 1 + Math.floor((anchor.getTime() - Date.UTC(weekYear, 0, 1)) / 604_800_000);
+                return tok.endsWith("o") ? ordinal(week) : tok.length === 2 ? pad2(week) : String(week);
             }
             case "Qo": return ordinal(1 + Math.floor(month / 3));
             case "Q": return String(1 + Math.floor(month / 3));
