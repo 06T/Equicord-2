@@ -45,6 +45,12 @@ function remember(guildId: string, member?: Member) {
     members.set(key, member.roles);
 }
 
+function updateMember(member: Member & { guild_id: string; }) {
+    if (!settings.store.bothStyles) return;
+    remember(member.guild_id, member);
+    refreshMemberListDecorators(member.user?.id ?? member.user_id);
+}
+
 function hex(role: Role) {
     const color = role.colors?.primary_color || role.color;
     if (color && Number.isInteger(color) && color > 0 && color <= 0xffffff) return "#" + color.toString(16).padStart(6, "0");
@@ -71,7 +77,8 @@ definePlugin({
         let top: Role | undefined;
         for (const role of guild?.roles ?? []) {
             if (role.id === guildId || !ids.includes(role.id) || !hex(role)) continue;
-            if (!top || role.position > top.position) top = role;
+            if (!top || role.position > top.position
+                || (role.position === top.position && role.id.padStart(20, "0") < top.id.padStart(20, "0"))) top = role;
         }
         const color = top && hex(top);
         return color ? { text: "●", color, tooltip: color, onClick: () => copyColor(color) } : null;
@@ -91,10 +98,17 @@ definePlugin({
                 for (const item of op.items ?? []) remember(guild_id, item.member);
             }
         },
-        GUILD_MEMBER_UPDATE(member: Member & { guild_id: string; }) {
+        GUILD_MEMBER_ADD: updateMember,
+        GUILD_MEMBER_UPDATE: updateMember,
+        GUILD_MEMBERS_CHUNK({ guild_id, members }: { guild_id: string; members: Member[]; }) {
             if (!settings.store.bothStyles) return;
-            remember(member.guild_id, member);
-            refreshMemberListDecorators(member.user?.id ?? member.user_id);
+            for (const member of members ?? []) remember(guild_id, member);
+            refreshMemberListDecorators();
+        },
+        GUILD_MEMBER_REMOVE({ guild_id, user }) {
+            if (!settings.store.bothStyles || !user?.id) return;
+            remember(guild_id, { user, roles: [] });
+            refreshMemberListDecorators(user.id);
         },
         READY() {
             members.clear();

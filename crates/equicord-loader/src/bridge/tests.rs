@@ -22803,7 +22803,8 @@ fn better_role_dot_follows_the_highest_colored_role_in_the_current_guild() {
         &json!({ "id": "55", "roles": [
             { "id": "10", "position": 3, "color": 0 },
             { "id": "11", "position": 2, "colors": { "primary_color": 255 } },
-            { "id": "12", "position": 1, "color": 256 }
+            { "id": "12", "position": 1, "color": 256 },
+            { "id": "9", "position": 2, "color": 4096 }
         ] })
         .to_string(),
     );
@@ -22815,7 +22816,8 @@ fn better_role_dot_follows_the_highest_colored_role_in_the_current_guild() {
         owner: false,
     };
     let request =
-        json!({ "rows": [{ "type": "guild", "guildId": "55", "userId": "1", "isOwner": false }] }).to_string();
+        json!({ "rows": [{ "type": "guild", "guildId": "55", "userId": "1", "isOwner": false }] })
+            .to_string();
     rig.after(
         "GUILD_MEMBER_LIST_UPDATE",
         r#"{"guild_id":"55","ops":[{"items":[{"member":{"user":{"id":"1"},"roles":["10","11","12"]}}]}]}"#,
@@ -22826,6 +22828,33 @@ fn better_role_dot_follows_the_highest_colored_role_in_the_current_guild() {
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].tooltip.as_deref(), Some("#0000ff"));
     assert!(shown[0].click.is_some());
+    for (event, data, expected) in [
+        (
+            "GUILD_MEMBERS_CHUNK",
+            r#"{"guild_id":"55","members":[{"user":{"id":"1"},"roles":["11","9"]}]}"#,
+            Some("#001000"),
+        ),
+        (
+            "GUILD_MEMBER_REMOVE",
+            r#"{"guild_id":"55","user":{"id":"1"}}"#,
+            None,
+        ),
+        (
+            "GUILD_MEMBER_ADD",
+            r#"{"guild_id":"55","user":{"id":"1"},"roles":["12"]}"#,
+            Some("#000100"),
+        ),
+    ] {
+        rig.after(event, data);
+        for_row(row);
+        rig.after("equicord:member-decorators", &request);
+        let shown = for_row(row);
+        assert_eq!(
+            shown.first().and_then(|dot| dot.tooltip.as_deref()),
+            expected,
+            "{event}"
+        );
+    }
     rig.after(
         "GUILD_MEMBER_UPDATE",
         r#"{"guild_id":"55","user":{"id":"1"},"roles":[]}"#,
