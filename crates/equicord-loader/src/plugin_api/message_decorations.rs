@@ -1576,8 +1576,9 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         g.into_any(cover, out.cast());
         return;
     }
+    let hovered_warning = matches!(warning, Display::Hovered(_));
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if row_msg_id != 0 && msg_override.is_none() && warning == Display::Original {
+    if row_msg_id != 0 && msg_override.is_none() && !hovered_warning {
         gpui::surface_layers::wiggly_text::remember(row_msg_id, || rendered_message_content(row_self));
     }
     let has_visual_override = msg_override.as_ref().is_some_and(|ov| {
@@ -1606,7 +1607,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
     if !has_visual_override
         && theme.is_none()
         && !clicks
-        && warning == Display::Original
+        && !hovered_warning
         && !ROW_SLOTS
             .iter()
             .any(|slot| crate::plugin_api::extensions::has_visible_slot(slot))
@@ -1661,7 +1662,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         g.into_any(hidden_wrapper(&g, orig), out.cast());
         return;
     }
-    let accessory_warning = super::message_accessories::content_warning(row_ch_id, row_msg_id);
+    let accessory_warning = super::message_accessories::content_warning(row_ch_id, row_msg_id, &warning);
     if let Some(click) = accessory_warning
         && (click || hovered_message_id() != row_msg_id)
     {
@@ -1695,7 +1696,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         && popovers.is_empty()
         && !has_visual_override
         && !clicks
-        && warning == Display::Original
+        && !hovered_warning
     {
         return;
     }

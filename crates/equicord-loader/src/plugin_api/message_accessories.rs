@@ -141,16 +141,17 @@ pub(crate) fn hides_message(channel: u64, message: u64) -> bool {
         .is_some_and(|row| row.nodes.values().any(|node| node["type"] == "hide_message"))
 }
 
-pub(crate) fn content_warning(channel: u64, message: u64) -> Option<bool> {
+pub(crate) fn content_warning(channel: u64, message: u64, native: &super::content_warning::Display) -> Option<bool> {
     let cache = CACHE.lock().unwrap_or_else(|error| error.into_inner());
     let row = cache.as_ref()?.rows.get(&(ACCESSORY, channel, message))?;
     if row.revealed {
         return None;
     }
     row.nodes
-        .values()
-        .filter(|node| node["type"] == "content_warning")
-        .filter_map(|node| node["onClick"].as_bool())
+        .iter()
+        .filter(|((owner, _), _)| owner != "ContentWarning" || matches!(native, super::content_warning::Display::Original))
+        .filter(|(_, node)| node["type"] == "content_warning")
+        .filter_map(|(_, node)| node["onClick"].as_bool())
         .max()
 }
 

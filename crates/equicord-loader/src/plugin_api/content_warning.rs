@@ -22,6 +22,7 @@ struct Rules {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Display {
     Original,
+    Revealed,
     Hovered(u64),
     Cover { key: u64, click: bool },
 }
@@ -66,7 +67,7 @@ pub(crate) fn display(id: u64, content: impl FnOnce() -> Option<String>) -> Disp
     // An edit to the message must not inherit the previous reveal.
     let key = fnv1a_64(FNV1A_64_OFFSET ^ id, text.as_bytes()).max(1);
     if rules.click && rules.revealed.get(&id) == Some(&key) {
-        Display::Original
+        Display::Revealed
     } else if !rules.click && HOVERED.load(Ordering::Acquire) == key {
         Display::Hovered(key)
     } else {
@@ -135,7 +136,7 @@ fn hover_and_click_reveals_are_specific_to_the_message_and_text() {
 
     set(&json!([["a.b"], true])).unwrap();
     reveal([1, key], std::ptr::null_mut());
-    assert_eq!(row(1, "a.b"), Display::Original);
+    assert_eq!(row(1, "a.b"), Display::Revealed);
     assert!(matches!(row(1, "a.b edited"), Display::Cover { click: true, .. }));
     assert!(matches!(row(2, "a.b"), Display::Cover { click: true, .. }));
     set(&json!([null, false])).unwrap();

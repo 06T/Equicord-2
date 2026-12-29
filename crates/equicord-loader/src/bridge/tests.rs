@@ -4559,6 +4559,7 @@ fn keyword_collapse_keeps_messages_and_reveals_only_the_requested_row() {
 
 #[test]
 fn block_keywords_drops_matching_messages_and_renders_regex_helper() {
+    use crate::plugin_api::content_warning::Display;
     let mut rig = Rig::new();
     settings_model::put("plugins.BlockKeywords.blockedWords", json!("spoiler, leak"));
     settings_model::set("plugins.BlockKeywords.useRegex", false);
@@ -4612,7 +4613,9 @@ fn block_keywords_drops_matching_messages_and_renders_regex_helper() {
         message_accessories::resolve(10, id, entries, || None);
         rig.pump();
         assert!(!message_accessories::hides_message(10, id));
-        assert_eq!(message_accessories::content_warning(10, id), Some(click));
+        for native in [Display::Original, Display::Revealed] {
+            assert_eq!(message_accessories::content_warning(10, id, &native), Some(click));
+        }
     }
     settings_model::set(ignore, true);
     rig.disable("HoverWarning");
@@ -17716,7 +17719,13 @@ fn batch8_content_warning_ghosted_drafts_and_collections_plugins() {
         let entries = extensions::visible_for_slot("message_accessory");
         message_accessories::resolve(30, id, entries, || None);
         rig.pump();
-        assert_eq!(message_accessories::content_warning(30, id), Some(click));
+        assert_eq!(
+            message_accessories::content_warning(30, id, &Display::Original),
+            Some(click)
+        );
+        for native in [Display::Revealed, Display::Hovered(1)] {
+            assert_eq!(message_accessories::content_warning(30, id, &native), None);
+        }
         assert_eq!(
             crate::api::state::query("message", "30", &id.to_string())["content"],
             text
