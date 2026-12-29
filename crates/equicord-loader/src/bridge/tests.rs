@@ -19387,9 +19387,15 @@ fn channel_tabs_keep_bookmarks_without_a_second_tab_bar() {
     rig.after("equicord:render-header-bar", "{}");
     let entries = crate::plugin_api::extensions::all_entries();
     assert!(!entries.iter().any(|entry| entry.id == "channel-tabs"));
-    let bar = entries.iter().find(|entry| entry.id == "channel-bookmarks").unwrap();
+    let bar = entries
+        .iter()
+        .find(|entry| entry.id == "channel-bookmarks")
+        .unwrap();
     assert!(bar.meta["node"].to_string().contains("visitbm:123"));
-    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"123","type":0,"last_message_id":"1000"}"#);
+    crate::api::state::ingest(
+        "CHANNEL_CREATE",
+        r#"{"id":"123","type":0,"last_message_id":"1000"}"#,
+    );
     for (last, mentions, label) in [
         ("999", 2, "general [@2]"),
         ("999", 0, "general [2+]"),
@@ -19406,6 +19412,45 @@ fn channel_tabs_keep_bookmarks_without_a_second_tab_bar() {
             .find(|e| e.id == "channel-bookmarks")
             .unwrap();
         assert_eq!(bar.meta["node"]["children"][1]["label"], label);
+    }
+    let message =
+        json!({"channel_id":"123","id":"1001","author":{"id":"200"},"mentions":[{"id":"100"}]});
+    for (event, data, expected) in [
+        ("MESSAGE_CREATE", message.clone(), "general [@1]"),
+        ("MESSAGE_CREATE", message, "general [@1]"),
+        (
+            "MESSAGE_ACK",
+            json!({"channel_id":"123","message_id":"1000"}),
+            "general [@1]",
+        ),
+        (
+            "MESSAGE_ACK",
+            json!({"channel_id":"123","message_id":"1001","ack_type":1}),
+            "general [@1]",
+        ),
+        (
+            "MESSAGE_ACK",
+            json!({"channel_id":"123","message_id":"1001"}),
+            "general",
+        ),
+        (
+            "MESSAGE_ACK",
+            json!({"channel_id":"123","message_id":"998","mention_count":8}),
+            "general",
+        ),
+        (
+            "READY",
+            json!({"read_state":[{"id":"123","last_acked_id":"999","mention_count":3}]}),
+            "general [@3]",
+        ),
+    ] {
+        rig.after(event, &data.to_string());
+        rig.after("equicord:render-header-bar", "{}");
+        let bar = crate::plugin_api::extensions::all_entries()
+            .into_iter()
+            .find(|e| e.id == "channel-bookmarks")
+            .unwrap();
+        assert_eq!(bar.meta["node"]["children"][1]["label"], expected, "{data}");
     }
     rig.disable("ChannelTabs");
     crate::api::state::reset();

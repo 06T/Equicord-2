@@ -67,9 +67,23 @@ interface PersistedAccountTabs {
 
 interface ChannelUnreadState {
     channelId: string;
+    latest?: string;
+    acked?: string;
     hasUnread: boolean;
     mentionCount: number;
     unreadCount: number;
+}
+
+interface ReadEntry {
+    id: string;
+    read_state_type?: number;
+    last_message_id?: string;
+    last_acked_id?: string;
+    mention_count?: number;
+}
+
+function newer(id: string, previous: string) {
+    return id.length > previous.length || (id.length === previous.length && id > previous);
 }
 
 const ANIMATION_KEYS = [
@@ -1158,7 +1172,7 @@ definePlugin({
             delete current.messageId;
             persistTabs();
         },
-        READY(data: { read_state?: { entries?: { id?: string; mention_count?: number; last_message_id?: string; }[]; }; }) {
+        READY(data: { read_state?: ReadEntry[] | { entries?: ReadEntry[]; }; }) {
             typing.clear();
             if (loadedAccount !== accountKey()) {
                 manager?.close();
@@ -1173,7 +1187,7 @@ definePlugin({
                 loadedAccount = accountKey();
                 void hydrateFromStorage(++runId);
             }
-            const entries = data?.read_state?.entries;
+            const entries = Array.isArray(data?.read_state) ? data.read_state : data?.read_state?.entries;
             if (Array.isArray(entries)) {
                 const tracked = new Set(openTabs.map(tab => tab.channelId));
                 for (const item of getBookmarks()) {
@@ -1182,16 +1196,17 @@ definePlugin({
                     } else tracked.add(item.channelId);
                 }
                 for (const rs of entries) {
-                    if (typeof rs?.id !== "string") continue;
+                    if (typeof rs?.id !== "string" || rs.read_state_type) continue;
                     const mentionCount = Number(rs.mention_count) || 0;
                     if (!mentionCount && !unreadStates.has(rs.id) && !tracked.has(rs.id)) continue;
                     const latest = ChannelStore.getChannel(rs.id)?.last_message_id;
-                    const ack = rs.last_message_id;
+                    const ack = rs.last_message_id ?? rs.last_acked_id;
                     const unread = typeof latest === "string" && typeof ack === "string"
-                        ? latest.length > ack.length || (latest.length === ack.length && latest > ack)
+                        ? newer(latest, ack)
                         : unreadStates.get(rs.id)?.hasUnread ?? false;
                     unreadStates.set(rs.id, {
                         channelId: rs.id,
+                        latest, acked: ack,
                         hasUnread: mentionCount > 0 || unread,
                         mentionCount,
                         unreadCount: mentionCount,
@@ -1226,19 +1241,30 @@ definePlugin({
             if (!isTracked) return;
 
             const mentioned = Boolean(msg.mention_everyone) || (Array.isArray(msg.mentions) && msg.mentions.some((u: any) => u?.id === myId));
-            const prev = unreadStates.get(cid) ?? { channelId: cid, hasUnread: false, mentionCount: 0, unreadCount: 0 };
+            const prev = unreadStates.get(cid);
+            const id = typeof msg.id === "string" ? msg.id : undefined;
+            if (id && ((prev?.latest && !newer(id, prev.latest)) || (prev?.acked && !newer(id, prev.acked)))) return;
             unreadStates.set(cid, {
                 channelId: cid,
+                latest: id ?? prev?.latest, acked: prev?.acked,
                 hasUnread: true,
-                mentionCount: prev.mentionCount + (mentioned ? 1 : 0),
-                unreadCount: prev.unreadCount + 1,
+                mentionCount: (prev?.mentionCount ?? 0) + (mentioned ? 1 : 0),
+                unreadCount: (prev?.unreadCount ?? 0) + 1,
             });
             persistUnreadFallbacks();
         },
-        MESSAGE_ACK(data: { channel_id?: string; }) {
+        MESSAGE_ACK(data: { channel_id?: string; message_id?: string; ack_type?: number; read_state_type?: number; manual?: boolean; mention_count?: number; }) {
             const cid = typeof data?.channel_id === "string" ? data.channel_id : "";
-            if (!cid || !unreadStates.has(cid)) return;
-            unreadStates.set(cid, { channelId: cid, hasUnread: false, mentionCount: 0, unreadCount: 0 });
+            const prev = unreadStates.get(cid);
+            if (!prev || (data.ack_type ?? data.read_state_type ?? 0) !== 0) return;
+            const acked = data.message_id ?? prev.latest;
+            if (!data.manual && acked && prev.acked && newer(prev.acked, acked)) return;
+            const pending = !!(prev.latest && acked && newer(prev.latest, acked));
+            const mentionCount = data.mention_count ?? (pending ? prev.mentionCount : 0);
+            unreadStates.set(cid, {
+                ...prev, acked, mentionCount, hasUnread: pending || mentionCount > 0,
+                unreadCount: pending ? prev.unreadCount : mentionCount,
+            });
             persistUnreadFallbacks();
         },
     },
