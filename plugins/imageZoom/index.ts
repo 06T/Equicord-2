@@ -102,7 +102,7 @@ function showLens(frames: Equicord.ImageFrame[]) {
     let y = 50;
     let index = 0;
     function setZoom(value: number) {
-        const zoom = Math.min(50, Math.max(1, Math.round(value * 10) / 10));
+        const zoom = Math.min(50, Math.max(1, Math.round(value * 1000) / 1000));
         if (settings.store.saveZoomValues) settings.store.zoom = zoom;
         else sessionZoom = zoom;
     }
@@ -117,10 +117,11 @@ function showLens(frames: Equicord.ImageFrame[]) {
         title: "Image Zoom",
         pointer: "hover",
         subscribe(refresh) {
-            return addGatewayListener("equicord:wheel", ({ deltaY, shift }: { deltaY: number; shift: boolean }) => {
-                if (!hovering || !deltaY) return;
-                const step = Math.sign(deltaY) * (settings.store.invertScroll ? -1 : 1) * settings.store.zoomSpeed;
-                if (shift) setSize(getCurrentSize() + step * 40);
+            return addGatewayListener("equicord:wheel", ({ deltaY, deltaMode, shift }: Equicord.WheelEvent) => {
+                if (!hovering || !deltaY || !Number.isFinite(deltaY)) return;
+                const ticks = deltaY / (deltaMode === 1 ? 3 : 100);
+                const step = ticks * (settings.store.invertScroll ? -1 : 1) * settings.store.zoomSpeed;
+                if (shift) setSize(getCurrentSize() + step * 100);
                 else setZoom(getCurrentZoom() + step);
                 refresh();
             });

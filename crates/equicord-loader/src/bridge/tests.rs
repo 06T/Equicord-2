@@ -10496,7 +10496,7 @@ fn better_forwards_shows_private_channel_icons_and_names() {
 }
 
 #[test]
-fn image_zoom_clips_the_selected_attachment_and_respects_session_settings() {
+fn image_zoom_scales_wheel_input_over_the_preview_and_respects_session_settings() {
     use crate::api::state;
 
     let mut rig = Rig::new();
@@ -10508,10 +10508,13 @@ fn image_zoom_clips_the_selected_attachment_and_respects_session_settings() {
     settings_model::set("plugins.ImageZoom.enabled", true);
     settings_model::set("plugins.ImageZoom.saveZoomValues", false);
     settings_model::put("plugins.ImageZoom.zoom", json!(2));
+    settings_model::put("plugins.ImageZoom.size", json!(100));
+    settings_model::put("plugins.ImageZoom.zoomSpeed", json!(0.5));
+    settings_model::set("plugins.ImageZoom.invertScroll", true);
     rig.load(
         "ImageZoom",
         &[
-            "((equicord) => {\n",
+            "((equicord, fetch) => {\n",
             code,
             r#"
         })({
@@ -10520,11 +10523,22 @@ fn image_zoom_clips_the_selected_attachment_and_respects_session_settings() {
                 Promise.resolve().then(() => {
                     options.onAction("zoom", "3");
                     options.onAction("size", "150");
-                    options.onAction("right");
+                    options.onAction("mode");
                 });
+                equicord.gateway.on("pointer", ({kind}) => options.onAction("image-pointer", kind + ",0.5,0.5"));
                 equicord.gateway.on("close-preview", options.onClose);
-                return {native:true, update({body}) { equicord.storage.set("lens", body.children[0].children[0]); }};
+                return {native:true, previewPng() {return "lens.png";}, update({body}) {
+                    const image = body.children[0].children[0];
+                    if (image.type !== "image") return;
+                    const controls = body.children[2].children;
+                    equicord.storage.set("lens", [controls.find(c => c.id === "zoom").value, image.width, image.height]);
+                }};
             }}}
+        }, async url => {
+            equicord.storage.set("url", url);
+            return {ok:true, bytes:() => equicord.images.encodePng({
+                width: 2, height: 1, data: new Uint8Array([255,0,0,255,0,0,255,255]), delay: 0
+            })};
         });"#,
         ]
         .concat(),
@@ -10543,28 +10557,47 @@ fn image_zoom_clips_the_selected_attachment_and_respects_session_settings() {
         "vc-zoom",
         json!({"target":"image-context","channelId":"2","attachmentId":"4"}),
     );
-    rig.pump();
-    let lens = &rig.storage("ImageZoom")["lens"];
-    assert_eq!(lens["overflowHidden"], true);
-    assert_eq!(lens["align"], "end");
-    assert_eq!(lens["width"], 150);
-    let image = &lens["children"][0]["children"][0];
-    assert_eq!(image["src"], "https://example.invalid/b.png");
-    assert_eq!(image["width"], 900);
-    assert_eq!(image["height"], 450);
+    let wait_for_lens = |rig: &mut Rig, expected: Value| {
+        for _ in 0..24 {
+            if rig.storage("ImageZoom")["lens"] == expected {
+                return;
+            }
+            let Ok(task) = rig.tasks.recv_timeout(Duration::from_secs(2)) else {
+                break;
+            };
+            rig.engine.handle(task);
+        }
+        assert_eq!(rig.storage("ImageZoom")["lens"], expected);
+    };
+    wait_for_lens(&mut rig, json!([3, 150, 150]));
+    assert_eq!(
+        rig.storage("ImageZoom")["url"],
+        "https://example.invalid/b.png"
+    );
     rig.after("equicord:wheel", r#"{"deltaY":-100,"deltaMode":0}"#);
-    assert_eq!(rig.storage("ImageZoom")["lens"]["children"][0]["width"], 1050);
-    rig.after("equicord:wheel", r#"{"deltaY":-3,"deltaMode":1,"shift":true}"#);
-    assert_eq!(rig.storage("ImageZoom")["lens"]["width"], 200);
+    rig.after("pointer", r#"{"kind":"move"}"#);
+    rig.after("equicord:wheel", r#"{"deltaY":-50,"deltaMode":0}"#);
+    wait_for_lens(&mut rig, json!([3.25, 150, 150]));
+    rig.after(
+        "equicord:wheel",
+        r#"{"deltaY":-3,"deltaMode":1,"shift":true}"#,
+    );
+    wait_for_lens(&mut rig, json!([3.25, 200, 200]));
     settings_model::set("plugins.ImageZoom.invertScroll", false);
     rig.after("equicord:wheel", r#"{"deltaY":-100,"deltaMode":0}"#);
-    let resized = rig.storage("ImageZoom")["lens"].clone();
-    assert_eq!(resized["children"][0]["width"], 1200);
+    wait_for_lens(&mut rig, json!([2.75, 200, 200]));
     rig.after("close-preview", "{}");
     rig.after("equicord:wheel", r#"{"deltaY":-100,"deltaMode":0}"#);
-    assert_eq!(rig.storage("ImageZoom")["lens"], resized);
+    assert_eq!(rig.storage("ImageZoom")["lens"], json!([2.75, 200, 200]));
+    assert_eq!(
+        settings_model::value("plugins.ImageZoom.size"),
+        Some(json!(100))
+    );
     settings_model::set("plugins.ImageZoom.invertScroll", true);
-    assert_eq!(settings_model::value("plugins.ImageZoom.zoom"), Some(json!(2)));
+    assert_eq!(
+        settings_model::value("plugins.ImageZoom.zoom"),
+        Some(json!(2))
+    );
     settings_model::set("plugins.ImageZoom.saveZoomValues", true);
     state::reset();
 }
