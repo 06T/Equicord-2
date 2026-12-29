@@ -24692,7 +24692,14 @@ fn better_role_dot_follows_the_highest_colored_role_in_the_current_guild() {
 #[test]
 fn member_count_follows_the_selected_channel_without_overwriting_guild_counts() {
     let mut rig = Rig::new();
+    crate::api::state::reset();
     rig.builtin("MemberCount");
+    rig.after("GUILD_CREATE", r#"{"id":"123","approximate_presence_count":42}"#);
+    assert!(
+        crate::plugin_api::extensions::visible_for_slot("member_list")
+            .iter()
+            .all(|item| item.id != "member-count-123")
+    );
     let label = || {
         crate::plugin_api::extensions::visible_for_slot("member_list")
             .into_iter()
@@ -24739,6 +24746,10 @@ fn member_count_follows_the_selected_channel_without_overwriting_guild_counts() 
         r#"{"id":"789","removed_member_ids":["1","2"],"added_members":[{"user_id":"4","presence":null}]}"#,
     );
     assert_eq!(label(), "1 online · 100 members");
+    rig.after("GUILD_MEMBER_REMOVE", r#"{"guild_id":"123","user":{"id":"3"}}"#);
+    assert_eq!(label(), "0 online · 99 members");
+    rig.after("GUILD_UPDATE", r#"{"id":"123","member_count":100}"#);
+    assert_eq!(label(), "0 online · 100 members");
     rig.after("THREAD_DELETE", r#"{"id":"789","guild_id":"123"}"#);
     assert_eq!(label(), "44 online · 100 members");
     rig.after("equicord:channel-select", r#"{"guildId":"123","channelId":"456"}"#);
