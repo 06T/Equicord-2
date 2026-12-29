@@ -21144,7 +21144,11 @@ fn better_settings_groups_native_rows_and_keeps_other_actions() {
         .unwrap();
     settings_model::set("plugins.BetterSettings.enabled", true);
     let link = "@dark https://example.invalid/Evening.theme.css?v=1";
+    let previous = settings_model::value("themeLinks");
+    let enabled = settings_model::value("enabledThemeLinks");
+    let other = "@light https://example.invalid/Day.theme.css";
     settings_model::put("themeLinks", json!([link]));
+    settings_model::put("enabledThemeLinks", json!([other]));
     rig.load("BetterSettings",&["((equicord)=>{\n",code,r#"
     })({...equicord,
         native:{...equicord.native,openEquicordSettings(page){equicord.storage.set("opened",page);return true;}},
@@ -21177,12 +21181,17 @@ fn better_settings_groups_native_rows_and_keeps_other_actions() {
         rig.click("context_menu", "BetterSettings", id, json!({"target":"user-settings-cog"}));
         assert_eq!(rig.storage("BetterSettings")["opened"], page);
     }
-    for expected in [json!([link]), json!([])] {
+    for expected in [json!([other, link]), json!([other])] {
         rig.click("context_menu", "BetterSettings", "linked-theme:0", json!({"target":"user-settings-cog"}));
         assert_eq!(settings_model::value("enabledThemeLinks"), Some(expected));
     }
-    settings_model::remove("themeLinks");
-    settings_model::remove("enabledThemeLinks");
+    for (key, value) in [("themeLinks", previous), ("enabledThemeLinks", enabled)] {
+        if let Some(value) = value {
+            settings_model::put(key, value);
+        } else {
+            settings_model::remove(key);
+        }
+    }
     let quick = &themes["children"][0];
     assert_eq!(quick["id"], "quick-css");
     let before = settings_model::get("useQuickCss");
