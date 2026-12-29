@@ -3095,6 +3095,15 @@ fn message_colors_render_hex_rgb_and_hsl_in_all_three_modes() {
         .map(|node| node["color"].as_str().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(colors, ["#3399ff", "#fafafa", "#0064ff", "#64ff0080", "#00ff00"]);
+    let view = rig.message_accessory(
+        plugin,
+        52,
+        505,
+        json!({"content":r"hsl(240°, 100, 50) hsl(0 101 50) ``#abc`` \#fff hsl(0, 100%, 50)"}),
+    );
+    assert_eq!(view["children"].as_array().unwrap().len(), 2);
+    assert_eq!(view["children"][0]["color"], "#0000ff");
+    assert_eq!(view["children"][1]["color"], "#ff0000");
     for (key, value) in [("renderType", json!(2)), ("enableShortHexCodes", json!(false))] {
         let key = format!("plugins.MessageColors.{key}");
         settings_model::put(&key, value);

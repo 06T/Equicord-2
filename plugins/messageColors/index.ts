@@ -62,7 +62,7 @@ function parseColor(token: string) {
         if (channels.some(n => n > 255)) return;
     } else {
         const [h, s, l] = values;
-        if (parts[0].endsWith("%") || !parts[1].endsWith("%") || !parts[2].endsWith("%") || s > 100 || l > 100) return;
+        if (parts[0].endsWith("%") || s > 100 || l > 100) return;
         const amplitude = s / 100 * Math.min(l, 100 - l);
         channels = [0, 8, 4].map(offset => {
             const k = (offset + h / 30) % 12;
@@ -106,7 +106,7 @@ definePlugin({
     renderMessageAccessory({ message }) {
         const content = message?.content;
         if (!content || !/[#rh]/i.test(content)) return null;
-        const visible = content.replace(/\|\|[\s\S]*?(?:\|\||$)|```[\s\S]*?(?:```|$)|`[^`\n]*`/g, " ");
+        const visible = content.replace(/\\.|\|\|[\s\S]*?(?:\|\||$)|```[\s\S]*?(?:```|$)|``[^\n]*?``|`[^`\n]*`/g, " ");
         const children: Equicord.UiNode[] = [];
         const seen = new Set<string>();
         for (const [text] of visible.matchAll(tokens)) {
