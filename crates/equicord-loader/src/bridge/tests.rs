@@ -16793,6 +16793,11 @@ fn last_active_skips_search_context_and_stays_in_the_selected_dm() {
             text,
         })
     }));
+    static ERROR: Mutex<Value> = Mutex::new(Value::Null);
+    plugins::natives::register("showToast", |args| {
+        *ERROR.lock().unwrap() = args[0].clone();
+        Ok(json!(true))
+    });
     rig.builtin("LastActive");
     rig.click(
         "context_menu",
@@ -16802,6 +16807,24 @@ fn last_active_skips_search_context_and_stays_in_the_selected_dm() {
     );
     rig.pump();
     assert_eq!(*JUMP.lock().unwrap(), json!(["30", null, "4"]));
+    rest::set_test_mock(Some(|_: &Value| {
+        Ok(rest::Response {
+            status: 202,
+            headers: Default::default(),
+            bytes: b"{}".to_vec(),
+            text: "{}".into(),
+        })
+    }));
+    *JUMP.lock().unwrap() = Value::Null;
+    rig.click(
+        "context_menu",
+        "LastActive",
+        "vc-last-active-user",
+        json!({"channelId":"30","userId":"5"}),
+    );
+    rig.pump();
+    assert!(JUMP.lock().unwrap().is_null());
+    assert_eq!(*ERROR.lock().unwrap(), "Could not search messages. Try again later.");
     rest::clear_test_mock();
     state::reset();
 }
