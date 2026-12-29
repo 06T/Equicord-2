@@ -190,14 +190,16 @@ function embedFlags(embeds: unknown) {
     };
 }
 
-function extractCachedFromRaw(data: Record<string, any>): CachedMsg {
-    const rawAttachments: Record<string, any>[] = Array.isArray(data.attachments) ? data.attachments : [];
-    const attachments: LoggedAttachment[] = rawAttachments.map(a => ({
+function attachmentMetadata(files: Record<string, any>[]): LoggedAttachment[] {
+    return files.map(a => ({
         filename: String(a?.filename ?? ""),
         url: typeof a?.url === "string" ? a.url : undefined,
         contentType: typeof a?.content_type === "string" ? a.content_type : undefined,
         size: typeof a?.size === "number" ? a.size : undefined,
     }));
+}
+
+function extractCachedFromRaw(data: Record<string, any>): CachedMsg {
     return {
         channelId: String(data.channel_id ?? ""),
         guildId: typeof data.guild_id === "string" ? data.guild_id : undefined,
@@ -208,7 +210,7 @@ function extractCachedFromRaw(data: Record<string, any>): CachedMsg {
         flags: Number(data.flags) || 0,
         content: String(data.content ?? ""),
         mentionsMe: doesMentionMe(data),
-        attachments,
+        attachments: Array.isArray(data.attachments) ? attachmentMetadata(data.attachments) : [],
         embedFlags: embedFlags(data.embeds),
     };
 }
@@ -1346,8 +1348,14 @@ definePlugin({
             if (!prev) return;
             const previousEmbeds = prev.embedFlags;
             if (Array.isArray(data.embeds)) prev.embedFlags = embedFlags(data.embeds);
-            if (typeof data?.content !== "string" || data.content === prev.content) return;
-            if (shouldIgnore(prev, prev.mentionsMe)) return;
+            if (Array.isArray(data.attachments)) prev.attachments = attachmentMetadata(data.attachments);
+            const previousContent = prev.content;
+            const mentioned = prev.mentionsMe;
+            if (typeof data.content === "string") prev.content = data.content;
+            if (typeof data.content === "string" || Array.isArray(data.mentions) || typeof data.mention_everyone === "boolean") {
+                prev.mentionsMe = doesMentionMe({ ...data, author: { id: prev.authorId }, content: prev.content });
+            }
+            if (prev.content === previousContent || shouldIgnore(prev, mentioned)) return;
 
             appendLog({
                 id,
@@ -1355,12 +1363,11 @@ definePlugin({
                 guildId: prev.guildId,
                 authorId: prev.authorId,
                 author: prev.author,
-                content: `${prev.content} -> ${data.content}`,
+                content: `${previousContent} -> ${prev.content}`,
                 kind: "edited",
                 ...previousEmbeds,
                 at: Date.now(),
             });
-            prev.content = data.content;
         },
         MESSAGE_DELETE(data: Record<string, any>) {
             const id = data?.id ? String(data.id) : "";

@@ -23256,6 +23256,33 @@ fn better_backreading_selects_the_opening_mode_and_limits_only_history_requests(
 }
 
 #[test]
+fn enhanced_logger_uses_latest_files_and_mentions_on_delete() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    crate::api::state::ingest("READY", r#"{"user":{"id":"100"}}"#);
+    settings_model::set("plugins.MessageLoggerEnhanced.saveImages", true);
+    let plugin = "MessageLoggerEnhanced";
+    rig.builtin(plugin);
+    rig.after("MESSAGE_CREATE", r#"{"id":"17","channel_id":"8","author":{"id":"200"},"content":"<@100>","attachments":[{"filename":"old.jpg"}]}"#);
+    rig.after(
+        "MESSAGE_UPDATE",
+        r#"{"id":"17","channel_id":"8","content":"new","mentions":[]}"#,
+    );
+    rig.after(
+        "MESSAGE_UPDATE",
+        r#"{"id":"17","channel_id":"8","attachments":[{"filename":"new.png"},{"filename":"other.exe"}]}"#,
+    );
+    rig.after("MESSAGE_DELETE", r#"{"id":"17","channel_id":"8"}"#);
+    let stored = rig.storage(plugin);
+    let logs = stored["loggedMessages"].as_array().unwrap();
+    assert_eq!(logs.len(), 2);
+    assert_eq!(logs[1]["content"], "new");
+    assert_eq!(logs[1]["attachments"], json!([{"filename":"new.png"}]));
+    assert!(logs[1]["ghostPing"].is_null());
+    crate::api::state::reset();
+}
+
+#[test]
 fn batch16_mle_dragify_xsoverlay_music_controls_and_final_desktop_parity() {
     let mut rig = Rig::new();
     crate::api::state::reset();
