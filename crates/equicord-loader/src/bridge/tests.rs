@@ -6949,6 +6949,11 @@ fn clean_channel_name_one_ping_per_dm_and_voice_join_messages() {
         }
         _ => panic!("an ignored channel must allow renames to the cleaned name"),
     }
+    let thread = json!({"id":"333","type":11,"guild_id":"77","name":"🔥│thread",
+        "thread_metadata":{"archived":true,"locked":true}});
+    assert!(matches!(rig.before("THREAD_CREATE", &thread.to_string()), Some(Verdict::Replace(_))));
+    rig.before("THREAD_UPDATE", r#"{"id":"333","thread_metadata":{"locked":false}}"#);
+    rig.before("THREAD_UPDATE", r#"{"id":"333","name":"🔥│renamed"}"#);
     crate::api::gateway::enable_local();
     let mut set_ignored = |ids: &str| -> Vec<Value> {
         let key = "plugins.CleanChannelName.ignoredChannels";
@@ -6965,6 +6970,12 @@ fn clean_channel_name_one_ping_per_dm_and_voice_join_messages() {
         assert_eq!(frames[0]["d"]["id"], "111");
         assert_eq!(frames[0]["d"]["name"], "🔥│ɢᴇɴᴇʀᴀʟ-ᴄʜᴀᴛ");
     }
+    let frames = set_ignored("keep-ch,333");
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0]["t"], "THREAD_UPDATE");
+    assert_eq!(frames[0]["d"]["name"], "🔥│renamed");
+    assert_eq!(frames[0]["d"]["guild_id"], "77");
+    assert_eq!(frames[0]["d"]["thread_metadata"], json!({"archived":true,"locked":false}));
     crate::api::gateway::disable_local();
     settings_model::put("plugins.CleanChannelName.ignoredChannels", json!(""));
     plugins::unregister("CleanChannelName");
