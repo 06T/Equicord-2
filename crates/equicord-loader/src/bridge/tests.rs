@@ -17486,6 +17486,25 @@ fn gif_collections_move_and_send_the_selected_gif_from_the_picker() {
         rig.storage("GifCollections")["collections"][0]["gifs"][0]["url"],
         "https://example.org/b.gif"
     );
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"5","channel_id":"2","message_snapshots":[{"message":{"attachments":[{"id":"6","url":"https://example.org/c.gif"},{"id":"7","url":"https://example.org/d.gif"}]}}]}"#,
+    );
+    rig.before(
+        crate::plugin_api::context_menu::PATCH_EVENT,
+        r#"{"navId":"image-context","navIds":["image-context"],"channelId":"2","messageId":"5","attachmentId":"7","children":[]}"#,
+    );
+    rig.click(
+        "context_menu",
+        "GifCollections",
+        "gc:A",
+        json!({"target":"image-context","channelId":"2","messageId":"5","attachmentId":"7"}),
+    );
+    rig.pump();
+    let saved = rig.storage("GifCollections");
+    let gifs = saved["collections"][0]["gifs"].as_array().unwrap();
+    assert_eq!(gifs.len(), 2);
+    assert!(gifs.iter().any(|gif| gif["url"] == "https://example.org/d.gif"));
     crate::api::state::reset();
     let requests = rest.lock().unwrap();
     assert_eq!(requests.len(), 1);

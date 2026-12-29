@@ -13,6 +13,7 @@ import { showToast } from "@utils/native";
 import definePlugin, { OptionType } from "@utils/types";
 
 import { addGifPickerButton, updateGifPickerButton } from "@api/GifPicker";
+import { getContextMessage } from "../viewRaw/messageContext";
 const DATA_COLLECTION_NAME = "gif-collections-collections";
 
 const SortingOptions = {
@@ -228,12 +229,8 @@ async function refreshExpiredUrls(): Promise<number> {
 }
 
 async function extractGifFromEvent(event: Equicord.UiClickEvent, attachmentId?: string): Promise<GifEntry | null> {
-    const msg = event.channelId && event.messageId
-        ? (MessageStore.getMessage(event.channelId, event.messageId) ?? await RestAPI.get<Record<string, any>[]>({
-            url: `/channels/${event.channelId}/messages`,
-            query: { around: event.messageId, limit: 1 },
-        }).then(res => res.body?.find(m => m.id === event.messageId)).catch(() => undefined))
-        : undefined;
+    const message = await getContextMessage(event);
+    const msg = message?.message_snapshots?.[0]?.message ?? message;
     if (!attachmentId && Array.isArray(msg?.embeds)) {
         for (const e of msg.embeds) {
             if (e?.image?.url || e?.image?.proxy_url) {
@@ -551,7 +548,8 @@ function openCreateCollectionModal(gif?: GifEntry): void {
 const addCollectionPatch: NavContextMenuPatchCallback = (children, { channelId, messageId, attachmentId, navId, emojiId }) => {
     if (navId === "image-context" && (!channelId || !messageId || emojiId)) return;
     const token = generation;
-    const msg = channelId && messageId ? MessageStore.getMessage(channelId, messageId) : undefined;
+    const message = channelId && messageId ? MessageStore.getMessage(channelId, messageId) : undefined;
+    const msg = message?.message_snapshots?.[0]?.message ?? message;
     if (msg) {
         const media = msg.attachments?.some((a: Record<string, any>) =>
             (!attachmentId || a.id === attachmentId) && (/^(image|video)\//.test(a.content_type) || /\.(gif|webp|png|jpe?g|mp4|webm)$/i.test(a.filename || (a.url || a.proxy_url || "").split(/[?#]/, 1)[0])));
@@ -564,7 +562,7 @@ const addCollectionPatch: NavContextMenuPatchCallback = (children, { channelId, 
             label: "Copy Image Link",
             async onClick(event) {
                 const gif = await extractGifFromEvent(event, attachmentId);
-                if (!gif) return;
+                if (!gif || token !== generation || !started) return;
                 copyToClipboard?.(gif.url);
                 showToast?.("Image link copied to clipboard", "success");
             },
