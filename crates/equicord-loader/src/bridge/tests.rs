@@ -16201,6 +16201,10 @@ fn batch7_profile_badges_roles_tags_and_mutuals_plugins() {
     assert_eq!(*DETAILS.lock().unwrap(), json!(["200", {"g2":"Joined 2025-04-05"}]));
     rig.after("GUILD_MEMBER_LIST_UPDATE", r#"{"guild_id":"g1","ops":[{"item":{"member":{"user":{"id":"200"},"roles":[],"joined_at":"2023-02-03T00:00:00Z"}}}]}"#);
     assert_eq!(*DETAILS.lock().unwrap(), json!(["200", {"g1":"Joined 2023-02-03"}]));
+    rig.after("GUILD_MEMBER_UPDATE", r#"{"guild_id":"g1","user":{"id":"200"},"roles":["r2"]}"#);
+    assert_eq!(*DETAILS.lock().unwrap(), json!(["200", {"g1":"Joined 2023-02-03 · Member"}]));
+    rig.after("GUILD_MEMBER_REMOVE", r#"{"guild_id":"g1","user":{"id":"200"}}"#);
+    assert_eq!(*DETAILS.lock().unwrap(), json!(["200", {"g1":""}]));
     rig.after("equicord:mutual-servers", r#"{"userId":"300","guildIds":["g1"]}"#);
     rig.after(
         "GUILD_MEMBER_UPDATE",
