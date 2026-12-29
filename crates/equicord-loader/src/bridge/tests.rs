@@ -10334,8 +10334,8 @@ fn server_search_opens_from_the_rail_and_unregisters() {
     rig.click("server_list", NAME, "server-search", json!({}));
     let body = OPENED.lock().unwrap().last().cloned().unwrap();
     assert_valid_ui_node(&body, NAME);
-    assert_eq!(body["children"][0]["placeholder"], "Search servers or #channels");
-    assert_eq!(body["children"][1]["text"], "No matching servers or channels");
+    assert_eq!(body["children"][0]["placeholder"], "Search servers, #channels or @DMs");
+    assert_eq!(body["children"][1]["text"], "No matches");
     rig.disable(NAME);
     assert!(
         !crate::plugin_api::extensions::all_entries()
@@ -30034,17 +30034,19 @@ fn server_search_filters_guilds_and_direct_messages_before_navigating() {
     rig.load(plugin,&["((equicord)=>{\n",code,r#"
         })({...equicord,
             stores:{...equicord.stores,guilds:()=>[{id:"1",name:"Test Guild"}],
+                me:()=>({id:"8"}),guild:()=>({id:"1",owner_id:"8"}),
+                channel:id=>id==="4"?{id,type:1}:null,
                 channels:()=>[{id:"2",type:0,guild_id:"1",name:"chat"},{id:"3",type:2,guild_id:"1",name:"chat"},
                     {id:"4",type:1,recipients:[{id:"5",username:"Alice"}]}]},
             native:{...equicord.native,openChannel:(id,guild)=>{equicord.storage.set("opened",[id,guild]);return true;}},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
                 Promise.resolve().then(()=>{
-                    opts.onAction("query","GUILD cha");
-                    opts.onAction("query","@alice");
+                    opts.onAction("search","GUILD cha");
+                    opts.onAction("search","@alice");
                     opts.onAction("open:4");
                 });
-                return {update({body}) {
-                    equicord.storage.set(body.children[0].value,body.children[1].children.map(x=>x.action));
+                return {native:true,update({body}) {
+                    equicord.storage.set(body.children[0].value,body.children.slice(1).map(x=>x.action));
                 },close(){opts.onClose();}};
             }}}
         });
