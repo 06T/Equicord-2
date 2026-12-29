@@ -23656,7 +23656,7 @@ fn limitless_screenshare_validates_and_sorts_presets() {
 }
 
 #[test]
-fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
+fn clips_enhancements_tags_the_first_matching_activity() {
     let mut rig = Rig::new();
     let plugin = "ClipsEnhancements";
     let (_, code) = BUILTIN
@@ -23685,7 +23685,8 @@ fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
         {"filename":"Replay Quest.mp4"},
         {"is_clip":true,"title":"Unrelated","filename":"Replay Quest.mp4"},
         {"is_clip":true,"title":" SPACE   quest "},
-        {"is_clip":true,"title":"Space Odyssey"}
+        {"is_clip":true,"title":"Space Odyssey"},
+        {"is_clip":true,"title":"Space Quest"}
     ]}});
     let Some(Verdict::Replace(out)) = rig.before("equicord:rest-before", &request.to_string()) else {
         panic!("missing clip game");
@@ -23695,8 +23696,25 @@ fn clips_enhancements_matches_the_last_word_without_the_video_extension() {
     assert_eq!(files[1]["application_id"], "33");
     assert!(files[2]["application_id"].is_null());
     assert!(files[3]["application_id"].is_null());
-    assert_eq!(files[4]["application_id"], "22");
+    assert!(files[4]["application_id"].is_null());
     assert_eq!(files[5]["application_id"], "11");
+    assert_eq!(files[6]["application_id"], "11");
+    for (mode, expected) in [("always", json!("11")), ("never", Value::Null)] {
+        let key = "plugins.ClipsEnhancements.richPresenceTagging";
+        settings_model::put(key, json!(mode));
+        rig.engine.handle(Task::Setting(key.to_owned()));
+        let result = match rig.before("equicord:rest-before", &request.to_string()) {
+            Some(Verdict::Replace(out)) => serde_json::from_str::<Value>(&out).unwrap(),
+            Some(Verdict::Pass) => request.clone(),
+            _ => panic!("clip upload blocked"),
+        };
+        assert_eq!(result["body"]["files"][3]["application_id"], expected);
+        assert_eq!(result["body"]["files"][1]["application_id"], "33");
+        if mode == "never" {
+            assert!(result["body"]["files"][0]["application_id"].is_null());
+        }
+    }
+    settings_model::remove("plugins.ClipsEnhancements.richPresenceTagging");
     rig.disable(plugin);
 }
 

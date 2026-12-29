@@ -938,6 +938,7 @@ declare namespace Equicord {
         setEditUserImages?(images: Record<string, { avatar?: string; decoration?: string }> | null): boolean;
         setMemberDecorations?(decorations: Record<string, string | null> | null): boolean;
         hasNativeChannelTabs?(): boolean;
+        hasClipExperiments?(): boolean;
         setCustomUserColors?(colors: Record<string, string>): boolean;
         setIrcColors?(settings: { seed: string; saturation: number; lightness: number; dmsOnly: boolean; keepRoles: boolean; members: boolean; me?: string } | null): boolean;
         setEditUserColors?(colors: Record<string, { color: string; overrideRoleColor?: boolean }> | null): boolean;

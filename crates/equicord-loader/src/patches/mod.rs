@@ -40,6 +40,10 @@ pub mod character_counter;
 pub mod clean_channel_name;
 pub mod cleaner_channel_groups;
 pub mod clickable_roles;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod clip_experiments;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod clips_enhancements;
 pub mod color_sighted;
 #[cfg(windows)]
 pub mod ctrl_q;
