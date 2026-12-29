@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 255 are partial, 5 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 256 are partial, 4 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -151,6 +151,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | imageZoom | Image menu opens a clipped preview with position buttons and sliders. Wheel zoom and Shift-wheel sizing use x64 input events while the preview is open. Preview size caps at 480px. Cursor tracking and nearest neighbour filtering are missing. Needs live verification. Local verification history — Windows Stable 2.0.102170 verified the second attachment, pointer movement and wheel zoom in both directions over the image. The lens overlays a preview in Zoom Image. Direct integration with the stock media viewer remains open. Shift plus wheel resizes the lens. Check inversion and alternate platforms live. |
 | implicitRelationships | Searchable settings tab with affinity sorting, native cached names and on-demand member lookup in shared servers. The Friends section is missing. Local verification history — The toolbox fetches affinities on demand and lists cached users without relationships by communication rank or name. Friends tab integration and uncached member lookup remain open. Stable response shape, sorting and dismissal pending. |
 | inRole | The command and role menu show cached members with nicknames and user mentions. The role menu depends on Phoenix exposing the role ID and developer mode is left unchanged. Local verification history — Bridge checks cover the role menu with and without a role ID and the /inrole members modal with native mentions. Only cached members appear. Stable role selection, profile opening and cleanup pending. Menus need a recognized role ID and the plugin leaves developer mode unchanged. |
+| instantScreenshare | On Windows x64, voice join and the shortcut queue Phoenix's Go Live picker for the next main window input. Requests expire after five seconds. Optional mute and deafen use native controls. The shortcut can stop an existing stream. Offline tests cover the action on builds 101989 and 102170. Source selection and confirmation remain manual. Discord keybind settings and live verification are pending. |
 | invisibleChat | Shows a hidden message indicator and Decrypt only for recognized content. The local encoding remains incompatible with upstream StegCloak. |
 | inviteDefaults | Fills missing fields and replaces the standard seven day, unlimited, permanent membership combination on submission. Skips targeted, scheduled event and flagged invites. Cannot distinguish an explicit choice of the standard combination. The dialog still shows Phoenix defaults. |
 | iRememberYou | Groups users by server with avatars, profile actions and search. Includes replies without a channel ID and skips forwards. The list is in plugin settings. Initial collection matches upstream's 1000 members per owned server. |
@@ -307,7 +308,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | Plugin | Web feature |
 | --- | --- |
 | f8break | Pauses the web client in DevTools. |
-| instantScreenshare | Voice join uses native mute and deafen controls. The shortcut can stop a stream already active in a call or server when the current user's voice update arrives, even without a stream creation event. Desktop capture, source selection, Discord keybind settings, audio and preview integration are missing. |
 | noDevtoolsWarning | Hides the web console warning. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |

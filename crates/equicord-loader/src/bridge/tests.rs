@@ -14924,13 +14924,14 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
         TOGGLES.lock().unwrap().push("deafen");
         Ok(Value::Bool(true))
     });
+    static PICKERS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+    plugins::natives::register("openGoLive", |args| {
+        PICKERS.lock().unwrap().push(args[0].clone());
+        Ok(Value::Bool(true))
+    });
     crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-stream","type":3}"#);
     settings_model::set("plugins.InstantScreenshare.autoMute", true);
     rig.builtin("InstantScreenshare");
-    assert_valid_ui_node(
-        &rig.render_ui("InstantScreenshare", "streamMedia").unwrap(),
-        "InstantScreenshare.streamMedia",
-    );
     rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"unknown"}"#);
     for (deafen, already_muted) in [(false, false), (true, false), (false, true)] {
         settings_model::set("plugins.InstantScreenshare.autoDeafen", deafen);
@@ -14938,11 +14939,8 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
             json!({"user_id":"100","channel_id":"vc-stream","self_mute":already_muted,"self_deaf":false}).to_string();
         rig.after("VOICE_STATE_UPDATE", &join);
         rig.after("VOICE_STATE_UPDATE", &join);
-        let sent = crate::api::gateway::drain_queued_sends();
-        assert_eq!(sent.len(), 1);
-        let stream_msg: Value = serde_json::from_str(&sent[0]).unwrap();
-        assert_eq!(stream_msg["op"], 18);
-        assert_eq!(stream_msg["d"]["channel_id"], "vc-stream");
+        assert!(crate::api::gateway::drain_queued_sends().is_empty());
+        assert_eq!(std::mem::take(&mut *PICKERS.lock().unwrap()), ["vc-stream"]);
         rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);
     }
     assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
@@ -14963,9 +14961,9 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
     rig.after("STREAM_DELETE", r#"{"stream_key":"call:old:100"}"#);
     rig.after("equicord:keydown", shortcut);
     let sent = crate::api::gateway::drain_queued_sends();
-    assert_eq!(sent.len(), 2);
-    assert_eq!(serde_json::from_str::<Value>(&sent[0]).unwrap()["op"], 18);
-    let stop: Value = serde_json::from_str(&sent[1]).unwrap();
+    assert_eq!(std::mem::take(&mut *PICKERS.lock().unwrap()), ["vc-stream"]);
+    assert_eq!(sent.len(), 1);
+    let stop: Value = serde_json::from_str(&sent[0]).unwrap();
     assert_eq!(stop["op"], 19);
     assert_eq!(stop["d"]["stream_key"], "call:vc-stream:100");
     settings_model::set("plugins.InstantScreenshare.instantScreenshare", true);
@@ -14984,6 +14982,7 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
         let stop: Value = serde_json::from_str(&sent[0]).unwrap();
         assert_eq!(stop["op"], 19);
         assert_eq!(stop["d"]["stream_key"], key);
+        assert!(PICKERS.lock().unwrap().is_empty());
     }
     assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
     settings_model::set("plugins.InstantScreenshare.keybindScreenshare", false);
