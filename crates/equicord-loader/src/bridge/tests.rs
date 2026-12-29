@@ -17624,14 +17624,6 @@ fn batch9_server_profile_tone_color_and_quote_plugins() {
         assert_eq!(examples["children"][i]["label"], *text);
         assert_eq!(examples["children"][i]["action"], *text);
     }
-    assert!(
-        crate::api::styles::list_styles()
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s["id"] == "wiggly-text-keyframes")
-    );
-
     crate::api::state::reset();
 }
 

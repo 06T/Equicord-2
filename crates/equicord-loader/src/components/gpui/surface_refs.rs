@@ -55,6 +55,8 @@ struct Frame {
     own: HashSet<usize>,
     generated: HashMap<usize, std::rc::Rc<super::surface_css::GeneratedStyle>>,
     messages: HashMap<usize, super::surface_css::MessageTheme>,
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    wiggles: Option<HashMap<u64, super::surface_layers::wiggly_text::Wiggle>>,
     generated_drawables: HashSet<usize>,
 }
 
@@ -179,7 +181,11 @@ impl Drop for Restore {
 }
 
 pub(super) fn draw<T>(window: usize, focus_available: bool, cache_refs: bool, draw: impl FnOnce() -> T) -> T {
-    if window == 0 || !surface_classes::active() {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let wiggles = crate::api::settings_model::get_or("plugins.WigglyText.enabled", false);
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let wiggles = false;
+    if window == 0 || (!surface_classes::active() && !wiggles) {
         return draw();
     }
     let tracks_transitions = super::surface_css::needs_transitions();
@@ -191,6 +197,8 @@ pub(super) fn draw<T>(window: usize, focus_available: bool, cache_refs: bool, dr
     let restore = Restore(
         CURRENT.replace(Some(Frame {
             window,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            wiggles: wiggles.then(HashMap::new),
             native_window: if cfg!(windows) { 0 } else { window },
             provider_budget: Duration::from_millis(4),
             focus: tracks_focus.then(FocusFrame::default),
@@ -228,6 +236,23 @@ impl Frame {
 
 pub(super) fn generated_style(identity: usize) -> Option<std::rc::Rc<super::surface_css::GeneratedStyle>> {
     CURRENT.with_borrow(|current| current.as_ref()?.generated.get(&identity).cloned())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn register_wiggle(id: u64, content: impl FnOnce() -> Option<String>) {
+    CURRENT.with_borrow_mut(|current| {
+        if let Some(wiggles) = current.as_mut().and_then(|frame| frame.wiggles.as_mut())
+            && let Some(text) = content()
+            && let Some(wiggle) = super::surface_layers::wiggly_text::Wiggle::parse(&text)
+        {
+            wiggles.insert(id, wiggle);
+        }
+    });
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) fn take_wiggle(id: u64) -> Option<super::surface_layers::wiggly_text::Wiggle> {
+    CURRENT.with_borrow_mut(|current| current.as_mut()?.wiggles.as_mut()?.remove(&id))
 }
 
 pub(super) fn register_message(identity: usize, theme: super::surface_css::MessageTheme) {

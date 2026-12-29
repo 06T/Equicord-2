@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 251 are partial, 9 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 252 are partial, 8 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -296,6 +296,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | waitForSlot | Intercepts outbound joins to full channels and offers a queue. Rechecks capacity on notice clicks. An open slot can queue gateway op 4, but Phoenix audio connection remains unverified. |
 | whoReacted | Windows Stable 2.0.102170 showed two adjacent native pills, each with two overlapping avatars. Images loaded within five seconds of opening the channel without hovering. Clicking avatars opened profiles without changing counts. The add button opened the emoji picker and disabling restored the original pill. Tests cover empty groups, normal and super reactions, five-avatar cap and overflow. Reaction events invalidate cached user lists. Check distinct custom emoji IDs, burst reactions and overflow live. Other platforms remain unverified. |
 | whosWatching | Own stream events drive a user area tooltip, optional count and spectator list with native mentions. Bridge checks cover stream isolation, updates and cleanup. Stable events, profile opening and placement on the screenshare icon and panel remain open. |
+| wigglyText | Windows x64 handles whole plain messages in one wiggle span up to 128 characters. Native character offsets follow the intensity slider and respect reduced motion. Mixed markdown, other platforms and live verification remain open. |
 | zipPreview | The bridge test inflates, displays, copies and saves a text entry. Check folder navigation and image previews with an existing ZIP on Stable. The picker was canceled before selecting a file because the upload destination was ambiguous. |
 
 ### Stubs
@@ -310,7 +311,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 | voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
 | whitelistedEmojis | Unicode and custom emoji autocomplete filters still need a Phoenix suggestion hook. The whitelist has guild and expression picker menus. Stable picker ID and cleanup checks pending. Bridge tests confirm incoming messages stay unchanged. |
-| wigglyText | Settings include copyable examples for all three directions. Web CSS keyframes do not animate Phoenix text. Missing native markdown parsing and per-character animation. |
 
 ### No upstream
 

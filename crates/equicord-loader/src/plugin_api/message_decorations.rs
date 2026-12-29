@@ -1576,6 +1576,10 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         g.into_any(cover, out.cast());
         return;
     }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if row_msg_id != 0 && msg_override.is_none() && warning == Display::Original {
+        gpui::surface_layers::wiggly_text::remember(row_msg_id, || rendered_message_content(row_self));
+    }
     let has_visual_override = msg_override.as_ref().is_some_and(|ov| {
         ov.hide_media
             || ov.media_removed
