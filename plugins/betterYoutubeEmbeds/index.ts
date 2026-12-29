@@ -1,12 +1,20 @@
 import { addMessageAccessory, removeMessageAccessory } from "@api/MessageAccessories";
 import { updateMessage } from "@api/MessageUpdater";
 import { definePluginSettings } from "@api/Settings";
+import { MessageStore } from "@api/Stores";
 import { Devs } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
 
 const YOUTUBE_EMBED_RE = /^https:\/\/(?:www\.)?youtube\.com\/embed\/([\w-]{11})(?:[?#]|$)/i;
 
-const expandedDescriptions = new Set<string>();
+const expandedDescriptions = new Map<string, string>();
+
+function forgetMessage(channelId: string, messageId: string) {
+    const prefix = channelId + ":" + messageId + ":";
+    for (const key of expandedDescriptions.keys()) {
+        if (key.startsWith(prefix)) expandedDescriptions.delete(key);
+    }
+}
 
 const settings = definePluginSettings({
     fixBlockedEmbeds: {
@@ -80,16 +88,18 @@ definePlugin({
                 if (embed?.type !== "video") continue;
                 const description = embed.rawDescription || embed.description;
                 if (typeof description !== "string" || !description) continue;
-                if (description.length <= 20) {
+                const preview = Array.from(description).slice(0, 20).join("");
+                if (preview === description) {
                     rows.push({ type: "text", text: description });
                     continue;
                 }
                 const key = `${channelId}:${messageId}:${index}`;
-                const expanded = expandedDescriptions.has(key);
+                const expanded = expandedDescriptions.get(key) === description;
+                if (!expanded) expandedDescriptions.delete(key);
                 rows.push({
                     type: "button",
                     id: `better-youtube-description-${messageId}-${index}`,
-                    label: expanded ? "Show less" : `${Array.from(description).slice(0, 20).join("")}...`,
+                    label: expanded ? "Show less" : preview + "...",
                     tooltip: description,
                     size: "small",
                     variant: "secondary",
@@ -101,8 +111,14 @@ definePlugin({
         }, undefined, event => {
             const key = event.action;
             if (!key) return;
-            const [channelId, messageId] = key.split(":");
-            if (!expandedDescriptions.delete(key)) expandedDescriptions.add(key);
+            const [channelId, messageId, index] = key.split(":");
+            if (!expandedDescriptions.delete(key)) {
+                const embed = MessageStore.getMessage(channelId, messageId)?.embeds?.[Number(index)];
+                const description = embed?.rawDescription || embed?.description;
+                if (embed?.type !== "video" || typeof description !== "string") return;
+                if (expandedDescriptions.size >= 256) expandedDescriptions.delete(expandedDescriptions.keys().next().value!);
+                expandedDescriptions.set(key, description);
+            }
             updateMessage(channelId, messageId);
         });
     },
@@ -110,6 +126,18 @@ definePlugin({
     stop() {
         removeMessageAccessory("BetterYouTubeEmbeds");
         expandedDescriptions.clear();
+    },
+
+    gateway: {
+        READY() {
+            expandedDescriptions.clear();
+        },
+        MESSAGE_DELETE({ channel_id, id }) {
+            forgetMessage(channel_id, id);
+        },
+        MESSAGE_DELETE_BULK({ channel_id, ids }) {
+            for (const id of ids ?? []) forgetMessage(channel_id, id);
+        },
     },
 
     gatewayBefore: {

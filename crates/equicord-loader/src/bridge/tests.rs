@@ -21068,19 +21068,33 @@ fn better_youtube_embeds_updates_history_and_keeps_each_description() {
     let entries = crate::plugin_api::extensions::visible_for_slot("message_accessory");
     crate::plugin_api::message_accessories::resolve(91, 92, entries, || None);
     rig.pump();
-    let node = rig.message_accessory(
-        "BetterYouTubeEmbeds",
-        91,
-        93,
-        json!({"embeds": [
-            {"type":"video","description":"Short"},
-            {"type":"video","rawDescription":"Long enough to need a separate button"},
-            {"type":"image","description":"Not a video"}
-        ]}),
-    );
-    assert_eq!(node["children"].as_array().unwrap().len(), 2);
-    assert_eq!(node["children"][0]["text"], "Short");
+    let mut message = json!({"embeds": [
+        {"type":"video","description":"🎤".repeat(20)},
+        {"type":"video","rawDescription":"Long enough to need a separate button"},
+        {"type":"video","description":"Another long video description"},
+        {"type":"image","description":"Not a video"}
+    ]});
+    let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message.clone());
+    assert_eq!(node["children"].as_array().unwrap().len(), 3);
+    assert_eq!(node["children"][0]["text"], "🎤".repeat(20));
     assert_eq!(node["children"][1]["action"], "91:93:1");
+    for (index, count) in [(1, 4), (2, 5), (1, 4)] {
+        rig.after(
+            "equicord:extension-action",
+            &json!({
+                "slot":"message_accessory","owner":"BetterYouTubeEmbeds","id":"BetterYouTubeEmbeds",
+                "action":format!("91:93:{index}")
+            })
+            .to_string(),
+        );
+        rig.pump();
+        let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message.clone());
+        assert_eq!(node["children"].as_array().unwrap().len(), count, "{node}");
+    }
+    message["embeds"][2]["description"] = json!("Replacement description for an edited message");
+    let node = rig.message_accessory("BetterYouTubeEmbeds", 91, 93, message);
+    assert_eq!(node["children"].as_array().unwrap().len(), 3);
+    assert_eq!(node["children"][2]["label"], "Replacement descript...");
     assert_eq!(
         crate::api::state::query("message", "91", "92")["embeds"][0]["video"]["url"],
         "https://www.youtube-nocookie.com/embed/123456789ab?start=8"
