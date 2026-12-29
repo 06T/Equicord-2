@@ -19119,6 +19119,36 @@ fn spotify_idle_activity_expires_and_never_crosses_accounts() {
 }
 
 #[test]
+fn experiments_preserves_account_flags_above_bit_31() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    rig.builtin("Experiments");
+    for (event, payload, field) in [
+        (
+            "READY",
+            json!({"user":{"id":"1","flags":4294967296u64}}),
+            "/user/flags",
+        ),
+        (
+            "USER_UPDATE",
+            json!({"id":"1","flags":4294967296u64}),
+            "/flags",
+        ),
+    ] {
+        let Some(Verdict::Replace(out)) = rig.before(event, &payload.to_string()) else {
+            panic!("{event}")
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap().pointer(field),
+            Some(&json!(4294967297u64))
+        );
+        assert!(matches!(rig.before(event, &out), Some(Verdict::Pass)));
+    }
+    rig.disable("Experiments");
+    crate::api::state::reset();
+}
+
+#[test]
 fn experiments_preview_plain_developer_links_without_applying_treatments() {
     let mut rig = Rig::new();
     rig.builtin("Experiments");
