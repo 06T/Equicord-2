@@ -7,6 +7,10 @@
 #[path = "settings_menu.rs"]
 mod better_settings;
 
+#[cfg(target_arch = "x86_64")]
+#[path = "folder_menu.rs"]
+mod folder;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::c_void;
 use std::ops::ControlFlow;
@@ -158,6 +162,11 @@ impl MenuDetails {
         }
         if let Some((field, id)) = self.subject {
             payload[field] = json!(id.to_string());
+            if field == "folderId"
+                && let Some(color) = crate::plugin_api::user_settings::folder_color(id)
+            {
+                payload["folderColor"] = json!(color);
+            }
         }
     }
 }
@@ -4049,7 +4058,13 @@ fn leyline_id(action: LeylineAction) -> String {
     format!("{LEYLINE_ID_PREFIX}{index}")
 }
 
-fn click_leyline_row(id: &str, guild: u64) -> bool {
+enum LeylineSubject {
+    Guild(u64),
+    #[cfg(target_arch = "x86_64")]
+    Folder(u64),
+}
+
+fn click_leyline_row(id: &str, subject: LeylineSubject) -> bool {
     let Some(index) = id
         .strip_prefix(LEYLINE_ID_PREFIX)
         .and_then(|index| index.parse::<usize>().ok())
@@ -4065,9 +4080,15 @@ fn click_leyline_row(id: &str, guild: u64) -> bool {
         return false;
     };
     if let LeylineAction::Click(action) = action {
-        record_guild_menu_id(guild);
-        *LAST_MENU_CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((extensions::live_context(), MenuDetails::default()));
+        let context = match subject {
+            LeylineSubject::Guild(guild) => {
+                record_guild_menu_id(guild);
+                (extensions::live_context(), MenuDetails::default())
+            }
+            #[cfg(target_arch = "x86_64")]
+            LeylineSubject::Folder(id) => (extensions::LiveUiContext::default(), folder::details(id)),
+        };
+        *LAST_MENU_CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some(context);
         // SAFETY: action is a leaked RcMenuCallback from callback_for.
         unsafe {
             on_menu_click(
@@ -4154,47 +4175,54 @@ extern "C-unwind" fn eq_guild_menu_x86(out: usize, a1: usize, guild_id: u64, a3:
     let original: extern "C-unwind" fn(usize, usize, u64, usize, usize) -> usize =
         unsafe { core::mem::transmute(GUILD_MENU_TRAMP.load(Ordering::Acquire)) };
     let ret = original(out, a1, guild_id, a3, a4);
+    append_leyline_items(out, "guild-context", MenuDetails::default());
+    ret
+}
+
+#[cfg(target_arch = "x86_64")]
+fn append_leyline_items(out: usize, target: &str, details: MenuDetails) {
     let Some(leyline) = LEYLINE.get() else {
-        return ret;
+        return;
     };
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        let ctx = extensions::live_context();
-        let items: Vec<_> = select_menu_entries(extensions::all_entries(), "guild-context", MAX_INJECTED_ITEMS)
+        let ctx = if target == "guild-context" {
+            extensions::live_context()
+        } else {
+            extensions::LiveUiContext::default()
+        };
+        let items: Vec<_> = select_menu_entries(extensions::all_entries(), target, MAX_INJECTED_ITEMS)
             .into_iter()
             .filter(|ext| entry_matches_context(&ext.meta, &ctx, None))
             .collect();
-        let items = rendered_entries("guild-context", &ctx, items, &MenuDetails::default());
+        let items = rendered_entries(target, &ctx, items, &details);
         if items.is_empty() {
             return;
         }
-        *LAST_MENU_CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some((ctx, MenuDetails::default()));
+        *LAST_MENU_CONTEXT.lock().unwrap_or_else(|e| e.into_inner()) = Some((ctx, details));
         push_leyline_row(leyline, out, None);
         for (i, ext) in items.into_iter().enumerate() {
             if i > 0 && ext.meta["separatorBefore"].as_bool() == Some(true) {
                 push_leyline_row(leyline, out, None);
             }
             let label = entry_label(&ext);
-            let target = if ext.target.is_empty() {
-                "guild-context"
+            let target = if ext.target.is_empty() { target } else { &ext.target };
+            let action = if target == "guild-context"
+                && leyline.submenu_flag.is_some()
+                && ext.meta["children"].as_array().is_some_and(|c| !c.is_empty())
+            {
+                LeylineAction::Submenu(submenu_callback_for(target, &ext.owner, &ext.id, "", 0) as usize)
             } else {
-                &ext.target
+                LeylineAction::Click(callback_for(
+                    target,
+                    &ext.owner,
+                    &ext.id,
+                    label,
+                    action_value(&ext.meta).as_deref(),
+                ) as usize)
             };
-            let action =
-                if leyline.submenu_flag.is_some() && ext.meta["children"].as_array().is_some_and(|c| !c.is_empty()) {
-                    LeylineAction::Submenu(submenu_callback_for(target, &ext.owner, &ext.id, "", 0) as usize)
-                } else {
-                    LeylineAction::Click(callback_for(
-                        target,
-                        &ext.owner,
-                        &ext.id,
-                        label,
-                        action_value(&ext.meta).as_deref(),
-                    ) as usize)
-                };
             push_leyline_row(leyline, out, Some((action, label, &ext.meta)));
         }
     }));
-    ret
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -4271,7 +4299,7 @@ extern "C-unwind" fn eq_guild_click_x86(closure: *const u8, a1: usize, a2: usize
                 closure.add(0x18).cast::<u64>().read_unaligned(),
             )
         };
-        Some(click_leyline_row(&id, guild))
+        Some(click_leyline_row(&id, LeylineSubject::Guild(guild)))
     }));
     if let Ok(Some(true)) = ours {
         return;
@@ -4378,7 +4406,7 @@ extern "C-unwind" fn eq_guild_header_click_x86(closure: *const u8, id: *const u8
                 closure.add(0x10).cast::<u64>().read_unaligned(),
             )
         };
-        Some(click_leyline_row(&id, guild))
+        Some(click_leyline_row(&id, LeylineSubject::Guild(guild)))
     }));
     if let Ok(Some(true)) = ours {
         return;
@@ -4405,7 +4433,7 @@ extern "C-unwind" fn eq_guild_header_click_arm64(
         }
         // SAFETY: the click takes the server id, then the clicked row's id as a string slice.
         let id = std::str::from_utf8(unsafe { std::slice::from_raw_parts(id, len) }).ok()?;
-        Some(click_leyline_row(id, guild))
+        Some(click_leyline_row(id, LeylineSubject::Guild(guild)))
     }));
     if let Ok(Some(true)) = ours {
         return;
@@ -4632,6 +4660,10 @@ pub fn install(image: &Image) -> String {
             found.submenu_flag = None;
         }
         let _ = LEYLINE.set(found);
+        hooked.push(match folder::install(image, &found) {
+            Ok(at) => format!("folder={:#x}", at - image.base),
+            Err(err) => format!("folder off: {err}"),
+        });
         if found.submenu_flag.is_some() {
             hooked.push(match better_settings::install(image) {
                 Ok(at) => format!("settings={:#x}", at - image.base),
@@ -5172,6 +5204,13 @@ mod tests {
             }
             let guild = builders[4].1.clone().unwrap();
             let leyline = locate_leyline_x86(&image, guild, entry_size).ok();
+            #[cfg(target_arch = "x86_64")]
+            {
+                let (rows, click, offset) = folder::locate(&image, &leyline.unwrap()).unwrap();
+                pins.address("folder.rows", rows);
+                pins.address("folder.click", click);
+                pins.pin("folder.id_offset", Offset(offset));
+            }
             let guild_click = leyline.and(locate_guild_click_x86(&image).ok());
             let submenu_rows = leyline.and_then(|found| found.submenu_rows);
             for (label, target, arguments) in [

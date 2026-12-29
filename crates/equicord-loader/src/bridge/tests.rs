@@ -17859,31 +17859,63 @@ fn favorite_emoji_first_targets_the_clicked_emoji_and_orders_alias_choices() {
 }
 
 #[test]
-fn custom_folder_icons_lists_named_folders_and_keeps_server_actions_direct() {
+fn custom_folder_icons_edits_only_the_clicked_folder() {
     let mut rig = Rig::new();
-    crate::plugin_api::user_settings::ingest(
-        "READY",
-        &json!({
-            "user_settings":{"guild_folders":[
-                {"id":42,"name":"Dev","guild_ids":["90"]},
-                {"id":"-1","name":{"value":"Friends"},"guild_ids":["91"]},
-                {"guild_ids":["92"]}
-            ]}
-        }),
+    let plugin = "CustomFolderIcons";
+    let id = "custom-folder-icons";
+    let path = "plugins.CustomFolderIcons.folderIcons";
+    let previous = json!({"url":"https://example.com/old.png","size":75});
+    settings_model::set("plugins.CustomFolderIcons.enabled", true);
+    settings_model::put(path, json!({"42":previous}));
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name CustomFolderIcons\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                Promise.resolve().then(() => {
+                    options.onAction("url", "https://example.com/new.png");
+                    options.onAction("size", "153.7");
+                    options.onAction("save");
+                });
+                return {native:true, close() {}, update({body}) {equicord.storage.set("preview", body.children[1]);}};
+            }}}
+        });
+        "#,
+        ]
+        .concat(),
     );
-    rig.builtin("CustomFolderIcons");
-    for (nav, guild, picker) in [("folder-context", "90", true), ("guild-context", "91", false)] {
-        let menu = json!({"navId":nav,"navIds":[nav],"guildId":guild,"children":[[]]});
-        let Some(Verdict::Replace(data)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
-            panic!("missing menu for {nav}")
+    let folder = u64::MAX.to_string();
+    for value in [Value::Null, json!("42"), json!(folder)] {
+        let menu = json!({"navId":"folder-context","folderId":value,"rows":[{"owner":plugin,"target":"folder-context","id":id}],"answers":{}});
+        let Some(Verdict::Replace(data)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string())
+        else {
+            panic!("missing folder menu")
         };
-        assert!(data.contains("custom-folder-icons"));
-        assert_eq!(data.contains("Dev"), picker);
-        assert_eq!(data.contains("Friends"), picker);
-        assert_eq!(data.contains("folder-icon-18446744073709551615"), picker);
+        let answers = serde_json::from_str::<Value>(&data).unwrap();
+        assert_eq!(answers["answers"][plugin][id].is_object(), !value.is_null());
     }
-    rig.disable("CustomFolderIcons");
-    crate::plugin_api::user_settings::ingest("READY", &json!({"user_settings":{}}));
+    rig.click(
+        "context_menu",
+        plugin,
+        id,
+        json!({"target":"folder-context","folderId":folder,"folderColor":255}),
+    );
+    let saved = settings_model::value(path).unwrap();
+    assert_eq!(saved["42"], previous);
+    assert_eq!(saved[&folder], json!({"url":"https://example.com/new.png","size":154}));
+    let state = rig.storage(plugin);
+    assert_eq!(state["preview"]["background"], "#0000ff66");
+    assert_eq!(state["preview"]["overflowHidden"], true);
+    rig.disable(plugin);
+    settings_model::remove(path);
 }
 
 #[test]

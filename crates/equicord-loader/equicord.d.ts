@@ -248,6 +248,8 @@ declare namespace Equicord {
         isSearchResult?: boolean;
         navId: string;
         selectedText?: string;
+        folderId?: string;
+        folderColor?: number;
         activityId?: string;
         applicationId?: string;
         roleId?: string;
@@ -1143,6 +1145,8 @@ declare namespace Equicord {
         value?: string;
         /** The menu item that was clicked. */
         item?: string;
+        folderId?: string;
+        folderColor?: number;
         messageId?: string;
         channelId?: string;
         guildId?: string;
