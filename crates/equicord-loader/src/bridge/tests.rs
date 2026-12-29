@@ -17815,12 +17815,28 @@ fn notification_titles_skip_focused_muted_and_disabled_alerts() {
             &json!({"channelId":"34","messageId":"56","focused":focused}).to_string(),
         );
     }
+    for (id, deleted) in [("57", false), ("58", true)] {
+        let mut reply = json!({
+            "id":id,"channel_id":"34","type":19,"author":{"id":"1","username":"nobody"},
+            "message_reference":{"message_id":"56"},"content":"hello"
+        });
+        if deleted {
+            reply["referenced_message"] = Value::Null;
+        }
+        state::ingest("MESSAGE_CREATE", &reply.to_string());
+        rig.after(
+            "equicord:notification",
+            &json!({"channelId":"34","messageId":id,"focused":false}).to_string(),
+        );
+    }
     CARDS.store(false, std::sync::atomic::Ordering::Relaxed);
     settings_model::remove("notifications.useNative");
     state::reset();
     let cards = card::drain();
-    assert_eq!(cards.len(), 1);
+    assert_eq!(cards.len(), 3);
     assert_eq!(cards[0].title, "AMY\n(#CHAT, CLUB)");
+    assert_eq!(cards[1].title, "NOBODY REPLYING TO AMY\n(#CHAT, CLUB)");
+    assert_eq!(cards[2].title, "NOBODY\n(#CHAT, CLUB)");
 }
 
 #[test]
