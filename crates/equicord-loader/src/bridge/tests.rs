@@ -7711,6 +7711,8 @@ fn moyai_vc_narrator_exit_sounds_and_hop_on_drive_os_natives() {
         "VOICE_STATE_UPDATE",
         r#"{"user_id":"100","channel_id":"vc2","deaf":true}"#,
     );
+    let mute = r#"{"op":4,"name":"VOICE_STATE_UPDATE","d":{"channel_id":"vc2","self_mute":true,"self_deaf":false}}"#;
+    rig.before("equicord:out:VOICE_STATE_UPDATE", mute);
     assert!(matches!(
         rig.before("equicord:out:VOICE_STATE_UPDATE", leave),
         Some(Verdict::Replace(frame)) if frame == leave

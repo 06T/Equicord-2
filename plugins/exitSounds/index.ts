@@ -12,6 +12,7 @@ let running = false;
 let selfId: string | null = null;
 let currentVoiceChannel: string | null = null;
 let selfDeaf = false;
+let serverDeaf = false;
 let lastFiredChannel: string | null = null;
 let lastFiredAt = 0;
 let disconnectInFlight = false;
@@ -20,7 +21,7 @@ let disconnectTimer: number | null = null;
 function playConfiguredExitSound(channelId: string): Promise<void> {
     const soundId = settings.store.soundId.trim();
     const guildId = settings.store.soundGuildId.trim();
-    if (!guildId || !soundId || selfDeaf) return Promise.resolve();
+    if (!guildId || !soundId || selfDeaf || serverDeaf) return Promise.resolve();
 
     const now = Date.now();
     if (lastFiredChannel === channelId && now - lastFiredAt < 2000) return Promise.resolve();
@@ -302,7 +303,8 @@ definePlugin({
             selfId = me.id;
             const vs = VoiceStateStore.getVoiceStateForUser(selfId);
             currentVoiceChannel = typeof vs?.channel_id === "string" ? vs.channel_id : null;
-            selfDeaf = Boolean(vs?.self_deaf || vs?.deaf);
+            selfDeaf = Boolean(vs?.self_deaf);
+            serverDeaf = Boolean(vs?.deaf);
         }
     },
 
@@ -315,6 +317,7 @@ definePlugin({
         selfId = null;
         currentVoiceChannel = null;
         selfDeaf = false;
+        serverDeaf = false;
         lastFiredChannel = null;
         lastFiredAt = 0;
         disconnectInFlight = false;
@@ -329,7 +332,7 @@ definePlugin({
             }
             if (disconnectInFlight) return false;
             const soundId = settings.store.soundId.trim();
-            if (!soundId || !settings.store.soundGuildId.trim() || !currentVoiceChannel || selfDeaf || data.self_deaf) {
+            if (!soundId || !settings.store.soundGuildId.trim() || !currentVoiceChannel || selfDeaf || serverDeaf || data.self_deaf) {
                 return;
             }
             // Hold the op 4 disconnect until the soundboard POST completes (204) while still connected!
@@ -364,7 +367,8 @@ definePlugin({
                 selfId = data.user.id;
                 const vs = VoiceStateStore.getVoiceStateForUser(selfId);
                 currentVoiceChannel = typeof vs?.channel_id === "string" ? vs.channel_id : null;
-                selfDeaf = Boolean(vs?.self_deaf || vs?.deaf);
+                selfDeaf = Boolean(vs?.self_deaf);
+                serverDeaf = Boolean(vs?.deaf);
             }
         },
         VOICE_STATE_UPDATE(vs: { user_id?: string; channel_id?: string | null; self_deaf?: boolean; deaf?: boolean; }) {
@@ -379,7 +383,8 @@ definePlugin({
             if (prevChannel && !nextChannel && !disconnectInFlight && !vs.self_deaf && !vs.deaf) {
                 void playConfiguredExitSound(prevChannel);
             }
-            selfDeaf = Boolean(vs.self_deaf || vs.deaf);
+            selfDeaf = Boolean(vs.self_deaf);
+            serverDeaf = Boolean(vs.deaf);
         },
     },
 });
