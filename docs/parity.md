@@ -36,7 +36,7 @@ At parity: AudioPlayer, Badges, ChatButtons, Commands, ContextMenu, DataStore, H
 
 ## Plugins
 
-Of 364 plugins, 101 are at parity, 250 are partial, 10 are stubs and 3 have no upstream.
+Of 364 plugins, 101 are at parity, 251 are partial, 9 are stubs and 3 have no upstream.
 
 ### At parity
 
@@ -263,6 +263,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | superReactionTweaks | Premium users can default to Super Reactions and switch back in MoreQuickReactions. The limit filters incoming burst colors without changing reaction types. Missing the native picker default and simultaneous animation limit. |
 | supportHelper | Debug info includes Phoenix version, channel, build ID, loader build date, debug and age warnings, activity sharing and embed checks. Missing crash reason, contributor DM warning, support message guards and update prompts. Plugin list upload unverified live. |
 | textReplace | Rules apply to live and historical rows once the author and original text are cached. Up to 32 replacements can be displayed at once. Native history rendering needs live verification. |
+| themeAttributes | QuickCSS exposes data-author-id, data-author-username and data-is-self on cached message rows. Children inherit --avatar-url-128 through --avatar-url-4096. Missing settings tab IDs and profile popout avatar variables. Check on live rows. |
 | themeLibrary | Paged catalog, author and tag search, filters, previews, info, like counts and online theme add/remove. Missing sign-in, voting and submission. Toolbox opens the tab in a modal. |
 | tidalEmbeds | Live and historical album and track rows use TIDAL metadata. The play button opens the embed in the browser. Missing inline playback. |
 | timezones | Local assignment has a searchable picker, preview and clear action. Tests cover city lookup, save, cancel, clear, cleanup and full message date across midnight. Check the picker and both message and profile tooltips on Stable. |
@@ -306,7 +307,6 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noDevtoolsWarning | Hides the web console warning. |
 | quoter | Stable 26BFE28B42BD reopened the full preview after Escape. Searching “the boys test” listed #test first, followed by #test-2 and a labeled voice channel. Selecting the first row restored the preview with the destination in the search placeholder. One synthetic PNG was sent and verified in The Boys #test. GIF, permission changes and duplicate sends passed mocked checks. Uses local font fallbacks and a separate send confirmation. |
 | reactErrorDecoder | no implementation; Phoenix has no React so there are no minified React errors to decode |
-| themeAttributes | no per element attributes: no data-tab-id on tabs, no data-author-id, data-author-username or data-is-self on messages, no per avatar --avatar-url vars; only sets root CSS vars for your own user id, name and avatar |
 | vcPanelSettings | settings only, no volume sliders or device and camera selectors in the voice panel |
 | voiceMessageTranscriber | Displays and copies full cached transcripts in live and historical rows. No Whisper inference, language selection or model downloads. GPU and quantization settings have no runtime effect. |
 | whitelistedEmojis | Unicode and custom emoji autocomplete filters still need a Phoenix suggestion hook. The whitelist has guild and expression picker menus. Stable picker ID and cleanup checks pending. Bridge tests confirm incoming messages stay unchanged. |

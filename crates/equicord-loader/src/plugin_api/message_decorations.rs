@@ -1589,7 +1589,18 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
     let clicks = row_msg_id != 0
         && row_ch_id != 0
         && (crate::api::gateway::has_before(MESSAGE_CLICK) || crate::api::gateway::has_after(MESSAGE_CLICK));
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))]
+    let theme = gpui::surface_css::MessageTheme::for_row(row_ch_id, row_msg_id);
+    #[cfg(not(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    )))]
+    let theme = None::<()>;
     if !has_visual_override
+        && theme.is_none()
         && !clicks
         && warning == Display::Original
         && !ROW_SLOTS
@@ -1673,6 +1684,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
     }
     let accessories: Vec<_> = accessory_children.into_iter().flatten().collect();
     if decorations.is_empty()
+        && theme.is_none()
         && nickname_icons.is_empty()
         && accessories.is_empty()
         && accessory_warning.is_none()
@@ -1927,6 +1939,13 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         outer = g.deferred_overlay(outer, bar, None);
     }
 
+    #[cfg(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
+    ))]
+    if let Some(theme) = theme {
+        theme.attach(&outer);
+    }
     // SAFETY: `orig` was moved into `outer`; `into_any` writes the replacement `AnyElement` into `out`.
     g.into_any(outer, out.cast());
 }

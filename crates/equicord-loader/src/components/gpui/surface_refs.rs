@@ -54,6 +54,7 @@ struct Frame {
     targets: Option<TargetFrame>,
     own: HashSet<usize>,
     generated: HashMap<usize, std::rc::Rc<super::surface_css::GeneratedStyle>>,
+    messages: HashMap<usize, super::surface_css::MessageTheme>,
     generated_drawables: HashSet<usize>,
 }
 
@@ -227,6 +228,18 @@ impl Frame {
 
 pub(super) fn generated_style(identity: usize) -> Option<std::rc::Rc<super::surface_css::GeneratedStyle>> {
     CURRENT.with_borrow(|current| current.as_ref()?.generated.get(&identity).cloned())
+}
+
+pub(super) fn register_message(identity: usize, theme: super::surface_css::MessageTheme) {
+    CURRENT.with_borrow_mut(|current| {
+        if let Some(frame) = current {
+            frame.messages.insert(identity, theme);
+        }
+    });
+}
+
+pub(super) fn message_theme(identity: usize) -> Option<super::surface_css::MessageTheme> {
+    CURRENT.with_borrow(|current| current.as_ref()?.messages.get(&identity).cloned())
 }
 
 pub(super) fn register_generated(identity: usize, drawable: usize, style: super::surface_css::GeneratedStyle) {
