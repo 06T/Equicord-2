@@ -29,7 +29,7 @@ function recordVisit(channelId: string | undefined): void {
     scheduleSave();
 }
 
-function formatChannelLabel(channel: Record<string, any>): { title: string; subtitle: string; } {
+function formatChannelLabel(channel: Record<string, any>): { title: string; subtitle: string; usernames?: string; } {
     if (channel.guild_id) {
         const guild = GuildStore.getGuild(String(channel.guild_id));
         return {
@@ -40,13 +40,18 @@ function formatChannelLabel(channel: Record<string, any>): { title: string; subt
     if (channel.name) {
         return { title: String(channel.name), subtitle: "Group DM" };
     }
-    const recipients: any[] = Array.isArray(channel.recipients) ? channel.recipients : [];
-    const names = recipients
-        .map(r => r?.global_name || r?.username || (typeof r === "string" ? UserStore.getUser(r)?.username : undefined))
-        .filter(Boolean);
+    const recipients: any[] = Array.isArray(channel.recipients) && channel.recipients.length
+        ? channel.recipients : Array.isArray(channel.recipient_ids) ? channel.recipient_ids : [];
+    const users = recipients.map(recipient => {
+        if (recipient?.global_name || recipient?.username) return recipient;
+        const id = typeof recipient === "string" ? recipient : recipient?.id;
+        return id && UserStore.getUser(id);
+    });
+    const names = users.map(user => user?.global_name || user?.username).filter(Boolean);
     return {
         title: names.length ? names.join(", ") : `DM ${channel.id}`,
-        subtitle: recipients.length > 1 ? "Group DM" : "Direct Message",
+        subtitle: channel.type === 3 || recipients.length > 1 ? "Group DM" : "Direct Message",
+        usernames: users.map(user => user?.username).filter(Boolean).join(" ").toLowerCase(),
     };
 }
 
@@ -55,13 +60,12 @@ function getFrequentChannels(synced: Equicord.FrecencySettings | undefined) {
     for (const [id, item] of Object.entries(synced?.guildAndChannelFrecency?.guildAndChannels ?? {})) {
         if (item.totalUses > 0) visits[id] = item.totalUses;
     }
-    const out: { id: string; title: string; subtitle: string; uses: number; }[] = [];
+    const out: { id: string; title: string; subtitle: string; usernames?: string; uses: number; }[] = [];
     for (const [id, uses] of Object.entries(visits)) {
         if (!uses || uses <= 0) continue;
         const ch = ChannelStore.getChannel(id);
         if (!ch) continue;
-        const { title, subtitle } = formatChannelLabel(ch);
-        out.push({ id, title, subtitle, uses });
+        out.push({ id, uses, ...formatChannelLabel(ch) });
     }
     out.sort((a, b) => b.uses - a.uses || a.title.localeCompare(b.title));
     return out;
@@ -84,7 +88,7 @@ function openFrequentSwitcher(): void {
                 id: item.userId,
                 label: `${item.label} · ${item.tags.map(tag => "&" + tag).join(", ")}`,
             }))
-            : channels.filter(item => item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q))
+            : channels.filter(item => item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q) || item.usernames?.includes(q))
                 .slice(0, MAX_RESULTS).map(item => ({
                     id: item.id,
                     label: `${item.title} · ${item.subtitle} (${item.uses})`,

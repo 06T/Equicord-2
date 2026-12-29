@@ -8367,11 +8367,14 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
         })({...equicord,
             dataStore: {...equicord.dataStore, get: async () => ({"100000000000000001":10,"100000000000000002":2})},
             stores: {...equicord.stores,
-                channel: id => id === "missing" ? undefined : {name:id === "other" ? "Other" : "Test " + id},
+                channel: id => id === "missing" ? undefined : id === "dm"
+                    ? {id, type:1, recipient_ids:["1"]}
+                    : {name:id === "other" ? "Other" : "Test " + id},
+                user: id => id === "1" ? {global_name:"Nobody", username:"testuser"} : undefined,
                 frecency: () => undefined,
                 loadFrecency: async () => ({guildAndChannelFrecency:{guildAndChannels:{
                     "100000000000000001":{totalUses:1}, "100000000000000003":{totalUses:40},
-                    missing:{totalUses:90}, other:{totalUses:50}
+                    missing:{totalUses:90}, other:{totalUses:50}, dm:{totalUses:4}
                 }}})
             },
             ui: {...equicord.ui, modals:{...equicord.ui.modals, open(opts) {
@@ -8379,6 +8382,7 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
                 Promise.resolve().then(() => opts.onAction("query", "TeST"));
                 return {native:true,update({body}) {
                     equicord.storage.set("rows",body.children[1].children.map(row => row.action));
+                    equicord.storage.set("dm",body.children[1].children.find(row => row.action === "open:dm")?.label ?? "");
                 }};
             }}}
         });"#,
@@ -8391,10 +8395,12 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
     rig.pump();
     let saved = rig.storage(plugin);
     assert_eq!(saved["initial"], "open:100000000000000001");
+    assert_eq!(saved["dm"], "Nobody · Direct Message (4)");
     assert_eq!(
         saved["rows"],
         json!([
             "open:100000000000000003",
+            "open:dm",
             "open:100000000000000002",
             "open:100000000000000001"
         ])
