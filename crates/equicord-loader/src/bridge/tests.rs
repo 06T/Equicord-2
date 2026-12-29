@@ -17521,6 +17521,71 @@ fn batch7_chat_commands_aliases_translate_and_media_plugins() {
 }
 
 #[test]
+fn new_plugins_manager_offers_restart_only_for_pending_switches() {
+    let mut rig = Rig::new();
+    let name = "NewPluginsManager";
+    let key = "NewPluginsManager_knownSettings";
+    crate::api::datastore::set(None, key.into(), json!({"TestOld":[]})).unwrap();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name NewPluginsManager\n"))
+        .unwrap();
+    rig.engine.load(
+        parse(
+            "// @name TestRestart\n// @requiresRestart true\nequicord.definePlugin({});",
+            false,
+        )
+        .unwrap(),
+    );
+    settings_model::set("plugins.NewPluginsManager.enabled", true);
+    rig.load(
+        name,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            native: {...equicord.native, listPluginSettings: () => ({TestRestart:[],TestLive:[]}),
+                relaunch: () => equicord.storage.set("restarted",true)},
+            ui: {...equicord.ui,modals:{...equicord.ui.modals,open(options) {
+                equicord.storage.set("body",options.body);
+                equicord.gateway.on("test:action", action => options.onAction(action));
+                return {native:true, update: next => equicord.storage.set("body",next.body), close(){}};
+            }}}
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    rig.after("READY", "{}");
+    rig.pump();
+    for (plugin, enabled, button) in [
+        ("TestLive", true, "Continue"),
+        ("TestRestart", true, "Restart"),
+        ("TestRestart", false, "Continue"),
+        ("TestRestart", true, "Restart"),
+    ] {
+        let path = format!("plugins.{plugin}.enabled");
+        settings_model::set(&path, enabled);
+        rig.engine.handle(Task::Setting(path));
+        rig.pump();
+        assert_eq!(rig.storage(name)["body"]["children"][2]["children"][1]["label"], button);
+    }
+    rig.after("test:action", r#""continue""#);
+    rig.pump();
+    assert!(rig.storage(name)["restarted"].is_null());
+    rig.after("test:action", r#""restart""#);
+    rig.pump();
+    assert_eq!(rig.storage(name)["restarted"], true);
+    assert_eq!(crate::api::datastore::get(None, key).unwrap()["TestRestart"], json!([]));
+    rig.disable(name);
+    for plugin in ["TestRestart", "TestLive"] {
+        settings_model::remove(&format!("plugins.{plugin}.enabled"));
+    }
+}
+
+#[test]
 fn new_plugins_manager_tracks_disabled_plugins_and_setting_keys() {
     use crate::api::datastore;
     use crate::components::plugin_modal::OPENED;
