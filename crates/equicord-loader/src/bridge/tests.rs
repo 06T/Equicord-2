@@ -8505,6 +8505,39 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
 }
 
 #[test]
+fn in_role_lists_each_known_role_mentioned_in_a_message_once() {
+    use crate::api::state;
+    let mut rig = Rig::new();
+    state::reset();
+    rig.builtin("InRole");
+    rig.after("GUILD_CREATE", r#"{"id":"10","roles":[{"id":"30","name":"Team"},{"id":"40","name":"Mods"}],"members":[{"user":{"id":"77","username":"Mia"},"roles":["40"]}]}"#);
+    state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"channel_id":"11","id":"20","content":"<@&30> <@&50> <@&40> <@&30>"}"#,
+    );
+    let menu = json!({"navId":"message","navIds":["message"],"guildId":"10","channelId":"11","messageId":"20","children":[]});
+    let Some(Verdict::Replace(rows)) = rig.before(
+        crate::plugin_api::context_menu::PATCH_EVENT,
+        &menu.to_string(),
+    ) else {
+        panic!("expected a role submenu");
+    };
+    assert_eq!(rows.matches("@Team").count(), 1);
+    assert_eq!(rows.matches("@Mods").count(), 1);
+    assert!(!rows.contains("vc-view-inrole-50"));
+    rig.click(
+        "context_menu",
+        "InRole",
+        "vc-view-inrole-40",
+        json!({"target":"message","guildId":"10","channelId":"11","messageId":"20"}),
+    );
+    let body = crate::components::plugin_modal::OPENED.lock().unwrap().pop().unwrap();
+    assert_eq!(body["children"][0]["children"][1]["name"], "Mia");
+    rig.disable("InRole");
+    state::reset();
+}
+
+#[test]
 fn message_fetch_timer_in_role_save_favorite_gifs_and_song_link() {
     let mut rig = Rig::new();
     static TOASTS: Mutex<Vec<String>> = Mutex::new(Vec::new());

@@ -155,12 +155,18 @@ const messageContextMenuPatch: NavContextMenuPatchCallback = (children, { channe
     const roleMatches = typeof content === "string" ? Array.from(content.matchAll(/<@&(\d+)>/g)) : [];
     if (!roleMatches.length) return;
     const roles = getRolesMap(resolvedGuildId);
-    const matchedRoleId = roleMatches.map(m => m[1]).find(id => roles.has(id));
-    if (!matchedRoleId) return;
+    const ids = [...new Set(roleMatches.map(m => m[1]).filter(id => roles.has(id)))];
+    if (!ids.length) return;
     children.push({
         id: "vc-view-inrole",
         label: "View Members in Role",
-        onClick: () => showRoleMembers(resolvedGuildId, matchedRoleId),
+        icon: "icons/CircleInformation.svg",
+        onClick: ids.length === 1 ? () => showRoleMembers(resolvedGuildId, ids[0]) : undefined,
+        children: ids.length === 1 ? undefined : ids.map(id => ({
+            id: "vc-view-inrole-" + id,
+            label: "@" + roles.get(id),
+            onClick: () => showRoleMembers(resolvedGuildId, id),
+        })),
     });
 };
 
