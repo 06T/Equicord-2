@@ -54,6 +54,7 @@ pub mod crash_handler;
 #[cfg(windows)]
 pub mod ctrl_q;
 pub mod custom_folder_icons;
+pub mod custom_idle;
 pub mod custom_user_colors;
 pub mod declared;
 #[cfg(all(windows, target_arch = "x86_64"))]

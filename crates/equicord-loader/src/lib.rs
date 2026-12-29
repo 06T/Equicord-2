@@ -246,6 +246,7 @@ fn on_attach() {
         #[cfg(windows)]
         status.push(patches::text_gamma::install(host));
         status.push(patches::disable_call_idle::install(host));
+        status.push(patches::custom_idle::install(host));
         status.push(patches::vc_double_click::install(host));
         status.push(patches::unlimited_accounts::install(host));
         status.push(patches::bypass_pin_prompt::install(host));

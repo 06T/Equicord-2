@@ -940,6 +940,7 @@ declare namespace Equicord {
         setEditUserImages?(images: Record<string, { avatar?: string; decoration?: string }> | null): boolean;
         setMemberDecorations?(decorations: Record<string, string | null> | null): boolean;
         hasNativeChannelTabs?(): boolean;
+        hasNativeIdleTimeout?(): boolean;
         setCopyFileContents?(enabled: boolean): boolean;
         setCursorBuddyOffset?(x: number, y: number): boolean;
         hasClipExperiments?(): boolean;

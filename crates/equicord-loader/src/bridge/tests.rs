@@ -16248,6 +16248,31 @@ fn custom_idle_retimes_pending_idle_and_cancels_it_when_disabled() {
 }
 
 #[test]
+fn custom_idle_leaves_native_timing_and_afk_flags_alone() {
+    let mut rig = Rig::new();
+    let plugin = "CustomIdle";
+    let key = "plugins.CustomIdle.idleTimeout";
+    settings_model::put(key, json!(15));
+    plugins::natives::register("hasNativeIdleTimeout", |_| Ok(Value::Bool(true)));
+    rig.builtin(plugin);
+    plugins::natives::register("hasNativeIdleTimeout", |_| Ok(Value::Bool(false)));
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+        - 1_000;
+    for afk in [true, false] {
+        let frame = json!({"op":3,"name":"PRESENCE_UPDATE","d":{"status":"idle","afk":afk,"since":since}});
+        let Some(Verdict::Replace(data)) = rig.before("equicord:out:PRESENCE_UPDATE", &frame.to_string()) else {
+            panic!("missing native idle frame")
+        };
+        assert_eq!(serde_json::from_str::<Value>(&data).unwrap(), frame);
+    }
+    settings_model::remove(key);
+    rig.disable(plugin);
+}
+
+#[test]
 fn custom_idle_disabled_preserves_manual_status_and_phone_notifications() {
     let mut rig = Rig::new();
     settings_model::put("plugins.CustomIdle.idleTimeout", json!(0));
