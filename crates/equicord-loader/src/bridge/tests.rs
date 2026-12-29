@@ -15969,6 +15969,7 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
         Ok(Value::Bool(true))
     });
     crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-stream","type":3}"#);
+    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-moved","type":3}"#);
     settings_model::set("plugins.InstantScreenshare.autoMute", true);
     rig.builtin("InstantScreenshare");
     rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"unknown"}"#);
@@ -15978,6 +15979,7 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
             json!({"user_id":"100","channel_id":"vc-stream","self_mute":already_muted,"self_deaf":false}).to_string();
         rig.after("VOICE_STATE_UPDATE", &join);
         rig.after("VOICE_STATE_UPDATE", &join);
+        rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"vc-moved"}"#);
         assert!(crate::api::gateway::drain_queued_sends().is_empty());
         assert_eq!(std::mem::take(&mut *PICKERS.lock().unwrap()), ["vc-stream"]);
         rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);

@@ -62,7 +62,7 @@ function requestStream(channelId: string, join?: Record<string, any>): void {
             if (!voice || !VoiceActions.toggleSelfMute()) return;
         }
     }
-    requestedStream = openGoLive(channelId);
+    if (openGoLive(channelId)) requestedStream = true;
 }
 
 function handleShortcut(event: KeyboardEvent) {
@@ -123,6 +123,7 @@ definePlugin({
             const me = UserStore.getCurrentUser();
             if (me?.id && typeof data?.stream_key === "string" && data.stream_key.endsWith(`:${me.id}`)) {
                 streamKey = data.stream_key;
+                requestedStream = true;
             }
         },
         STREAM_DELETE(data: Record<string, any>) {
@@ -150,10 +151,9 @@ definePlugin({
                 return;
             }
             if (data.self_stream === false && streamKey?.endsWith(`:${channelId}:${me.id}`)) streamKey = null;
-            if (channelId === lastChannelId && requestedStream) return;
             lastChannelId = channelId;
 
-            if (!settings.store.instantScreenshare || !settings.store.toolboxManagement || streamKey) return;
+            if (requestedStream || !settings.store.instantScreenshare || !settings.store.toolboxManagement || streamKey) return;
             requestStream(channelId, data);
         },
     },
