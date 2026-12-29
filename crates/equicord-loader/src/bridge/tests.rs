@@ -20490,13 +20490,22 @@ fn decor_previews_the_selected_frame_on_the_avatar_without_applying_it() {
         &[
             r#"
             let modal;
-            equicord.gateway.on("test:try", data => modal.onAction("try:" + data.hash));
+            equicord.gateway.on("test:try", data => {
+                modal.onAction("try:" + data.hash);
+                equicord.storage.set("copies", []);
+                modal.onAction("copy-hash");
+                modal.onAction("copy-preset");
+            });
             ((equicord, fetch) => {
             "#,
             code,
             r#"
             })({...equicord,
                 native: {...equicord.native, setMemberDecorations() {}, openExternal() {}},
+                native: {...equicord.native, showToast() {}, copyToClipboard(value) {
+                    equicord.storage.set("copies", [...equicord.storage.get("copies"), value]);
+                    return true;
+                }},
                 stores: {...equicord.stores, me: () => ({id:"42",username:"Test",avatar:"face"})},
                 dataStore: {...equicord.dataStore, get: async () => ({state:{tokens:{"42":"fixture"}}})},
                 ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
@@ -20533,11 +20542,17 @@ fn decor_previews_the_selected_frame_on_the_avatar_without_applying_it() {
         );
         if hash == "none" {
             assert!(frame[0]["decorationSrc"].is_null());
+            assert_eq!(data["copies"], json!([]));
+            assert!(!data["preview"].to_string().contains("decor-copy-"));
         } else {
             assert_eq!(frame[0]["decorationSrc"], "https://example.org/assets/a_leaves.png");
+            assert_eq!(data["copies"], json!(["leaves", "1"]));
+            assert!(data["preview"].to_string().contains("decor-copy-hash"));
+            assert!(data["preview"].to_string().contains("decor-copy-preset"));
         }
         assert!(data["write"].is_null());
     }
+    settings_model::remove("plugins.Decor.enabled");
 }
 
 #[test]

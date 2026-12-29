@@ -208,6 +208,11 @@ function openDecorOAuth(): void {
     openExternal?.(url);
 }
 
+function currentPreset(current: Decoration) {
+    return presets.find(p => p.id === current.presetId)
+        ?? presets.find(p => p.decorations?.some(d => d.hash === current.hash));
+}
+
 function openChangeDecorationModal(): void {
     let trying: Decoration | null | undefined;
     void fetchOwnDecorations().then(() => modal.update({ body: render() }));
@@ -235,7 +240,7 @@ function openChangeDecorationModal(): void {
         const current = trying !== undefined ? trying : selectedDecoration;
         const presetHashes = new Set(presets.flatMap(p => (p.decorations ?? []).map(d => d.hash)));
         const own = ownDecorations.filter(d => !presetHashes.has(d.hash));
-        const activePreset = presets.find(p => p.id === current?.presetId);
+        const activePreset = current && currentPreset(current);
         const author = current?.authorId ? UserStore.getUser(current.authorId) : undefined;
         const me = UserStore.getCurrentUser();
         const avatar = me?.id ? avatarUrlFor(me.id, me) : undefined;
@@ -296,6 +301,7 @@ function openChangeDecorationModal(): void {
                         ...(activePreset ? [{ type: "heading" as const, title: `Part of the ${activePreset.name} Preset` }] : []),
                         ...(current?.alt ? [{ type: "text" as const, text: current.alt, weight: 600 }] : []),
                         ...(current?.authorId ? [{ type: "text" as const, text: `Created by @${author?.global_name || author?.username || current.authorId}` }] : []),
+                        ...(current ? [{ type: "button" as const, id: "decor-copy-hash", label: "Copy Decoration Hash", action: "copy-hash" }] : []),
                         ...(activePreset ? [{ type: "button" as const, id: "decor-copy-preset", label: "Copy Preset ID", action: "copy-preset" }] : []),
                     ],
                 },
@@ -321,11 +327,13 @@ function openChangeDecorationModal(): void {
                 if (dec === undefined || dec?.reviewed === false) return;
                 trying = dec;
                 modal.update({ body: render(), footer: footer() });
-            } else if (action === "copy-preset") {
-                const preset = presets.find(p => p.id === (trying !== undefined ? trying : selectedDecoration)?.presetId);
-                if (!preset) return;
-                copyToClipboard?.(preset.id);
-                showToast?.("Copied to clipboard!", "success");
+            } else if (action === "copy-hash" || action === "copy-preset") {
+                const current = trying !== undefined ? trying : selectedDecoration;
+                if (!current) return;
+                const value = action === "copy-hash" ? current.hash : currentPreset(current)?.id;
+                if (!value) return;
+                if (copyToClipboard?.(value)) showToast?.("Copied to clipboard!", "success");
+                else showToast?.("Could not copy to clipboard", "danger");
             } else if (action === "discord-server") {
                 openExternal?.(`https://discord.gg/${INVITE_KEY}`);
             } else if (action === "logout") {
