@@ -34,6 +34,8 @@ pub mod bypass_pin_prompt;
 pub mod channel_badges;
 #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub mod channel_tabs;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod character_counter;
 pub mod cleaner_channel_groups;
 pub mod clickable_roles;
 pub mod color_sighted;

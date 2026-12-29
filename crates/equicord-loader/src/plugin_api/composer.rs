@@ -284,31 +284,45 @@ fn locate_edits(image: &Image, text: usize) -> Result<Edits, String> {
 ///
 /// `pane` is the ChatPaneView and `cx` its Context the composer builder was called with, on the main thread.
 #[cfg(target_arch = "x86_64")]
-pub(crate) unsafe fn remember(pane: usize, channel: u64, cx: usize) {
-    let Some(fields) = FIELDS.get() else { return };
-    if channel == 0 {
-        return;
-    }
+unsafe fn editor(pane: usize, cx: &usize) -> Option<([u64; 4], &[u8], [usize; 2])> {
+    let fields = FIELDS.get()?;
     // SAFETY: the caller's promise. The lookup takes the App's entity map and the two halves of the editor's id,
     // and returns null for a released or leased entity. The text is a String at the located offset, checked before
     // it is read, and the editor is not changed while it is drawn.
-    let (handle, bytes, selection) = unsafe {
-        let app = (cx as *const usize).read();
+    unsafe {
+        let app = *cx;
         let handle = ((pane + fields.editor) as *const [u64; 4]).read_unaligned();
         let state = editor_state(fields, app, handle[0]);
         if state.is_null() {
-            return;
+            return None;
         }
         let [pointer, len] = (state.add(fields.text) as *const [usize; 2]).read_unaligned();
         if len > TEXT_LIMIT || pointer == 0 {
-            return;
+            return None;
         }
         let selection = EDITS
             .get()
             .map(|edits| (state.add(edits.selection) as *const [usize; 2]).read_unaligned())
             .filter(|[start, end]| start < end && *end <= len)
             .unwrap_or_default();
-        (handle, std::slice::from_raw_parts(pointer as *const u8, len), selection)
+        Some((handle, std::slice::from_raw_parts(pointer as *const u8, len), selection))
+    }
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) unsafe fn counts(pane: usize, cx: usize) -> Option<(usize, usize)> {
+    let (_, bytes, selection) = unsafe { editor(pane, &*(cx as *const usize)) }?;
+    let text = std::str::from_utf8(bytes).ok()?;
+    Some((text.encode_utf16().count(), selection_length(text, selection)))
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(crate) unsafe fn remember(pane: usize, channel: u64, cx: usize) {
+    if channel == 0 {
+        return;
+    }
+    let Some((handle, bytes, selection)) = (unsafe { editor(pane, &*(cx as *const usize)) }) else {
+        return;
     };
     let previous = {
         let mut panes = PANES.lock().unwrap_or_else(|error| error.into_inner());

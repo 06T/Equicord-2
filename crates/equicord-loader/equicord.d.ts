@@ -846,6 +846,7 @@ declare namespace Equicord {
         anonymisedUploads?(): boolean[];
         mediaHoverBlur?(): boolean;
         setChannelBadges?(badges: Record<string, { text: string; color: string; }> | null, single?: boolean): boolean;
+        setCharacterCounter?(colorEffects: boolean | null): boolean;
         /** Whether your camera is on, null before Phoenix has a voice client. */
         selfVideo?(): boolean | null;
         /** Turns your camera on or off the way Phoenix's Toggle Camera keybind does. False when it can't. */

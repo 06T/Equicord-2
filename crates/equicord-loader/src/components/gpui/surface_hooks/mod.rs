@@ -13,6 +13,7 @@ mod header_cache;
 mod locate;
 mod panel_mount;
 mod sidebar_width_probe;
+pub(super) use sidebar_width_probe::schedule_motion_frame;
 pub(super) mod surface_focus;
 pub(super) mod surface_input;
 mod surface_mouse_event;
@@ -718,7 +719,12 @@ unsafe extern "C-unwind" fn prepaint(
                     if let Some((element, surface)) = mount {
                         focus_scope = surface_refs::enter_focus_surface(element, surface);
                     }
-                    let target = mount.or_else(|| composer.then(surface_refs::composer_focus_root));
+                    let target = mount
+                        .or_else(|| composer.then(surface_refs::composer_focus_root))
+                        .or_else(|| {
+                            (name == "composer-field" && crate::patches::character_counter::enabled())
+                                .then_some((u64::MAX - 1, "composerField"))
+                        });
                     targets = surface_refs::enter_target(window, inter as usize, name, key, bounds, target);
                 });
             }

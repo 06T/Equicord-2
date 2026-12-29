@@ -1208,6 +1208,9 @@ extern "C-unwind" fn compose(out: usize, pane: usize, channel: u64, a: usize, b:
     // SAFETY: set before the entry is patched.
     let original: Compose = unsafe { std::mem::transmute(COMPOSER_TRAMP.load(Ordering::Acquire)) };
     let previous_cx = COMPOSER_CX.swap(c, Ordering::Relaxed);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    // SAFETY: the same pane and Context as remember, borrowed only during this render.
+    let _counter = unsafe { crate::patches::character_counter::begin(pane, c) };
     let built = original(out, pane, channel, a, b, c);
     COMPOSER_CX.store(previous_cx, Ordering::Relaxed);
     native::ELEMENTS.set(previous);
@@ -1338,6 +1341,10 @@ pub fn install(image: &Image) -> String {
         return format!("chat_bar: {err}");
     }
     std::mem::forget(hook);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if let Err(err) = crate::patches::character_counter::install(image, row.render) {
+        crate::log(&format!("CharacterCounter: {err}"));
+    }
     if let Err(err) = crate::patches::better_upload_button::install_menu(image, row.render) {
         crate::log(&format!("BetterUploadButton: {err}"));
     }
@@ -1444,6 +1451,12 @@ mod tests {
             pins.address("attach_row", attach);
             pins.address("action_row", row.site);
             pins.address("append", row.append);
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            if variable == "EQUICORD_TEST_PE" {
+                let counter = crate::patches::character_counter::locate(&image, row.render).unwrap();
+                pins.address("counter", counter.render.0);
+                pins.address("counter_measure", counter.measure.0);
+            }
             if let Some(layout) = row.children {
                 pins.pin("children_offset", crate::utils::pins::Offset(layout.field));
                 pins.address("send_vtable", layout.send);
