@@ -21315,11 +21315,12 @@ fn quick_reply_navigates_eligible_messages_and_only_edits_our_own() {
         "QuickReply",
         &[
             r#"
-        let active;
+        let active, guild;
         const messages = ["Me","Other","Blocked","Ignored","Ephemeral"].map((username,i) => ({
             id:String(i+1), author:{username,id:String(i+11)}, type:0, content:username, flags:i===4?64:0
         }));
         equicord.gateway.on("test:action", ({action,value}) => active?.onAction(action,value));
+        equicord.gateway.on("test:guild", () => { guild = "20"; });
         ((equicord) => {
         "#,
             code,
@@ -21327,7 +21328,8 @@ fn quick_reply_navigates_eligible_messages_and_only_edits_our_own() {
         })({
             ...equicord,
             native:{...equicord.native,getDebugInfo: () => ({os:"windows"})},
-            stores:{...equicord.stores,activeChannelId:() => "100",channel:() => ({type:1}),
+            stores:{...equicord.stores,activeChannelId:() => "100",channel:() => guild ? {type:0,guild_id:guild} : {type:1},
+                guild:() => ({id:guild,owner_id:"11",members:[{user_id:"12",roles:["123456789012345678"]}]}),
                 me:() => ({id:"11"}), messages:() => messages, message:(_,id) => messages.find(m => m.id===id),
                 relationship:id => ({type:id==="13"?2:0,user_ignored:id==="14"})},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(options) {
@@ -21371,6 +21373,23 @@ fn quick_reply_navigates_eligible_messages_and_only_edits_our_own() {
     rig.before("equicord:keydown", up);
     rig.after("MESSAGE_DELETE", r#"{"id":"2"}"#);
     assert_eq!(rig.storage("QuickReply")["title"], "closed");
+    settings_model::put("plugins.QuickReply.shouldMention", json!(2));
+    settings_model::set("plugins.NoReplyMention.enabled", true);
+    settings_model::put("plugins.NoReplyMention.roleList", json!("123456789012345678"));
+    settings_model::put("plugins.NoReplyMention.shouldPingListed", json!(false));
+    rig.after("test:guild", "{}");
+    rig.before("equicord:keydown", up);
+    rig.after("test:action", r#"{"action":"draft","value":"role exception"}"#);
+    rig.after("test:action", r#"{"action":"submit"}"#);
+    let saved = rig.storage("QuickReply");
+    assert_eq!(saved["reply"]["body"]["content"], "role exception");
+    assert_eq!(saved["reply"]["body"]["allowed_mentions"]["replied_user"], false);
+    rig.before("equicord:keydown", up);
+    rig.after("MESSAGE_DELETE_BULK", r#"{"channel_id":"100","ids":["1","2"]}"#);
+    assert_eq!(rig.storage("QuickReply")["title"], "closed");
+    settings_model::remove("plugins.NoReplyMention.roleList");
+    settings_model::remove("plugins.NoReplyMention.shouldPingListed");
+    settings_model::remove("plugins.NoReplyMention.enabled");
     settings_model::remove("plugins.QuickReply.shouldMention");
 }
 
