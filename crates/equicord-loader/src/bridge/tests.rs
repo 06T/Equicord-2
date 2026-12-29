@@ -11806,6 +11806,36 @@ fn copy_emoji_markdown_resolves_only_unambiguous_custom_selections() {
             assert_eq!(rig.storage(plugin)["copied"], markdown);
         }
     }
+    let id = "vc-copy-emoji-markdown";
+    for (emoji, expected) in [
+        ("11", Some("<a:Cat:11>")),
+        ("33", Some("<:Same:33>")),
+        ("99", None),
+    ] {
+        let context = json!({
+            "navId":"image-context","channelId":"10","messageId":"20","emojiId":emoji,
+            "rows":[{"owner":plugin,"target":"image-context","id":id}],"answers":{}
+        });
+        let Some(Verdict::Replace(data)) = rig.before(
+            crate::plugin_api::context_menu::OPEN_EVENT,
+            &context.to_string(),
+        ) else {
+            panic!("no image menu");
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&data).unwrap()["answers"][plugin][id].is_object(),
+            expected.is_some()
+        );
+        if let Some(markdown) = expected {
+            rig.click(
+                "context_menu",
+                plugin,
+                id,
+                json!({"target":"image-context","channelId":"10","messageId":"20","emojiId":emoji}),
+            );
+            assert_eq!(rig.storage(plugin)["copied"], markdown);
+        }
+    }
     rig.disable(plugin);
     crate::api::state::reset();
 }
