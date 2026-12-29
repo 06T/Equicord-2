@@ -16,13 +16,16 @@ const settings = definePluginSettings({
 });
 
 let selection = 0;
+let selectionChannel: string | null = null;
 
 function refreshCounter() {
-    syncCounter(SelectedChannelStore.getChannelId(), undefined, selection);
+    const channelId = SelectedChannelStore.getChannelId();
+    syncCounter(channelId, undefined, channelId === selectionChannel ? selection : 0);
 }
 
 function syncCounter(channelId = SelectedChannelStore.getChannelId(), length?: number, selected = 0) {
     length ??= channelId ? DraftStore.getDraft(channelId, DraftType.ChannelMessage).length : 0;
+    selectionChannel = channelId;
     selection = Math.min(selected, length);
     if (!length) {
         removeChatBarButton(BUTTON_ID);
@@ -58,11 +61,14 @@ definePlugin({
     },
 
     gateway: {
+        READY() {
+            syncCounter();
+        },
         "equicord:draft-change": updateCounter,
         "equicord:draft-selection": updateCounter,
         USER_UPDATE: refreshCounter,
         "equicord:channel-select"({ channelId }: { channelId: string; }) {
-            syncCounter(channelId);
+            syncCounter(channelId, undefined, channelId === selectionChannel ? selection : 0);
         },
     },
 });

@@ -27417,6 +27417,7 @@ fn channel_badges_read_the_current_thread_state() {
 fn character_counter_keeps_selection_on_refresh_and_clears_it_on_switch() {
     use crate::plugin_api::extensions;
     let mut rig = Rig::new();
+    crate::api::state::reset();
     plugins::natives::register("getDraft", |_| Ok(json!("a🔥")));
     extensions::record_active_channel(300000000000000001);
     rig.builtin("CharacterCounter");
@@ -27435,9 +27436,26 @@ fn character_counter_keeps_selection_on_refresh_and_clears_it_on_switch() {
     assert_eq!(text(), "2/3/2000");
     rig.after("USER_UPDATE", "{}");
     assert_eq!(text(), "2/3/2000");
+    rig.after(
+        "equicord:channel-select",
+        r#"{"channelId":"300000000000000001"}"#,
+    );
+    assert_eq!(text(), "2/3/2000");
+    extensions::record_active_channel(300000000000000002);
+    rig.after("USER_UPDATE", "{}");
+    assert_eq!(text(), "3/2000");
+    crate::api::state::ingest("READY", r#"{"user":{"id":"101","premium_type":2}}"#);
+    rig.after("READY", r#"{"user":{"id":"101","premium_type":2}}"#);
+    assert_eq!(text(), "3/4000");
+    crate::api::state::reset();
     rig.after("equicord:channel-select", r#"{"channelId":"456"}"#);
     assert_eq!(text(), "3/2000");
     rig.disable("CharacterCounter");
+    assert!(
+        !extensions::visible_for_slot("chat_button")
+            .iter()
+            .any(|entry| entry.owner == "CharacterCounter")
+    );
     extensions::clear_active_channel();
 }
 
