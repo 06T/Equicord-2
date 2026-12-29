@@ -23680,6 +23680,15 @@ fn better_backreading_selects_the_opening_mode_and_limits_only_history_requests(
         };
         assert_eq!(actual["url"], expected);
     }
+    for (count, expected) in [("25", 30), ("74.5", 75), ("105", 100), ("bad", 50)] {
+        settings_model::put("plugins.BetterBackreading.messageCount", json!(count));
+        let payload = json!({"method":"GET","url":"/channels/100/messages?limit=40","body":null});
+        let Some(Verdict::Replace(text)) = rig.before("equicord:rest-before", &payload.to_string()) else {
+            panic!("missing history limit for {count}");
+        };
+        let actual: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(actual["url"], format!("/channels/100/messages?limit={expected}"));
+    }
     rig.disable(plugin);
     for key in [
         "addChatbarButton",
