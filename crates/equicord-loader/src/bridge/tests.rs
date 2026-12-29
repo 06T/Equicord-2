@@ -5668,7 +5668,9 @@ fn keyword_notify_matches_entries_injects_mention_and_manages_ui() {
     let parsed: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["mentions"][0]["id"], "100");
 
-    let tree = rig.render_ui("KeywordNotify", "keywords").expect("keywords UI");
+    let tree = rig
+        .render_ui("KeywordNotify", "keywords")
+        .expect("keywords UI");
     assert_valid_ui_node(&tree, "KeywordNotify.keywords");
     assert!(tree.to_string().contains("Recent Matches (1)"), "{tree}");
     rig.ui_action("KeywordNotify", "keywords", "jumpLog:k1", None);
@@ -5692,18 +5694,53 @@ fn keyword_notify_matches_entries_injects_mention_and_manages_ui() {
     }));
     assert!(!recent.to_string().contains("Phoenix build 01"));
     rig.ui_action("KeywordNotify", "keywords", "older", None);
-    let older = rig.render_ui("KeywordNotify", "keywords").unwrap().to_string();
+    let older = rig
+        .render_ui("KeywordNotify", "keywords")
+        .unwrap()
+        .to_string();
     assert!(older.contains("Phoenix build 01"));
     assert!(!older.contains("Phoenix build 10"));
     rig.ui_action("KeywordNotify", "keywords", "deleteLog:m1", None);
-    let remaining = rig.render_ui("KeywordNotify", "keywords").unwrap().to_string();
+    let remaining = rig
+        .render_ui("KeywordNotify", "keywords")
+        .unwrap()
+        .to_string();
     assert!(remaining.contains("Phoenix build 10"));
     assert!(!remaining.contains("kw-older"));
 
     rig.ui_action("KeywordNotify", "keywords", "clearLog", None);
-    let cleared = rig.render_ui("KeywordNotify", "keywords").expect("cleared UI");
+    let cleared = rig
+        .render_ui("KeywordNotify", "keywords")
+        .expect("cleared UI");
     assert!(!cleared.to_string().contains("Recent Matches"), "{cleared}");
 
+    crate::api::state::reset();
+    for (id, channel, author) in [("1", "11", "200"), ("2", "11", "100"), ("3", "12", "200")] {
+        crate::api::state::ingest(
+            "MESSAGE_CREATE",
+            &json!({
+                "id":id,"channel_id":channel,"author":{"id":author,"username":"dev"},
+                "embeds":[{"title":"Phoenix archive"}],"mentions":[{"id":"300"}]
+            })
+            .to_string(),
+        );
+    }
+    for _ in 0..2 {
+        rig.after("equicord:messages-loaded", r#"{"channelId":"11"}"#);
+    }
+    let matches = rig.storage("KeywordNotify")["keywordLog"].clone();
+    assert_eq!(matches.as_array().unwrap().len(), 1);
+    assert_eq!(matches[0]["id"], "1");
+    assert_eq!(matches[0]["content"], "Phoenix archive");
+    assert_eq!(
+        crate::api::state::query("message", "11", "1")["mentions"],
+        json!([{"id":"300"},{"id":"100"}])
+    );
+    assert_eq!(
+        crate::api::state::query("message", "12", "3")["mentions"],
+        json!([{"id":"300"}])
+    );
+    crate::api::state::reset();
     plugins::unregister("KeywordNotify");
 }
 
