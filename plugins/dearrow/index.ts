@@ -5,8 +5,6 @@ import { MessageStore } from "@api/Stores";
 import { Devs } from "@utils/constants";
 import definePlugin, { OptionType } from "@utils/types";
 
-const embedUrlRe = /(?:youtube(?:-nocookie)?\.com\/(?:embed\/|shorts\/|watch\?(?:[^#]*&)?v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/;
-
 interface Branding {
     title?: string;
     thumb?: string;
@@ -59,9 +57,19 @@ const settings = definePluginSettings({
 
 function extractVideoId(embed: Record<string, any>): string | null {
     if (!embed || embed.provider?.name !== "YouTube") return null;
-    const src = embed.video?.url ?? embed.url;
-    if (typeof src !== "string") return null;
-    return embedUrlRe.exec(src)?.[1] ?? null;
+    for (const src of [embed.video?.url, embed.url]) {
+        if (typeof src !== "string") continue;
+        const url = URL.parse(src);
+        if (!url || !["http:", "https:"].includes(url.protocol)) continue;
+        let id: string | null | undefined;
+        if (url.hostname === "youtu.be") id = url.pathname.slice(1).replace(/\/$/, "");
+        else if (/(^|\.)youtube(?:-nocookie)?\.com$/.test(url.hostname)) {
+            id = url.pathname === "/watch" ? url.searchParams.get("v")
+                : /^\/(?:embed|shorts|live)\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+        }
+        if (id && /^[\w-]{11}$/.test(id)) return id;
+    }
+    return null;
 }
 
 function applyBranding(embed: Record<string, any>, branding: Branding, state: SavedEmbedState): boolean {

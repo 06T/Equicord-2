@@ -7169,6 +7169,31 @@ fn dearrow_restores_the_latest_embed_without_reverting_unrelated_fields() {
     });
     rig.before("MESSAGE_CREATE", &json!({"embeds":[video]}).to_string());
     rig.pump();
+    for (url, matched) in [
+        (
+            "https://www.youtube-nocookie.com/embed/12345678901?start=1",
+            true,
+        ),
+        ("https://youtube.com/live/12345678901", true),
+        ("https://m.youtube.com/watch?list=abc&v=12345678901", true),
+        ("https://youtube.com/shorts/12345678901", true),
+        ("https://notyoutube.com/embed/12345678901", false),
+        ("https://youtu.be/123456789012", false),
+        (
+            "https://example.org/?link=https://youtu.be/12345678901",
+            false,
+        ),
+    ] {
+        let mut target = video.clone();
+        target["video"] = json!({"url":"https://example.org/player"});
+        target["url"] = json!(url);
+        let response = rig.before("MESSAGE_CREATE", &json!({"embeds":[target]}).to_string());
+        assert_eq!(
+            matches!(response,Some(Verdict::Replace(ref data)) if data.contains("Clean")),
+            matched,
+            "{url}"
+        );
+    }
     let key = "plugins.Dearrow.replaceElements";
     for mode in 0..3 {
         settings_model::put(key, json!(mode));
