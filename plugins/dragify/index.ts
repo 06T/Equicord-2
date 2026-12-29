@@ -74,11 +74,21 @@ let removeSurface: (() => void) | undefined;
 
 function sourceAt(path: Equicord.SurfaceElement[], x: number, y: number): Source | undefined {
     for (const node of path) {
-        const { nativeId: kind, nativeKey: id } = node;
+        const { nativeId, nativeKey: id } = node;
+        const kind = nativeId === "dm-wrap" || nativeId === "dm-row-frame" ? "ch" : nativeId;
         if (!id || !/^\d{16,20}$/.test(id) || (kind !== "ch" && kind !== "member" && kind !== "guild")) continue;
         const rect = node.getBoundingClientRect();
         if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue;
-        if (kind === "ch" && !ChannelStore.getChannel(id)) continue;
+        if (kind === "ch") {
+            const channel = ChannelStore.getChannel(id);
+            if (!channel) continue;
+            if (channel.type === 1) {
+                const recipient = channel.recipients?.[0];
+                const userId = recipient?.id ?? recipient ?? channel.recipient_ids?.[0];
+                if (typeof userId !== "string" || !/^\d{16,20}$/.test(userId)) continue;
+                return { kind: "member", id: userId };
+            }
+        }
         if (kind === "member" && !UserStore.getUser(id)) continue;
         if (kind === "guild" && !GuildStore.getGuild(id)) continue;
         return { kind, id };
@@ -99,7 +109,7 @@ definePlugin({
                 if (event.button !== 0 || !channel || event.defaultPrevented) return;
                 const { clientX: x, clientY: y } = event;
                 const path = event.composedPath();
-                if (path.some(node => ["member-list", "channel-list-box", "rail"].includes(node.nativeId ?? ""))) {
+                if (path.some(node => ["member-list", "channel-list-box", "rail", "dm-wrap", "dm-row-frame"].includes(node.nativeId ?? ""))) {
                     drag = { x, y, channel, source: sourceAt(path, x, y) };
                 }
             },
@@ -137,7 +147,9 @@ definePlugin({
                 return;
             }
             if (kind === "ch") {
-                const guild = ChannelStore.getChannel(id)?.guild_id;
+                const channel = ChannelStore.getChannel(id);
+                if (!channel) return;
+                const guild = channel.guild_id;
                 insertTextIntoChatInputBox(!guild || settings.store.channelOutput === "link"
                     ? `https://discord.com/channels/${guild || "@me"}/${id}`
                     : `<#${id}>`);

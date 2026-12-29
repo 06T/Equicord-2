@@ -19595,7 +19595,7 @@ fn dragify_inserts_only_on_a_drop_in_the_same_chat() {
             stores: {
                 ...equicord.stores,
                 activeChannelId: () => equicord.storage.get("channel") || "123",
-                channel: id => ({ id, guild_id: "123" }),
+                channel: id => equicord.storage.get("source") || { id, guild_id: "123" },
                 me: () => ({id:"me"}),
                 guild: id => ({id, owner_id:"me", system_channel_id:"category", rules_channel_id:"rules"}),
                 channels: () => [
@@ -19618,9 +19618,10 @@ fn dragify_inserts_only_on_a_drop_in_the_same_chat() {
                 addSurfacePropsProvider(_, get) {
                     const {onMouseDownCapture, onMouseMoveCapture} = get();
                     const rect = () => ({left:0,top:0,right:200,bottom:200});
-                    equicord.gateway.on("test-drag", ({kind}) => {
+                    equicord.gateway.on("test-drag", ({kind, source}) => {
+                        equicord.storage.set("source", source ?? null);
                         const row = {nativeId:kind, nativeKey:"123456789012345678", getBoundingClientRect:rect};
-                        onMouseDownCapture({button:0, clientX:5, clientY:5, composedPath:()=>[row,{nativeId:"member-list"}]});
+                        onMouseDownCapture({button:0, clientX:5, clientY:5, composedPath:()=>kind.startsWith("dm-") ? [row] : [row,{nativeId:"member-list"}]});
                         onMouseMoveCapture({buttons:1,composedPath:()=>[{nativeId:"composer-area", getBoundingClientRect:rect}]});
                     });
                     equicord.gateway.on("test-switch", () => equicord.storage.set("channel","456"));
@@ -19631,21 +19632,71 @@ fn dragify_inserts_only_on_a_drop_in_the_same_chat() {
     ].concat());
     rig.pump();
     rig.after("test-drag", r#"{"kind":"member"}"#);
-    rig.after("equicord:mouseup", r#"{"button":0,"clientX":300,"clientY":15}"#);
+    rig.after(
+        "equicord:mouseup",
+        r#"{"button":0,"clientX":300,"clientY":15}"#,
+    );
     assert!(rig.storage("Dragify")["inserted"].is_null());
+    for (source, expected) in [
+        (
+            json!({"type":1,"recipients":[{"id":"848339671629299742"}]}),
+            "<@848339671629299742>",
+        ),
+        (
+            json!({"type":3,"recipients":["848339671629299742"]}),
+            "https://discord.com/channels/@me/123456789012345678",
+        ),
+    ] {
+        rig.after(
+            "test-drag",
+            &json!({"kind":"dm-row-frame", "source":source}).to_string(),
+        );
+        rig.after(
+            "equicord:mouseup",
+            r#"{"button":0,"clientX":80,"clientY":15}"#,
+        );
+        assert_eq!(rig.storage("Dragify")["inserted"], expected);
+    }
+    settings_model::put("plugins.Dragify.userOutput", json!("id"));
+    rig.engine.handle(Task::Setting("plugins.Dragify.userOutput".to_owned()));
+    rig.after(
+        "test-drag",
+        r#"{"kind":"dm-wrap","source":{"type":1,"recipient_ids":["848339671629299742"]}}"#,
+    );
+    rig.after(
+        "equicord:mouseup",
+        r#"{"button":0,"clientX":80,"clientY":15}"#,
+    );
+    assert_eq!(rig.storage("Dragify")["inserted"], "848339671629299742");
+    settings_model::remove("plugins.Dragify.userOutput");
     rig.after("test-drag", r#"{"kind":"ch"}"#);
-    rig.after("equicord:mouseup", r#"{"button":0,"clientX":80,"clientY":15}"#);
+    rig.after(
+        "equicord:mouseup",
+        r#"{"button":0,"clientX":80,"clientY":15}"#,
+    );
     assert_eq!(rig.storage("Dragify")["inserted"], "<#123456789012345678>");
     rig.after("test-drag", r#"{"kind":"member"}"#);
     rig.after("test-switch", "{}");
-    rig.after("equicord:mouseup", r#"{"button":0,"clientX":80,"clientY":15}"#);
+    rig.after(
+        "equicord:mouseup",
+        r#"{"button":0,"clientX":80,"clientY":15}"#,
+    );
     assert_eq!(rig.storage("Dragify")["inserted"], "<#123456789012345678>");
     settings_model::set("plugins.Dragify.reuseExistingInvites", true);
     rig.after("test-drag", r#"{"kind":"guild"}"#);
-    rig.after("equicord:mouseup", r#"{"button":0,"clientX":80,"clientY":15}"#);
+    rig.after(
+        "equicord:mouseup",
+        r#"{"button":0,"clientX":80,"clientY":15}"#,
+    );
     rig.pump();
-    assert_eq!(rig.storage("Dragify")["requested"], "/channels/rules/invites");
-    assert_eq!(rig.storage("Dragify")["inserted"], "https://discord.gg/valid");
+    assert_eq!(
+        rig.storage("Dragify")["requested"],
+        "/channels/rules/invites"
+    );
+    assert_eq!(
+        rig.storage("Dragify")["inserted"],
+        "https://discord.gg/valid"
+    );
     assert!(rig.storage("Dragify")["created"].is_null());
     settings_model::set("plugins.Dragify.reuseExistingInvites", false);
     rig.disable("Dragify");
