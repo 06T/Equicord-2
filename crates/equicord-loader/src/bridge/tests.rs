@@ -7304,7 +7304,18 @@ fn fix_images_quality_updates_history_once_and_keeps_frozen_gifs() {
         );
         message = patch.clone();
     }
-    settings_model::remove("plugins.FixImagesQuality.originalImagesInChat");
+    let key = "plugins.FixImagesQuality.originalImagesInChat";
+    settings_model::set(key, true);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &message.to_string()) else {
+        panic!("missing original image");
+    };
+    let original: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        original["attachments"][0]["proxy_url"],
+        "https://cdn.discordapp.com/attachments/1/2/pic.gif?animated=false&hm=abc&format=webp"
+    );
+    settings_model::remove(key);
     crate::api::state::reset();
 }
 

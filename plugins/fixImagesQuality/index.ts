@@ -7,7 +7,7 @@ import definePlugin, { OptionType } from "@utils/types";
 const settings = definePluginSettings({
     originalImagesInChat: {
         type: OptionType.BOOLEAN,
-        description: "Also load the original image in Chat. WARNING: Animated images will always animate and may cause lag.",
+        description: "Load original images in chat. Large animations may cause lag.",
         default: false,
     },
 });
@@ -19,17 +19,16 @@ function upgradeImageUrl(rawUrl: unknown, width?: number, height?: number): stri
     try {
         const url = new URL(rawUrl);
         if (!["media.discordapp.net", "cdn.discordapp.com"].includes(url.hostname) || !url.pathname.startsWith("/attachments/")) return null;
+        if (url.searchParams.get("animated") !== "false") url.searchParams.set("animated", "true");
+        else if (/\.gif$/i.test(url.pathname)) url.searchParams.set("format", "webp");
         if (settings.store.originalImagesInChat) {
             url.hostname = "cdn.discordapp.com";
             url.searchParams.delete("width");
             url.searchParams.delete("height");
             url.searchParams.delete("quality");
-            url.searchParams.set("animated", "true");
             return url.toString();
         }
         if (typeof width === "number" && typeof height === "number" && width > 0 && height > 0) {
-            if (url.searchParams.get("animated") !== "false") url.searchParams.set("animated", "true");
-            else if (/\.gif$/i.test(url.pathname)) url.searchParams.set("format", "webp");
             const pixels = width * height;
             if (pixels <= PIXEL_LIMIT) {
                 url.searchParams.delete("width");
