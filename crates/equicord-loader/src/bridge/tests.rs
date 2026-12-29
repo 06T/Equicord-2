@@ -17493,6 +17493,47 @@ fn ghosted_rechecks_filtered_dms_without_waiting_for_another_message() {
 }
 
 #[test]
+fn favorite_anything_refreshes_expiring_links_in_batches() {
+    let mut rig = Rig::new();
+    let urls: Vec<_> = (1..=51)
+        .map(|id| format!("https://cdn.discordapp.com/attachments/1/{id}/file.png?ex=1"))
+        .collect();
+    let mut saved = urls.clone();
+    saved.push(urls[0].clone());
+    saved.push("https://example.invalid/attachments/1/1/file.png".into());
+    saved.push("https://cdn.discordapp.com/attachments/1/52/file.png?ex=ffffffff".into());
+    crate::api::datastore::set(None, "FavoriteAnything_items".into(), json!(saved)).unwrap();
+    let rest = std::sync::Arc::new(Mutex::new(Vec::new()));
+    let sink = rest.clone();
+    crate::api::rest::set_test_mock(Some(move |req: &Value| {
+        sink.lock().unwrap().push(req.clone());
+        let refreshed: Vec<_> = req["body"]["attachment_urls"].as_array().unwrap().iter().map(|url| {
+            json!({"original":url,"refreshed":url.as_str().unwrap().replace("ex=1", "ex=ffffffff")})
+        }).collect();
+        let text = json!({"refreshed_urls":refreshed}).to_string();
+        Ok(crate::api::rest::Response {
+            status: 200,
+            headers: Default::default(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    rig.builtin("FavoriteAnything");
+    rig.pump();
+    let open = json!({"slot":"expression_picker","id":"favourite-anything","owner":"FavoriteAnything","action":"open"});
+    for _ in 0..2 {
+        rig.after("equicord:extension-action", &open.to_string());
+        rig.pump();
+        assert_eq!(rest.lock().unwrap().len(), 2);
+    }
+    let calls = rest.lock().unwrap();
+    for (call, batch) in calls.iter().zip(urls.chunks(50)) {
+        assert_eq!(call["path"], "/attachments/refresh-urls");
+        assert_eq!(call["body"]["attachment_urls"], json!(batch));
+    }
+}
+
+#[test]
 fn favorite_anything_stars_only_the_selected_forwarded_embed() {
     let mut rig = Rig::new();
     let plugin = "FavoriteAnything";

@@ -32,35 +32,30 @@ function isExpiringDiscordUrl(rawUrl: string): boolean {
 async function refreshDiscordUrls(urls: string[]): Promise<Map<string, string>> {
     const map = new Map<string, string>();
     const toRefresh = urls.filter(isExpiringDiscordUrl);
-    if (!toRefresh.length) return map;
-    try {
+    const runId = currentRunId;
+    for (let i = 0; i < toRefresh.length; i += 50) {
+        const batch = toRefresh.slice(i, i + 50);
         const res = await RestAPI.post<{ refreshed_urls?: { original: string; refreshed?: string | null; }[]; }>({
             url: "/attachments/refresh-urls",
-            body: { attachment_urls: toRefresh.slice(0, 50) },
-        });
-        const list = res.body?.refreshed_urls;
-        if (Array.isArray(list)) {
-            let updated = false;
-            for (const entry of list) {
-                if (entry?.original && entry?.refreshed) {
-                    map.set(entry.original, entry.refreshed);
-                    for (const fav of favorites) {
-                        if (fav.url === entry.original) {
-                            fav.url = entry.refreshed;
-                            updated = true;
-                        }
-                        if (fav.preview === entry.original) {
-                            fav.preview = entry.refreshed;
-                            updated = true;
-                        }
-                    }
-                }
-            }
-            if (updated) persistFavorites();
+            body: { attachment_urls: batch },
+        }).catch(() => null);
+        if (!active || runId !== currentRunId) return map;
+        if (!res?.ok || !Array.isArray(res.body?.refreshed_urls)) break;
+        for (const entry of res.body.refreshed_urls) {
+            if (entry?.refreshed && batch.includes(entry.original)) map.set(entry.original, entry.refreshed);
         }
-    } catch {
-        // Keep original URLs if refresh fails
     }
+    if (!map.size) return map;
+    let updated = false;
+    for (const fav of favorites) {
+        const url = map.get(fav.url) ?? fav.url;
+        const preview = fav.preview && (map.get(fav.preview) ?? fav.preview);
+        if (url === fav.url && preview === fav.preview) continue;
+        fav.url = url;
+        fav.preview = preview;
+        updated = true;
+    }
+    if (updated) persistFavorites();
     return map;
 }
 
