@@ -4362,6 +4362,38 @@ fn client_side_block_history_respects_guild_filters_and_unload() {
     settings_model::put("plugins.ClientSideBlock.guildWhiteList", json!("11, 12"));
     settings_model::put("plugins.ClientSideBlock.guildBlackList", json!("12"));
     rig.builtin("ClientSideBlock");
+    let members = json!([{"user_id":"200"},{"user":{"id":"201"}}]);
+    let snapshot = json!({
+        "guilds":[{"id":"11"},{"id":"12"}],
+        "merged_members":[members, members],
+        "merged_presences":{"guilds":[members, members]},
+        "lazy_private_channels":[{"type":1,"recipient_ids":["200"]},{"type":3,"recipient_ids":["200","201"]}]
+    });
+    for event in ["READY", "READY_SUPPLEMENTAL"] {
+        let Some(Verdict::Replace(data)) = rig.before(event, &snapshot.to_string()) else {
+            panic!("missing filtered {event}");
+        };
+        let result: Value = serde_json::from_str(&data).unwrap();
+        for lists in [
+            &result["merged_members"],
+            &result["merged_presences"]["guilds"],
+        ] {
+            assert_eq!(lists[0], json!([members[1]]));
+            assert_eq!(lists[1], members);
+        }
+        assert_eq!(
+            result["lazy_private_channels"],
+            json!([snapshot["lazy_private_channels"][1]])
+        );
+    }
+    let chunk = json!({"guild_id":"11","members":members,"presences":members,"chunk_index":2});
+    let Some(Verdict::Replace(data)) = rig.before("GUILD_MEMBERS_CHUNK", &chunk.to_string()) else {
+        panic!("missing filtered chunk");
+    };
+    let result: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(result["members"], json!([members[1]]));
+    assert_eq!(result["presences"], result["members"]);
+    assert_eq!(result["chunk_index"], 2);
     for (guild, author, hidden) in [
         (11, "200", true),
         (12, "200", false),
@@ -4378,9 +4410,15 @@ fn client_side_block_history_respects_guild_filters_and_unload() {
             })
             .to_string(),
         );
-        rig.after("equicord:messages-loaded", &json!({"channelId": channel}).to_string());
+        rig.after(
+            "equicord:messages-loaded",
+            &json!({"channelId": channel}).to_string(),
+        );
         rig.pump();
-        assert_eq!(state::message_override(id).is_some_and(|row| row.hidden), hidden);
+        assert_eq!(
+            state::message_override(id).is_some_and(|row| row.hidden),
+            hidden
+        );
     }
     rig.disable("ClientSideBlock");
     assert!(!state::message_override(1011).is_some_and(|row| row.hidden));

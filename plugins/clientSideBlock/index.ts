@@ -126,28 +126,22 @@ function resolveGuildId(data: Record<string, any> | undefined): string | undefin
     return undefined;
 }
 
+function filterUsers(container: any, key: string | number, guildId?: string): boolean {
+    const rows = container?.[key];
+    if (!Array.isArray(rows)) return false;
+    const visible = rows.filter(row => !isLocallyBlocked(row?.user?.id ?? row?.user_id, guildId));
+    if (visible.length === rows.length) return false;
+    container[key] = visible;
+    return true;
+}
+
 function filterGuildPayload(g: Record<string, any>): boolean {
     if (!g || typeof g !== "object") return false;
-    const guildId = typeof g.id === "string" ? g.id : undefined;
+    const guildId = g.guild_id ?? g.id;
     if (isGuildDisabled(guildId)) return false;
 
-    let changed = false;
-
-    if (Array.isArray(g.members)) {
-        const filtered = g.members.filter((m: any) => !isLocallyBlocked(m?.user?.id ?? m?.user_id, guildId));
-        if (filtered.length !== g.members.length) {
-            g.members = filtered;
-            changed = true;
-        }
-    }
-
-    if (Array.isArray(g.presences)) {
-        const filtered = g.presences.filter((p: any) => !isLocallyBlocked(p?.user?.id, guildId));
-        if (filtered.length !== g.presences.length) {
-            g.presences = filtered;
-            changed = true;
-        }
-    }
+    let changed = filterUsers(g, "members", guildId);
+    if (filterUsers(g, "presences", guildId)) changed = true;
 
     if (settings.store.hideVc && Array.isArray(g.voice_states)) {
         const blockedVcIds = new Set<string>();
@@ -171,6 +165,27 @@ function filterGuildPayload(g: Record<string, any>): boolean {
         }
     }
 
+    return changed;
+}
+
+function filterReady(data: Record<string, any>): boolean {
+    let changed = filterUsers(data, "presences");
+    if (filterUsers(data.merged_presences, "friends")) changed = true;
+    for (const key of ["private_channels", "lazy_private_channels"]) {
+        if (!Array.isArray(data[key])) continue;
+        const visible = data[key].filter((ch: any) => !blockedDm(ch));
+        if (visible.length === data[key].length) continue;
+        data[key] = visible;
+        changed = true;
+    }
+    if (Array.isArray(data.guilds)) {
+        for (const [index, guild] of data.guilds.entries()) {
+            if (!guild?.id || isGuildDisabled(guild.id)) continue;
+            if (filterGuildPayload(guild)) changed = true;
+            if (filterUsers(data.merged_members, index, guild.id)) changed = true;
+            if (filterUsers(data.merged_presences?.guilds, index, guild.id)) changed = true;
+        }
+    }
     return changed;
 }
 
@@ -306,34 +321,13 @@ definePlugin({
                     changed = true;
                 }
             }
-            if (Array.isArray(data.presences)) {
-                const filteredPres = data.presences.filter((p: any) => !isLocallyBlocked(p?.user?.id ?? p?.user_id));
-                if (filteredPres.length !== data.presences.length) {
-                    data.presences = filteredPres;
-                    changed = true;
-                }
-            }
-            if (Array.isArray(data.private_channels)) {
-                const filtered = data.private_channels.filter((ch: any) => !blockedDm(ch));
-                if (filtered.length !== data.private_channels.length) {
-                    data.private_channels = filtered;
-                    changed = true;
-                }
-            }
-            if (Array.isArray(data.guilds)) {
-                for (const g of data.guilds) {
-                    if (filterGuildPayload(g)) changed = true;
-                }
-            }
-            if (changed) return data;
+            if (filterReady(data) || changed) return data;
         },
         READY_SUPPLEMENTAL(data: Record<string, any>) {
-            const friends = data?.merged_presences?.friends;
-            if (!Array.isArray(friends)) return;
-            const visible = friends.filter(p => !isLocallyBlocked(p?.user?.id ?? p?.user_id));
-            if (visible.length === friends.length) return;
-            data.merged_presences.friends = visible;
-            return data;
+            if (data && filterReady(data)) return data;
+        },
+        GUILD_MEMBERS_CHUNK(data: Record<string, any>) {
+            if (filterGuildPayload(data)) return data;
         },
         GUILD_CREATE(g: Record<string, any>) {
             if (filterGuildPayload(g)) return g;
