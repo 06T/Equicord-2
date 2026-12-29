@@ -12,6 +12,8 @@ pub(crate) mod authorize_page;
 pub mod auto_zipper;
 pub mod banners_everywhere;
 pub mod better_activities;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub mod better_blocked_users;
 pub mod better_folders;
 pub mod better_gif_picker;
 pub mod better_mutual_servers;
