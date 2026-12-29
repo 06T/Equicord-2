@@ -5116,16 +5116,21 @@ fn new_guild_settings_ignores_existing_guilds_and_handles_new_join() {
     let rest = rig.record_rest();
     rig.builtin("NewGuildSettings");
     rig.after("READY", r#"{"user":{"id":"100"},"guilds":[{"id":"existing"}]}"#);
-    // Existing guild from READY triggers NO REST calls
     rig.after("GUILD_CREATE", r#"{"id":"existing"}"#);
+    rig.after("GUILD_CREATE", r#"{"id":"brand-new","lurker":true}"#);
+    rig.after("GUILD_CREATE", r#"{"id":"offline","unavailable":true}"#);
     assert!(rest.lock().unwrap().is_empty());
 
-    // Newly joined community guild triggers PATCH /users/@me/guilds/<id>/settings with configured flags
     rig.after("GUILD_CREATE", r#"{"id":"brand-new","features":["COMMUNITY"]}"#);
+    rig.after(
+        "GUILD_JOIN_REQUEST_UPDATE",
+        r#"{"guild_id":"brand-new","status":"APPROVED","request":{"user_id":"100"}}"#,
+    );
     rig.after(
         "GUILD_JOIN_REQUEST_UPDATE",
         r#"{"guild_id":"approved-guild","status":"APPROVED","request":{"user_id":"100"}}"#,
     );
+    rig.after("GUILD_CREATE", r#"{"id":"approved-guild"}"#);
     rig.pump();
 
     let calls = rest.lock().unwrap().clone();
