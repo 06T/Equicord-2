@@ -21446,43 +21446,39 @@ fn channel_tabs_keep_bookmarks_without_a_second_tab_bar() {
 }
 
 #[test]
-fn channel_tabs_show_typing_until_the_last_author_sends() {
+fn channel_tabs_never_replaces_discord_tabs_when_the_experiment_is_unavailable() {
     let mut rig = Rig::new();
+    plugins::natives::register("hasNativeChannelTabs", |_| Ok(Value::Bool(false)));
     crate::api::state::reset();
     crate::api::state::ingest("READY", r#"{"user":{"id":"100"}}"#);
-    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"123","type":1,"recipient_ids":["200"]}"#);
-    crate::api::state::ingest(
-        "PRESENCE_UPDATE",
-        r#"{"user":{"id":"200"},"status":"online","client_status":{"mobile":"online"}}"#,
-    );
+    let key = "ChannelTabs_openChannels_v2";
+    let saved = json!({"100":{"openTabs":[{"channelId":"123","name":"general"}],"openTabIndex":0}});
+    crate::api::datastore::set(None, key.into(), saved.clone()).unwrap();
+    settings_model::put("plugins.ChannelTabs.onStartup", json!("remember"));
     rig.builtin("ChannelTabs");
     rig.pump();
-    rig.after("equicord:channel-select", r#"{"channelId":"123"}"#);
-    let tab = |rig: &mut Rig| {
-        rig.after("equicord:render-header-bar", "{}");
-        crate::plugin_api::extensions::all_entries()
-            .into_iter()
-            .find(|entry| entry.owner == "ChannelTabs" && entry.id == "channel-tabs")
+    rig.after("equicord:channel-select", r#"{"channelId":"567"}"#);
+    rig.after("equicord:render-header-bar", "{}");
+    let entries = crate::plugin_api::extensions::all_entries();
+    assert!(!entries.iter().any(|entry| entry.id == "channel-tabs"));
+    assert!(entries.iter().any(|entry| entry.id == "channel-bookmarks"));
+    assert!(
+        rig.render_ui("ChannelTabs", "tabSet").unwrap()["text"]
+            .as_str()
             .unwrap()
-            .meta["node"]["children"]
-            .to_string()
-    };
-    assert!(tab(&mut rig).contains("123"));
-    crate::api::state::ingest(
-        "CHANNEL_UPDATE",
-        r#"{"id":"123","type":1,"recipients":[{"id":"200","username":"jules"}]}"#,
+            .contains("unavailable")
     );
-    assert!(tab(&mut rig).contains("jules"));
-    rig.after("TYPING_START", r#"{"channel_id":"123","user_id":"100"}"#);
-    assert!(tab(&mut rig).contains("(mobile)"));
-    for id in ["200", "300"] {
-        rig.after("TYPING_START", &json!({"channel_id":"123","user_id":id}).to_string());
+    for key in ["w", "t", "Tab"] {
+        let data = json!({"key":key,"textInputFocused":false,"ctrl":true});
+        assert!(!matches!(
+            rig.before("equicord:keydown", &data.to_string()),
+            Some(Verdict::Drop)
+        ));
     }
-    rig.after("MESSAGE_CREATE", r#"{"channel_id":"123","author":{"id":"200"}}"#);
-    assert!(tab(&mut rig).contains("(typing)"));
-    rig.after("MESSAGE_CREATE", r#"{"channel_id":"123","author":{"id":"300"}}"#);
-    assert!(tab(&mut rig).contains("(mobile)"));
     rig.disable("ChannelTabs");
+    assert_eq!(crate::api::datastore::get(None, key), Some(saved));
+    crate::api::datastore::del(None, key).unwrap();
+    settings_model::remove("plugins.ChannelTabs.onStartup");
     crate::api::state::reset();
 }
 
@@ -21903,8 +21899,6 @@ fn batch11_tabs_rpc_spoilers_voicebuttons_and_friendcodes_plugins() {
 
     for (plugin, key) in [
         ("ChannelTabs", "tabSet"),
-        ("ChannelTabs", "keybindsSection"),
-        ("ChannelTabs", "animations"),
         ("RichPresence", "serviceSettings"),
         ("RPCEditor", "replacedAppIds"),
     ] {
@@ -27812,23 +27806,13 @@ fn unmodified_keybinds_require_known_non_text_focus() {
     assert_eq!(rig.storage("RandomVoice")["keybind"], json!(["R"]));
     rig.builtin("ChannelTabs");
     rig.pump();
-    rig.before(
-        "equicord:context-menu-patch",
-        r#"{"navId":"channel-context","navIds":["channel-context"],"channelId":"123","children":[]}"#,
-    );
-    rig.click(
-        "context_menu",
-        "ChannelTabs",
-        "open-link-in-tab",
-        json!({"target":"channel-context","channelId":"123"}),
-    );
     for key in ["r", "1"] {
         for focus in [Value::Null, json!(true), json!(false)] {
             let data =
                 json!({"key": key, "textInputFocused": focus, "ctrl":false,"alt":false,"meta":false,"shift":false});
             assert_eq!(
                 matches!(rig.before("equicord:keydown", &data.to_string()), Some(Verdict::Drop)),
-                focus == false,
+                key == "r" && focus == false,
                 "{key} {focus}"
             );
         }
