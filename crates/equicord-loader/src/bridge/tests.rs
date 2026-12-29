@@ -424,6 +424,57 @@ fn more_stickers_pages_packs_and_preserves_drafts() {
 }
 
 #[test]
+fn quick_reaction_editor_searches_native_aliases_without_duplicate_tiles() {
+    let mut rig = Rig::new();
+    let plugin = "MoreQuickReactions";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name MoreQuickReactions\n"))
+        .unwrap();
+    settings_model::set("plugins.MoreQuickReactions.enabled", true);
+    settings_model::put("plugins.MoreQuickReactions.customOrder", json!("⭐"));
+    settings_model::put("plugins.MoreQuickReactions.columns", json!(1));
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+    })({
+        ...equicord,
+        native: {...equicord.native, searchEmoji: q => q === "fire" ? ["⭐","🔥","🔥","🚒"] : []},
+        ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+            Promise.resolve().then(() => {
+                options.onAction("add");
+                options.onAction("query", ":Fire:");
+            });
+            return {native:true, close() {}, update({body}) {equicord.storage.set("results",body);}};
+        }}}
+    });
+    "#,
+        ]
+        .concat(),
+    );
+    let menu = json!({"navId":"message","navIds":["message"],"channelId":"11","messageId":"22","children":[]});
+    let verdict = rig.before(crate::plugin_api::context_menu::PATCH_EVENT, &menu.to_string());
+    assert!(matches!(verdict, Some(Verdict::Replace(result)) if result.contains("more-quick-reactions")));
+    rig.click(
+        "context_menu",
+        plugin,
+        "more-quick-reactions",
+        json!({"target":"message","channelId":"11","messageId":"22"}),
+    );
+    let result = rig.storage(plugin);
+    let rows = result["results"]["children"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[2]["children"][0]["tooltip"], "🔥");
+    assert_eq!(rows[3]["children"][0]["tooltip"], "🚒");
+    rig.disable(plugin);
+    settings_model::remove("plugins.MoreQuickReactions.customOrder");
+    settings_model::remove("plugins.MoreQuickReactions.columns");
+}
+
+#[test]
 fn quick_reactions_use_session_counts_favorites_and_grid_limits() {
     let mut rig = Rig::new();
     let plugin = "MoreQuickReactions";
