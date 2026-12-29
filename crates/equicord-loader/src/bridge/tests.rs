@@ -13039,7 +13039,14 @@ fn loaded_messages_apply_code_and_media_changes_once() {
         &json!({
             "channel_id": "history", "id": "gif", "attachments": [
                 { "filename": "happy-cat123.gif" },
-                { "filename": "dog.gif", "description": "Original description" }
+                { "filename": "dog.gif", "description": "Original description" },
+                { "filename": "wave-hand.gif", "url": "https://example.org/123.gif" }
+            ],
+            "embeds": [
+                { "type": "image", "url": "https://example.org/view", "image": { "proxy_url": "https://example.org/cat%20nap.gif?width=20" } },
+                { "type": "gifv", "url": "https://example.org/456", "video": { "proxy_url": "https://example.org/dog-run.mp4" } },
+                { "type": "image", "image": { "url": "https://example.org/cat.png" } },
+                { "type": "gifv", "title": "Original title", "video": { "url": "https://example.org/wave.mp4" } }
             ],
             "message_snapshots": [{ "message": { "embeds": [{ "type": "gifv", "video": { "url": "https://example.org/test-video.mp4" } }] } }]
         })
@@ -13056,6 +13063,11 @@ fn loaded_messages_apply_code_and_media_changes_once() {
         let gif = message("gif");
         assert_eq!(gif["attachments"][0]["description"], "GIF - happy cat");
         assert_eq!(gif["attachments"][1]["description"], "Original description");
+        assert_eq!(gif["attachments"][2]["description"], "GIF - wave hand");
+        assert_eq!(gif["embeds"][0]["title"], "GIF - cat nap");
+        assert_eq!(gif["embeds"][1]["title"], "GIF - dog run");
+        assert!(gif["embeds"][2]["title"].is_null());
+        assert_eq!(gif["embeds"][3]["title"], "Original title");
         assert_eq!(
             gif["message_snapshots"][0]["message"]["embeds"][0]["title"],
             "GIF - test video"
