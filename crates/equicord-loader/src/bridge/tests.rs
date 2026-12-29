@@ -353,6 +353,57 @@ fn gif_maker_offers_supported_images_and_respects_the_selected_attachment() {
 }
 
 #[test]
+fn more_stickers_migrates_pack_references_and_preserves_unchanged_keys() {
+    let mut rig = Rig::new();
+    let plugin = "MoreStickers";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name MoreStickers\n"))
+        .unwrap();
+    settings_model::set("plugins.MoreStickers.enabled", true);
+    rig.load(
+        plugin,
+        &[
+            r#"
+        const old = "Vencord-MoreStickers-Line-Emoji-Pack-123";
+        const sticker = {id:"Vencord-MoreStickers-Line-Emoji-123-456",stickerPackId:old};
+        const custom = {id:"custom-1",stickerPackId:"custom"};
+        const store = {
+            "Vencord-MoreStickers-Packs": [{id:old},{id:"custom"}],
+            [old]: {id:old,title:"Line",logo:sticker,stickers:[sticker]},
+            custom: {id:"custom",title:"Custom",logo:custom,stickers:[custom]},
+            "Vencord-MoreStickers-RecentStickers": [sticker,custom]
+        };
+        equicord.gateway.on("test:read", () => equicord.storage.set("packs", store));
+        ((equicord) => {
+        "#,
+            code,
+            r#"
+        })({...equicord, dataStore: {...equicord.dataStore,
+            get: async key => store[key],
+            set: async (key,value) => {store[key]=value;},
+            del: async key => {delete store[key];},
+            update: async (key,fn) => {store[key]=fn(store[key]);}
+        }});
+        "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    rig.ui_action(plugin, "packs", "migrate", None);
+    rig.pump();
+    rig.after("test:read", "{}");
+    let saved = rig.storage(plugin);
+    let packs = &saved["packs"];
+    assert_eq!(packs["custom"]["stickers"][0]["id"], "custom-1", "{packs}");
+    let key = "MoreStickers:Line:Emoji-Pack:123";
+    assert_eq!(packs[key]["logo"]["stickerPackId"], key);
+    assert_eq!(packs[key]["stickers"][0]["id"], "MoreStickers:Line-Emoji:123:456");
+    assert_eq!(packs["MoreStickers:RecentStickers"][0], packs[key]["stickers"][0]);
+    assert!(packs["Vencord-MoreStickers-Packs"].is_null());
+}
+
+#[test]
 fn more_stickers_pages_packs_and_preserves_drafts() {
     let mut rig = Rig::new();
     let plugin = "MoreStickers";
