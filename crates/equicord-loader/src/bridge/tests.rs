@@ -15879,7 +15879,7 @@ fn download_all_attachments_only_offers_original_urls_when_enabled() {
 }
 
 #[test]
-fn find_reply_checks_uncached_targets_and_discards_late_jumps() {
+fn find_reply_checks_loaded_messages_without_fetching_extra_history() {
     use crate::plugin_api::extensions::visible_for_slot;
     use crate::plugin_api::message_accessories::{POPOVER, resolve_nodes};
 
@@ -15895,18 +15895,13 @@ fn find_reply_checks_uncached_targets_and_discards_late_jumps() {
         plugin,
         &[
             r#"
-        let finish;
-        equicord.gateway.on("test:reply", data => finish({body:[data]}));
         ((equicord) => {
         "#,
             code,
             r#"
         })({...equicord,
             native: {...equicord.native, openChannel: (...args) => equicord.storage.set("jump", args)},
-            RestAPI: {get({query}) {
-                equicord.storage.set("after", query.after);
-                return new Promise(resolve => {finish = resolve;});
-            }}
+            RestAPI: { get() { equicord.storage.set("fetched", true); } }
         });
         "#,
         ]
@@ -15940,21 +15935,22 @@ fn find_reply_checks_uncached_targets_and_discards_late_jumps() {
         plugin,
         json!({"channelId":"50","messageId":"12","guildId":"9"}),
     );
-    assert_eq!(rig.storage(plugin)["after"], "12");
-    rig.after("equicord:channel-select", r#"{"channelId":"51"}"#);
-    rig.after(
-        "test:reply",
-        r#"{"id":"15","channel_id":"50","message_reference":{"message_id":"12"}}"#,
-    );
-    rig.pump();
+    assert!(rig.storage(plugin)["fetched"].is_null());
     assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "14"]));
     let include_author = "plugins.FindReply.includeAuthor";
     settings_model::set(include_author, true);
     rig.engine.handle(Task::Setting(include_author.to_owned()));
-    for id in ["13", "17"] {
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"13","channel_id":"50","author":{"id":"70"}}"#,
+    );
+    for (id, time) in [("17", "10:00"), ("18", "10:02"), ("19", "10:00"), ("20", "10:01")] {
         crate::api::state::ingest(
             "MESSAGE_CREATE",
-            &json!({"id":id,"channel_id":"50","author":{"id":"70"}}).to_string(),
+            &json!({
+                "id":id, "channel_id":"50", "author":{"id":"70"}, "timestamp":time,
+                "message_reference":{"message_id":"13"}
+            }).to_string(),
         );
     }
     render(17);
@@ -15966,14 +15962,32 @@ fn find_reply_checks_uncached_targets_and_discards_late_jumps() {
         json!({"channelId":"50","messageId":"17","guildId":"9"}),
     );
     rig.pump();
-    assert_eq!(rig.storage(plugin)["after"], "17");
-    rig.after(
-        "test:reply",
-        r#"{"id":"18","channel_id":"50","message_reference":{"message_id":"13"}}"#,
-    );
-    rig.pump();
-    assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "18"]));
+    assert!(rig.storage(plugin)["fetched"].is_null());
+    assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "20"]));
     settings_model::remove(include_author);
+    rig.engine.handle(Task::Setting(include_author.to_owned()));
+    let pings = "plugins.FindReply.includePings";
+    settings_model::set(pings, true);
+    rig.engine.handle(Task::Setting(pings.to_owned()));
+    for (id, content) in [("21", "target"), ("22", "no direct ping"), ("23", "hi <@70>")] {
+        crate::api::state::ingest(
+            "MESSAGE_CREATE",
+            &json!({
+                "id":id, "channel_id":"50", "author":{"id":"70"},
+                "content":content, "mentions":[{"id":"70"}]
+            }).to_string(),
+        );
+    }
+    render(21);
+    rig.pump();
+    rig.click(
+        POPOVER,
+        plugin,
+        plugin,
+        json!({"channelId":"50","messageId":"21","guildId":"9"}),
+    );
+    assert_eq!(rig.storage(plugin)["jump"], json!(["50", "9", "23"]));
+    settings_model::remove(pings);
     settings_model::remove(key);
     crate::api::state::reset();
 }
