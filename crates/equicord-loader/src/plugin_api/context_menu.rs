@@ -2052,6 +2052,7 @@ fn menu_subject(target: &str, entries: &[MenuEntry], role_callbacks: &[usize]) -
         "message" => &[
             ("attachment", "attachmentId"),
             ("attachment-link-context", "attachmentId"),
+            ("sticker", "stickerId"),
         ][..],
         "dev-context" => &[("role", "roleId")][..],
         "activity-context" => &[
@@ -2081,7 +2082,7 @@ fn menu_subject(target: &str, entries: &[MenuEntry], role_callbacks: &[usize]) -
                 ("activity-context", Some("Copy Application ID")) => "applicationId",
                 ("dev-context", Some("Copy Role ID")) => "roleId",
                 ("expression-picker" | "image-context", Some("Copy Emoji ID")) => "emojiId",
-                ("expression-picker", Some("Copy Sticker ID")) => "stickerId",
+                ("expression-picker" | "message", Some("Copy Sticker ID")) => "stickerId",
                 ("sound-button-context", Some("Copy Sound ID")) => "soundId",
                 ("image-context" | "message", Some("Copy Attachment ID")) => "attachmentId",
                 _ => continue,
@@ -4790,6 +4791,7 @@ mod tests {
         for (target, key, field) in [
             ("expression-picker", "open-emoji-444444444444444444", "emojiId"),
             ("expression-picker", "sticker-444444444444444444", "stickerId"),
+            ("message", "sticker-444444444444444444", "stickerId"),
             ("sound-button-context", "play-sound-444444444444444444", "soundId"),
             ("image-context", "save-attachment-444444444444444444", "attachmentId"),
             ("image-context", "open-emoji-444444444444444444", "emojiId"),
@@ -4856,6 +4858,11 @@ mod tests {
         );
         assert_eq!(menu_subject("image-context", &[emoji, image], &[]), None);
         assert_eq!(menu_subject("message", &[emoji], &[]), None);
+        assert_eq!(
+            menu_subject("message", &[sticker], &[]),
+            Some(("stickerId", 222222222222222222))
+        );
+        assert_eq!(menu_subject("message", &[sticker, image], &[]), None);
         assert_eq!(
             menu_subject("expression-picker", &[action("Copy Emoji ID", "copy-item-id")], &[]),
             None

@@ -6736,9 +6736,12 @@ fn sticker_blocker_targets_the_selected_sticker_and_restores_history() {
             .collect::<Vec<_>>()
     };
     assert_eq!(visible(), ["888", "999"]);
-    let lottie = json!({"navId":"message","navIds":["message"],"channelId":"22","messageId":"55","stickerId":"999","children":[]});
-    if let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &lottie.to_string()) {
-        assert!(!rows.contains("add-sticker-block"), "{rows}");
+    for target in [Value::Null, json!("999"), json!("123")] {
+        let menu = json!({"navId":"message","navIds":["message"],"channelId":"22","messageId":"55","stickerId":target,"children":[]});
+        if let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &menu.to_string()) {
+            assert!(!rows.contains("add-sticker-block"), "{rows}");
+            assert!(!rows.contains("sticker-blocker"), "{rows}");
+        }
     }
     for (id, label) in [("888", "Block Sticker"), ("777", "Unblock Sticker")] {
         let menu = json!({"navId":"message","navIds":["message"],"channelId":"22","messageId":"55","stickerId":id,"children":[]});
