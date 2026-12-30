@@ -27663,9 +27663,9 @@ fn better_audio_scales_the_spectrum_and_colors_the_waveform_for_full_and_short_f
         201,
         json!({
             "attachments": [
-                {"id":"10","filename":"quiet.wav","url":"https://example.org/quiet.wav"},
-                {"id":"11","filename":"signal.wav","url":"https://example.org/signal.wav"},
-                {"id":"12","filename":"tail.wav","url":"https://example.org/tail.wav"}
+                {"id":"10","filename":"quiet.wav","url":"https://cdn.discordapp.com/quiet.wav"},
+                {"id":"11","filename":"signal.wav","url":"https://media.discordapp.net/signal.wav"},
+                {"id":"12","filename":"tail.wav","url":"https://cdn.discordapp.com/tail.wav"}
             ]
         }),
     );
@@ -27707,12 +27707,22 @@ fn better_audio_analyzes_only_the_selected_attachment_and_stops_on_disable() {
         200,
         json!({
             "attachments": [
-                {"id": "201", "filename": "image.png", "url": "https://example.com/image.png"},
-                {"id": "202", "filename": "clip.wav", "url": "https://example.com/clip.wav"}
+                {"id": "201", "filename": "image.png", "url": "https://cdn.discordapp.com/image.png"},
+                {"id": "202", "filename": "clip.wav", "url": "https://media.discordapp.net/clip.wav?ex=123"},
+                {"id": "203", "filename": "other.wav", "url": "https://example.com/other.wav"},
+                {"id": "204", "filename": "other.wav", "url": "https://cdn.discordapp.com.example.org/other.wav"},
+                {"id": "205", "filename": "other.wav", "url": "https://media.discordapp.net@example.org/other.wav"},
+                {"id": "206", "filename": "other.wav", "url": "http://cdn.discordapp.com/other.wav"}
             ]
         }),
     );
     assert_eq!(row["children"].as_array().unwrap().len(), 1);
+    rig.after(
+        "equicord:extension-action",
+        &json!({"slot":"message_accessory", "owner":"BetterAudioPlayer", "id":"BetterAudioPlayer", "action":"100:200:203"})
+            .to_string(),
+    );
+    rig.pump();
     assert!(take_ops().is_empty());
     let action = &row["children"][0]["action"];
     rig.after(
@@ -27723,7 +27733,7 @@ fn better_audio_analyzes_only_the_selected_attachment_and_stops_on_disable() {
     rig.pump();
     let ops = take_ops();
     assert!(
-        matches!(ops.as_slice(), [(_, _, Op::Analyze(sound)), (_, _, Op::Play { .. })] if sound.audio == "https://example.com/clip.wav"),
+        matches!(ops.as_slice(), [(_, _, Op::Analyze(sound)), (_, _, Op::Play { .. })] if sound.audio == "https://media.discordapp.net/clip.wav?ex=123"),
         "{ops:?}, action {action}"
     );
     rig.engine.handle(Task::AudioEvent {
