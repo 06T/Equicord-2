@@ -32421,19 +32421,50 @@ fn modal_plugins_open_code_image_and_markdown_nodes() {
 }
 
 #[test]
+fn a_late_member_popout_cannot_replace_a_new_role_menu() {
+    use crate::plugin_api::extensions::visible_for_slot;
+    let mut rig = Rig::new();
+    rig.load(
+        "RolePopout",
+        r#"equicord.definePlugin({
+            start() {
+                const pointer = { clientX: 10, clientY: 20 };
+                const menus = equicord.ui.contextMenus;
+                menus.open(pointer, "roles", [{
+                    id: "members", label: "Members",
+                    async popout() {
+                        menus.open(pointer, "roles", [{ id: "new", label: "Other role" }]);
+                        return { type: "text", text: "Old role" };
+                    },
+                }]);
+            }
+        });"#,
+    );
+    let event = json!({"slot":"window_menu","owner":"RolePopout","id":"roles","item":"members","open":true});
+    rig.after("equicord:extension-menu", &event.to_string());
+    rig.pump();
+    let menu = visible_for_slot("window_menu").pop().unwrap();
+    assert_eq!(menu.meta["menu"][0]["id"], "new");
+    assert!(menu.meta["popout"].is_null());
+    rig.disable("RolePopout");
+}
+
+#[test]
 fn permission_rows_copy_the_clicked_role_or_member_id() {
-    use crate::api::state;
+    use crate::api::{rest, state};
+    use crate::plugin_api::extensions::visible_for_slot;
     let mut rig = Rig::new();
     state::reset();
     state::ingest(
         "GUILD_CREATE",
-        r#"{"id":"10","roles":[{"id":"11","name":"Mod","position":1,"permissions":"8"}],"channels":[{"id":"20","type":0,"name":"chat","permission_overwrites":[{"id":"11","type":0,"allow":"8","deny":"0"},{"id":"12","type":1,"allow":"4","deny":"0"}]}]}"#,
+        r#"{"id":"10","roles":[{"id":"11","name":"Mod","color":255,"icon":"shield","position":1,"permissions":"8"}],"members":[{"user":{"id":"12","username":"Ada"},"nick":"Mod Ada"}],"channels":[{"id":"20","type":0,"name":"chat","permission_overwrites":[{"id":"11","type":0,"allow":"8","deny":"0"},{"id":"12","type":1,"allow":"4","deny":"0"}]}]}"#,
     );
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name PermissionsViewer\n"))
         .unwrap();
     settings_model::set("plugins.PermissionsViewer.enabled", true);
+    settings_model::put("plugins.BetterRoleContext.roleIconFileFormat", json!("webp"));
     rig.load(
         "PermissionsViewer",
         &[
@@ -32445,14 +32476,18 @@ fn permission_rows_copy_the_clicked_role_or_member_id() {
         native: {...equicord.native, copyToClipboard(text) { equicord.storage.set("copied", text); }},
         ui: {...equicord.ui,
             modals: {...equicord.ui.modals, open(options) {
+                if (options.body.type === "image") return equicord.storage.set("image", options.body.src);
                 for (const row of options.body.children[0].children) {
                     options.onAction(row.contextAction, undefined, {clientX:30,clientY:40});
                 }
                 return { update() {}, close() {} };
             }},
             contextMenus: {...equicord.ui.contextMenus, open(pointer, id, items) {
-                items[0].action();
-                equicord.storage.set(items[0].id, [pointer, equicord.storage.get("copied")]);
+                const copy = items.find(item => item.id.endsWith("-id"));
+                copy.action();
+                equicord.storage.set(copy.id, [pointer, equicord.storage.get("copied")]);
+                equicord.storage.set(copy.id + "-items", items.map(item => item.id));
+                if (copy.id === "copy-role-id") equicord.ui.contextMenus.open(pointer, id, items);
             }},
         },
     });"#,
@@ -32484,6 +32519,51 @@ fn permission_rows_copy_the_clicked_role_or_member_id() {
     let point = json!({"clientX":30,"clientY":40});
     assert_eq!(modal["copy-role-id"], json!([point, "11"]));
     assert_eq!(modal["copy-user-id"], json!([point, "12"]));
+    assert_eq!(modal["copy-user-id-items"], json!(["copy-user-id"]));
+    assert_eq!(
+        modal["copy-role-id-items"],
+        json!([
+            "vc-copy-role-color",
+            "copy-role-id",
+            "vc-view-role-icon",
+            "vc-view-role-members"
+        ])
+    );
+    let click = |rig: &mut Rig, item: &str| {
+        let event = json!({"slot":"window_menu","owner":"PermissionsViewer","id":"pv-copy-id","item":item,"open":true});
+        rig.after("equicord:extension-menu", &event.to_string());
+        rig.pump();
+    };
+    click(&mut rig, "vc-copy-role-color");
+    assert_eq!(rig.storage("PermissionsViewer")["copied"], "#0000ff");
+    click(&mut rig, "vc-view-role-icon");
+    assert_eq!(
+        rig.storage("PermissionsViewer")["image"],
+        "https://cdn.discordapp.com/role-icons/11/shield.webp"
+    );
+    let menu = visible_for_slot("window_menu").pop().unwrap();
+    assert_eq!(menu.meta["menu"][3]["dontCloseOnAction"], true);
+    assert!(menu.meta["popout"].is_null());
+    rest::set_test_mock(Some(|req: &Value| {
+        assert_eq!(req["path"], "/guilds/10/roles/11/member-ids");
+        let text = json!(["12", "12"]).to_string();
+        Ok(rest::Response {
+            status: 200,
+            headers: Default::default(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    click(&mut rig, "vc-view-role-members");
+    rest::clear_test_mock();
+    let menu = visible_for_slot("window_menu").pop().unwrap();
+    let rows = &menu.meta["popout"]["children"];
+    assert_eq!(rows[0]["text"], "Mod (1)");
+    assert_eq!(
+        rows[1]["children"][1],
+        json!({"type":"user_mention","userId":"12","name":"Mod Ada"})
+    );
+    rig.disable("PermissionsViewer");
     state::reset();
 }
 

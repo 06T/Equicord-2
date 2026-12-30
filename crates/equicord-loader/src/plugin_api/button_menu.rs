@@ -94,6 +94,36 @@ pub fn attach(g: &Gpui, cell: Div, entry: &ExtensionEntry, placement: Placement)
         panel = g.child(panel, row);
     }
     let height = rows.len() as f32 * ROW_HEIGHT + 2.0 * PADDING;
+    if let Placement::Window { at, size } = placement
+        && let Some(item) = entry.meta["popoutItem"].as_str()
+        && let Some(index) = rows.iter().position(|row| row.as_deref() == Some(item))
+        && let Some(node) = entry.meta.get("popout").filter(|node| node.is_object())
+    {
+        let [left, top] = window_position(at, size, height);
+        let max_height = (size[1] - 2.0 * (GAP + PADDING)).clamp(ROW_HEIGHT, 360.0);
+        let x = if left + WIDTH * 2.0 + 2.0 * GAP <= size[0] {
+            WIDTH + GAP
+        } else {
+            (-WIDTH - GAP).max(GAP - left)
+        };
+        let y = ((index as f32 + 0.5) * ROW_HEIGHT - max_height / 2.0)
+            .min(size[1] - top - max_height - GAP - 2.0 * PADDING)
+            .max(GAP - top);
+        let body = crate::components::settings::tabs::plugins::render_extension_node(
+            g,
+            "window_menu",
+            &entry.owner,
+            &entry.id,
+            node,
+        );
+        let scroll = g.scroll_box("window-menu-popout", None, Some(max_height), None, false, body);
+        let popout = g.style(g.child(g.menu_panel(WIDTH), scroll), |style| {
+            style.put(style.layout.position, 1u8);
+            style.px::<1>(style.layout.inset, y);
+            style.px::<1>(style.layout.inset + 24, x);
+        });
+        panel = g.child(panel, popout);
+    }
     record_drawn(entry, rows);
     let layer = g.style(panel, |style| {
         style.put(style.layout.position, 1u8);

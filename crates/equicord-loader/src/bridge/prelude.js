@@ -1700,7 +1700,7 @@
                     ...(item.danger ? { danger: true } : {}),
                     ...(typeof item.checked === "boolean" ? { checked: item.checked } : {}),
                     ...(item.disabled ? { disabled: true } : {}),
-                    ...(item.dontCloseOnAction ? { dontCloseOnAction: true } : {}),
+                    ...(item.dontCloseOnAction || slot === "window_menu" && typeof item.popout === "function" ? { dontCloseOnAction: true } : {}),
                 }));
                 return Boolean(JSON.parse(host.extensionOp("update", JSON.stringify({
                     slot,
@@ -1715,6 +1715,14 @@
                 const items = buttonMenus.get(`${payload.slot}\0${target}\0${payload.id}`);
                 if (!items) return;
                 const item = menuItems(items).find(item => String(item.id) === payload.item);
+                if (payload.slot === "window_menu" && typeof item?.popout === "function") {
+                    const request = activePopout = {};
+                    windowMenus.update(payload.id, { popoutItem: item.id, popout: null });
+                    return guard(`ui-popout:${payload.id}`, async () => {
+                        const popout = await item.popout();
+                        if (activePopout === request) windowMenus.update(payload.id, { popout });
+                    });
+                }
                 if (typeof item?.action === "function") guard(`ui-menu:${payload.slot}:${payload.id}`, () => item.action(enrichClick(payload)));
                 if (payload.open && typeof items === "function") sendMenu(payload.slot, target, payload.id, items);
             };
@@ -1841,6 +1849,7 @@
                 },
             });
             const windowMenus = makeSlot("window_menu");
+            let activePopout;
             const accessorySlot = makeSlot("message_accessory");
             function toUiNode(value, inline = false) {
                 if (Array.isArray(value)) {
@@ -2331,6 +2340,7 @@
             return Object.freeze({
                 contextMenus: Object.freeze({
                     open({ clientX, clientY }, navId, items) {
+                        activePopout = null;
                         windowMenus.add(navId, { x: clientX, y: clientY });
                         return windowMenus.openMenu(navId, items);
                     },

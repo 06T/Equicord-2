@@ -1243,6 +1243,7 @@ declare namespace Equicord {
         checked?: boolean;
         disabled?: boolean;
         dontCloseOnAction?: boolean;
+        popout?: () => UiNode | Promise<UiNode>;
         action?: (event: UiClickEvent) => void;
     }
 

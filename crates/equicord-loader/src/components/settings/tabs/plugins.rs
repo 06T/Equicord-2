@@ -1812,6 +1812,18 @@ fn render_extension_tree(
             g.rounded_image_with_radius(asset, size, radius)
         }
         "avatar" => crate::components::plugin_modal::render_avatar(g, node),
+        "user_mention" => {
+            let id = node["userId"].as_str().unwrap_or_default();
+            let name = node["name"].as_str().filter(|s| !s.is_empty()).unwrap_or(id);
+            if let Ok(user) = id.parse()
+                && crate::plugin_api::extensions::is_snowflake(user)
+                && let Some(place) = next()
+                && let Some(mention) = g.user_mention(place, name, user)
+            {
+                return mention;
+            }
+            g.text(name, 14.0, 600.0, extension_text_color(None))
+        }
         "badge" => crate::components::plugin_modal::render_badge(g, node),
         "text" => {
             let text = node["text"].as_str().unwrap_or_default();
