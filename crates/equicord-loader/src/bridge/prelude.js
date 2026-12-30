@@ -691,6 +691,7 @@
 
     const stores = Object.freeze({
         me: () => queryStore("me"),
+        sessionPlatforms: () => queryStore("sessionPlatforms"),
         status: () => queryStore("status") ?? { status: "online", activities: [] },
         user: id => queryStore("user", String(id)),
         guild: id => queryStore("guild", String(id)),

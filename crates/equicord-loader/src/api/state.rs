@@ -136,6 +136,7 @@ struct ClientState {
     server_trace: Vec<String>,
     status: String,
     self_activities: Box<str>,
+    session_platforms: Option<Box<str>>,
     users: HashMap<String, Box<str>>,
     user_order: VecDeque<String>,
     guilds: HashMap<String, Box<str>>,
@@ -204,6 +205,7 @@ impl Default for ClientState {
             server_trace: Vec::new(),
             status: "online".to_owned(),
             self_activities: "[]".into(),
+            session_platforms: None,
             users: HashMap::new(),
             user_order: VecDeque::new(),
             guilds: HashMap::new(),
@@ -757,6 +759,29 @@ fn record_voice_state(state: &mut ClientState, vs: &Value, guild_id: Option<&str
     }
 }
 
+fn record_sessions(state: &mut ClientState, data: &Value) {
+    let Some(sessions) = data.as_array() else {
+        state.session_platforms = None;
+        return;
+    };
+    let platforms = sessions
+        .iter()
+        .filter_map(|session| {
+            let client = session["client_info"]["client"].as_str()?;
+            let status = session["status"].as_str()?;
+            Some(json!({ "client_info": { "client": client }, "status": status }))
+        })
+        .collect();
+    state.session_platforms = Some(compact(&Value::Array(platforms)));
+    let Some(first) = sessions.first() else { return };
+    if let Some(status) = first["status"].as_str() {
+        state.status = status.to_owned();
+    }
+    if first["activities"].is_array() {
+        state.self_activities = compact(&first["activities"]);
+    }
+}
+
 fn record_presence(state: &mut ClientState, p: &Value) {
     let Some(uid) = p
         .get("user")
@@ -956,16 +981,7 @@ pub fn ingest(event: &str, data_json: &str) {
                 state.me = Some(compact(user));
                 record_user(state, user);
             }
-            if let Some(sessions) = data.get("sessions").and_then(Value::as_array)
-                && let Some(first) = sessions.first()
-            {
-                if let Some(s) = first.get("status").and_then(Value::as_str) {
-                    state.status = s.to_owned();
-                }
-                if let Some(acts) = first.get("activities").filter(|v| v.is_array()) {
-                    state.self_activities = compact(acts);
-                }
-            }
+            record_sessions(state, &data["sessions"]);
             if let Some(users) = data.get("users").and_then(Value::as_array) {
                 for u in users {
                     record_user(state, u);
@@ -1136,16 +1152,7 @@ pub fn ingest(event: &str, data_json: &str) {
             state.me = Some(compact(&data));
             record_user(state, &data);
         }
-        "SESSIONS_REPLACE" => {
-            if let Some(first) = data.as_array().and_then(|arr| arr.first()) {
-                if let Some(s) = first.get("status").and_then(Value::as_str) {
-                    state.status = s.to_owned();
-                }
-                if let Some(acts) = first.get("activities").filter(|v| v.is_array()) {
-                    state.self_activities = compact(acts);
-                }
-            }
-        }
+        "SESSIONS_REPLACE" => record_sessions(state, &data),
         "USER_GUILD_SETTINGS_UPDATE" => record_guild_settings(state, &data),
         "GUILD_CREATE" | "GUILD_UPDATE" => record_guild(state, &data, None),
         "GUILD_DELETE" => {
@@ -1399,6 +1406,8 @@ pub fn ingest(event: &str, data_json: &str) {
 pub fn query_json(op: &str, arg1: &str, arg2: &str) -> String {
     match op {
         "me" => with_state(|s| s.me.as_deref().unwrap_or("null").to_owned()).unwrap_or_else(|| "null".to_owned()),
+        "sessionPlatforms" => with_state(|s| s.session_platforms.as_deref().unwrap_or("null").to_owned())
+            .unwrap_or_else(|| "null".to_owned()),
         "status" => with_state(|s| {
             let status_json = serde_json::to_string(&s.status).unwrap_or_else(|_| "\"online\"".to_owned());
             format!(r#"{{"status":{status_json},"activities":{}}}"#, s.self_activities)

@@ -32860,6 +32860,67 @@ fn pin_icon_tracks_uncached_rows_until_history_arrives() {
 }
 
 #[test]
+fn platform_indicators_use_active_sessions_when_enabled_after_ready() {
+    use crate::api::state;
+    use crate::plugin_api::extensions::visible_for_slot;
+    use crate::plugin_api::message_accessories::{DECORATION, resolve_nodes};
+
+    let mut rig = Rig::new();
+    state::reset();
+    let user = json!({"id":"848339671629299742","username":"thororen"});
+    let sessions = json!([
+        {"session_id":"test","client_info":{"client":"mobile","os":"test"},"status":"online"},
+        {"client_info":{"client":"mobile"},"status":"idle"},
+        {"client_info":{"client":"unknown"},"status":"dnd"}
+    ]);
+    state::ingest("READY", &json!({"user":user,"sessions":sessions}).to_string());
+    assert_eq!(
+        state::query("sessionPlatforms", "", ""),
+        json!([
+            {"client_info":{"client":"mobile"},"status":"online"},
+            {"client_info":{"client":"mobile"},"status":"idle"},
+            {"client_info":{"client":"unknown"},"status":"dnd"}
+        ])
+    );
+    const CHANNEL: u64 = 234567890123456789;
+    const MESSAGE: u64 = 345678901234567890;
+    state::ingest(
+        "MESSAGE_CREATE",
+        &json!({"id":MESSAGE.to_string(),"channel_id":CHANNEL.to_string(),"author":user}).to_string(),
+    );
+    settings_model::remove("plugins.PlatformIndicators.profiles");
+    settings_model::set("plugins.PlatformIndicators.badges", false);
+    rig.builtin("PlatformIndicators");
+    assert_eq!(
+        settings_model::value("plugins.PlatformIndicators.profiles"),
+        Some(json!(false))
+    );
+    settings_model::remove("plugins.PlatformIndicators.profiles");
+    let icons = || resolve_nodes(DECORATION, CHANNEL, MESSAGE, visible_for_slot(DECORATION));
+    for event in [
+        None,
+        Some(r#"{"user_id":"848339671629299742","client_status":{"web":"idle"}}"#),
+    ] {
+        if let Some(data) = event {
+            rig.after("PRESENCE_UPDATE", data);
+        }
+        icons();
+        rig.pump();
+        let nodes = icons();
+        let row = nodes[0].meta["node"]["children"].as_array().unwrap();
+        assert_eq!(row.len(), 1);
+        assert_eq!(row[0]["icon"], "equicord/platform/mobile.svg");
+        assert_eq!(row[0]["color"], "positive");
+    }
+    state::ingest("SESSIONS_REPLACE", "[]");
+    assert_eq!(state::query("sessionPlatforms", "", ""), json!([]));
+    state::ingest("READY", r#"{"user":{"id":"1","username":"nobody"}}"#);
+    assert!(state::query("sessionPlatforms", "", "").is_null());
+    rig.disable("PlatformIndicators");
+    state::reset();
+}
+
+#[test]
 fn platform_indicators_appear_in_chat_once_the_presence_arrives() {
     use crate::plugin_api::extensions::visible_for_slot;
     use crate::plugin_api::message_accessories::{DECORATION, resolve_nodes};

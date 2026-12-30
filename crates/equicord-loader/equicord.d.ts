@@ -1711,6 +1711,7 @@ declare const equicord: {
         voiceChannelUsers(channelId: string): Record<string, any>[];
         voiceStates(): Record<string, any>[];
         presence(userId: string): Record<string, any> | undefined;
+        sessionPlatforms(): { client_info: { client: string }; status: string }[] | undefined;
         presenceByActivity(activityId: string): Record<string, any> | undefined;
         messages(channelId: string, limit?: number): Record<string, any>[];
         message(channelId: string, messageId: string): Record<string, any> | undefined;
