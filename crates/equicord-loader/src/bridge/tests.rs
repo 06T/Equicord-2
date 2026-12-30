@@ -25958,7 +25958,8 @@ fn expression_manager_only_offers_the_selected_image_or_emoji() {
     let rest = rig.record_rest();
     crate::api::state::ingest("MESSAGE_CREATE", &json!({
         "id":"223","channel_id":"111","message_snapshots":[{"message":{
-            "content":"<:one:111111111111111111> <:two:222222222222222222>",
+            "content":"<:old:111111111111111111> <a:two~3:222222222222222222>",
+            "reactions":[{"emoji":{"id":"111111111111111111","name":"one"}}],
             "sticker_items":[{"id":"7","name":"Sky","format_type":1},{"id":"8","name":"Rain","format_type":4},{"id":"9","name":"Hidden","format_type":3}]
         }}]
     }).to_string());
@@ -25984,6 +25985,7 @@ fn expression_manager_only_offers_the_selected_image_or_emoji() {
             if target.is_none() {
                 let choices = answer["children"].as_array().unwrap();
                 assert_eq!(choices.len(), 2);
+                assert_eq!(choices[0]["label"], if emoji { ":one:" } else { "Sky" });
                 assert_eq!(choices[1]["label"], if emoji { ":two:" } else { "Rain" });
             } else if target == Some(selected) {
                 assert!(answer.is_object() && answer["children"].is_null(), "{answer}");
@@ -25996,6 +25998,16 @@ fn expression_manager_only_offers_the_selected_image_or_emoji() {
         }
     }
     let upload = "vc-em-upload-as-emoji";
+    crate::api::state::ingest("GUILD_CREATE", r#"{"id":"123","emojis":[{"id":"222222222222222222","name":"renamed"}]}"#);
+    let item = "vc-em-msg-clone-emoji";
+    let menu = json!({
+        "navId":"message","channelId":"111","messageId":"223","emojiId":"222222222222222222",
+        "rows":[{"owner":plugin,"target":"message","id":item}],"answers":{}
+    });
+    let Some(Verdict::Replace(data)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string()) else {
+        panic!("missing emoji menu")
+    };
+    assert_eq!(serde_json::from_str::<Value>(&data).unwrap()["answers"][plugin][item]["label"], "Clone :renamed:");
     let clone = "vc-em-clone";
     for (nav, id, field, value, message, visible) in [
         ("image-context", upload, "attachmentId", "33", None, true),
