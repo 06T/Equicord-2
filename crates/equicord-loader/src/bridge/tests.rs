@@ -15829,7 +15829,10 @@ fn user_voice_tooltips_follow_other_participants_between_channels() {
         .to_string(),
     );
     rig.builtin("UserVoiceShow");
-    state::ingest("MESSAGE_CREATE", r#"{"id":"40","channel_id":"30","author":{"id":"200"}}"#);
+    state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"40","channel_id":"30","author":{"id":"200"}}"#,
+    );
     let render = || resolve_nodes(DECORATION, 30, 40, visible_for_slot(DECORATION));
     test_icons(200);
     rig.pump();
