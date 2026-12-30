@@ -28782,7 +28782,8 @@ fn better_role_dot_copies_rendered_colors_and_respects_the_profile_option() {
             "((equicord) => {\n",
             code,
             r#"
-            })({...equicord, native: {...equicord.native, showToast() {},
+            })({...equicord, native: {...equicord.native,
+                showToast(text, kind) { equicord.storage.set("toast", [text, kind]); },
                 copyToClipboard(text) {equicord.storage.set("copied", text); return true;}
             }});
             "#,
@@ -28793,6 +28794,7 @@ fn better_role_dot_copies_rendered_colors_and_respects_the_profile_option() {
     let profile = r#"{"guildId":"55","roleId":"11"}"#;
     rig.after(click, r##"{"color":"#123abc"}"##);
     assert_eq!(rig.storage(plugin)["copied"], "#123abc");
+    assert_eq!(rig.storage(plugin)["toast"], json!(["Copied to clipboard!", "success"]));
     rig.after(click, profile);
     rig.after(click, r#"{"color":"invalid"}"#);
     assert_eq!(rig.storage(plugin)["copied"], "#123abc");
