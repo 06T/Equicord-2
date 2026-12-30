@@ -46,6 +46,7 @@ export const selfVoiceState = equicord.native.selfVoiceState?.bind(equicord.nati
 export const toggleSelfMute = equicord.native.toggleSelfMute?.bind(equicord.native);
 export const toggleSelfDeaf = equicord.native.toggleSelfDeaf?.bind(equicord.native);
 export const disconnectVoice = equicord.native.disconnectVoice?.bind(equicord.native);
+export const selectVoiceChannel = equicord.native.selectVoiceChannel?.bind(equicord.native);
 export const stopStream = equicord.native.stopStream?.bind(equicord.native);
 export const setPartyMode = equicord.native.setPartyMode?.bind(equicord.native);
 export const getDebugInfo = equicord.native.getDebugInfo?.bind(equicord.native);

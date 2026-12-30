@@ -325,7 +325,8 @@ pub fn for_row(row: Row) -> Vec<Decoration> {
 }
 
 pub fn clicked(click: &str) {
-    if let Ok(payload) = serde_json::from_str::<Value>(click) {
+    if let Ok(mut payload) = serde_json::from_str::<Value>(click) {
+        payload["detail"] = Value::from(crate::components::gpui::click_count());
         let event = if payload["slot"] == "profile_section" {
             "equicord:extension-click"
         } else {

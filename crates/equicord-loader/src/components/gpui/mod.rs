@@ -179,6 +179,13 @@ pub(crate) use widgets::MENU_SURFACE;
 pub(crate) use widgets::MenuMark;
 pub use widgets::{Choice, LAST_PRESS, slider_value};
 
+pub(crate) fn click_count() -> u32 {
+    LAST_PRESS
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .map_or(1, |press| press.1)
+}
+
 #[repr(C, align(8))]
 pub struct Div([u8; 0x88]);
 

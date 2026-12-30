@@ -15433,6 +15433,9 @@ fn call_timer_keeps_the_join_time_until_a_move_or_disconnect() {
 #[test]
 fn user_voice_tooltips_follow_other_participants_between_channels() {
     use crate::api::state;
+    use crate::plugin_api::extensions::visible_for_slot;
+    use crate::plugin_api::message_accessories::{DECORATION, resolve_nodes};
+    use crate::plugin_api::nickname_icons::{test_age_profile, test_icons};
     let mut rig = Rig::new();
     state::reset();
     state::ingest(
@@ -15447,13 +15450,10 @@ fn user_voice_tooltips_follow_other_participants_between_channels() {
         .to_string(),
     );
     rig.builtin("UserVoiceShow");
-    let tooltip = |slot: &str| {
-        crate::plugin_api::extensions::visible_for_slot(slot)
-            .into_iter()
-            .find(|entry| entry.owner == "UserVoiceShow" && entry.target == "200")
-            .and_then(|entry| entry.meta["tooltip"].as_str().map(str::to_owned))
-            .unwrap_or_default()
-    };
+    state::ingest("MESSAGE_CREATE", r#"{"id":"40","channel_id":"30","author":{"id":"200"}}"#);
+    let render = || resolve_nodes(DECORATION, 30, 40, visible_for_slot(DECORATION));
+    test_icons(200);
+    rig.pump();
     for (id, name, channel, expected) in [
         ("200", "Alice", Some("20"), "Participants (1): Alice"),
         ("300", "Bob", Some("20"), "Participants (2): Alice, Bob"),
@@ -15466,14 +15466,20 @@ fn user_voice_tooltips_follow_other_participants_between_channels() {
         state::ingest("VOICE_STATE_UPDATE", &data.to_string());
         rig.after("VOICE_STATE_UPDATE", &data.to_string());
         rig.pump();
-        for slot in ["message_decoration", "profile_section"] {
-            let text = tooltip(slot);
-            assert!(text.contains("Lounge") && text.contains(expected), "{slot} {text:?}");
+        test_age_profile(200, std::time::Duration::from_secs(1));
+        test_icons(200);
+        render();
+        rig.pump();
+        for node in [&render()[0].meta["node"], &test_icons(200)[0].2] {
+            let text = node["tooltip"].as_str().unwrap();
+            assert!(text.contains("Lounge") && text.contains(expected), "{text:?}");
+            assert_eq!(node["action"], "200");
+            assert_eq!(node["children"][0]["icon"], "icons/VoiceNormal.svg");
         }
     }
     rig.disable("UserVoiceShow");
-    assert!(tooltip("message_decoration").is_empty());
-    assert!(tooltip("profile_section").is_empty());
+    assert!(render().is_empty());
+    assert!(test_icons(200).is_empty());
     state::reset();
 }
 
@@ -16610,9 +16616,89 @@ fn message_accessory_factories_render_per_message_and_refresh_on_updater_calls()
 }
 
 #[test]
+fn user_voice_show_delays_navigation_and_joins_only_on_a_double_click() {
+    use crate::api::state;
+    use crate::plugin_api::nickname_icons::test_icons;
+    let mut rig = Rig::new();
+    let plugin = "UserVoiceShow";
+    state::reset();
+    state::ingest(
+        "READY",
+        r#"{"user":{"id":"100"},"private_channels":[{"id":"21","type":3,"name":"Group"}],
+            "guilds":[{"id":"10","owner_id":"101","roles":[{"id":"10","permissions":"1024"}],
+            "members":[{"user":{"id":"100"},"roles":[]}],"channels":[{"id":"22","guild_id":"10","type":2}]}]}"#,
+    );
+    state::ingest(
+        "VOICE_STATE_UPDATE",
+        r#"{"user_id":"200","channel_id":"21","self_deaf":true,"self_mute":true,"member":{"user":{"id":"200","username":"Alice"}}}"#,
+    );
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name UserVoiceShow\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            r#"
+        const timers = new Map();
+        let id = 0;
+        equicord.gateway.on("test:tick", () => {
+            for (const fn of timers.values()) fn();
+            timers.clear();
+        });
+        ((equicord, setTimeout, clearTimeout) => {
+    "#,
+            code,
+            r#"
+        })({...equicord, native: {...equicord.native,
+            openChannel: channel => equicord.storage.set("opened",channel),
+            selectVoiceChannel: channel => { equicord.storage.set("joined",channel); return true; }
+        }}, (fn, delay) => {
+            equicord.storage.set("delay", delay);
+            timers.set(++id,fn);
+            return id;
+        }, id => timers.delete(id));
+    "#,
+        ]
+        .concat(),
+    );
+    test_icons(200);
+    rig.pump();
+    let node = &test_icons(200)[0].2;
+    assert_eq!(node["children"][0]["icon"], "icons/HeadphonesSlash.svg");
+    state::ingest(
+        "VOICE_STATE_UPDATE",
+        r#"{"user_id":"300","guild_id":"10","channel_id":"22","self_deaf":true}"#,
+    );
+    test_icons(300);
+    rig.pump();
+    assert_eq!(test_icons(300)[0].2["children"][0]["icon"], "icons/VoiceLock.svg");
+    rig.after(
+        "equicord:extension-click",
+        r#"{"slot":"message_decoration","owner":"UserVoiceShow","action":"300","detail":2}"#,
+    );
+    assert!(rig.storage(plugin)["joined"].is_null());
+    let click =
+        |detail| json!({"slot":"nickname_icon","owner":plugin,"action":node["action"],"detail":detail}).to_string();
+    rig.after("equicord:extension-click", &click(1));
+    assert_eq!(rig.storage(plugin)["delay"], 250);
+    assert!(rig.storage(plugin)["opened"].is_null());
+    assert!(rig.storage(plugin)["joined"].is_null());
+    rig.after("equicord:extension-click", &click(2));
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["joined"], "21");
+    assert!(rig.storage(plugin)["opened"].is_null());
+    rig.after("equicord:extension-click", &click(1));
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["opened"], "21");
+    rig.disable(plugin);
+    state::reset();
+}
+
+#[test]
 fn user_voice_show_updates_other_participants_when_someone_leaves() {
     use crate::api::state;
-    use crate::plugin_api::extensions;
+    use crate::plugin_api::member_list_decorators::{Row, for_row};
     let mut rig = Rig::new();
     state::reset();
     state::ingest(
@@ -16627,17 +16713,14 @@ fn user_voice_show_updates_other_participants_when_someone_leaves() {
         );
     }
     rig.builtin("UserVoiceShow");
-    let tooltip = || {
-        extensions::all_entries()
-            .into_iter()
-            .find(|e| e.id == "user-voice-show-msg-200")
-            .unwrap()
-            .meta["tooltip"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+    let row = Row::Member {
+        guild: 10,
+        user: 200,
+        owner: false,
     };
-    let initial = tooltip();
+    for_row(row);
+    rig.pump();
+    let initial = for_row(row)[0].tooltip.clone().unwrap();
     assert!(
         initial.contains("Participants (2)") && initial.contains("Alice") && initial.contains("Bob"),
         "{initial}"
@@ -16645,7 +16728,9 @@ fn user_voice_show_updates_other_participants_when_someone_leaves() {
     let leave = r#"{"user_id":"201","channel_id":null}"#;
     state::ingest("VOICE_STATE_UPDATE", leave);
     rig.after("VOICE_STATE_UPDATE", leave);
-    let remaining = tooltip();
+    for_row(row);
+    rig.pump();
+    let remaining = for_row(row)[0].tooltip.clone().unwrap();
     assert!(
         remaining.contains("Participants (1): Alice") && !remaining.contains("Bob"),
         "{remaining}"

@@ -1181,6 +1181,9 @@ pub(crate) fn dispatch_ext_action(slot: &str, owner: &str, id: &str, action: &st
         "id": id,
         "action": action,
     });
+    if matches!(slot, "message_decoration" | "nickname_icon") {
+        payload["detail"] = Value::from(crate::components::gpui::click_count());
+    }
     if let Some(val) = value {
         payload["value"] = Value::String(val.to_owned());
     }

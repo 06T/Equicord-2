@@ -950,6 +950,7 @@ declare namespace Equicord {
         toggleSelfMute?(): boolean;
         toggleSelfDeaf?(): boolean;
         disconnectVoice?(): boolean;
+        selectVoiceChannel?(channelId: string): boolean;
         stopStream?(channelId: string): boolean;
         setPartyMode?(enabled: boolean | null, intensity: number | null): boolean;
         /** Draws each user's banner behind their member list row, keyed by user id. Null takes them away. */
@@ -1128,7 +1129,7 @@ declare namespace Equicord {
         /** Makes it a pill of this color. */
         background?: string;
         tooltip?: string;
-        onClick?(): void;
+        onClick?(detail: number): void;
     }
 
     type MemberListDecoratorFactory = (props: DecoratorProps) => MemberListDecoration | readonly (MemberListDecoration | null | undefined | false)[] | null | undefined | false;
@@ -1157,6 +1158,7 @@ declare namespace Equicord {
 
     interface UiClickEvent {
         slot: string;
+        detail?: number;
         owner: string;
         id: string;
         pointer?: Pick<SurfacePointerEvent, "clientX" | "clientY">;

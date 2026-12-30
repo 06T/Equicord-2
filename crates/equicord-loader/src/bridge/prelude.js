@@ -172,7 +172,7 @@
     const clickDecorator = payload => {
         if (payload?.owner !== manifest.name) return;
         const item = decorationAnswers.get(decorationKey(payload, payload.identifier))?.[payload.index];
-        if (typeof item?.onClick === "function") guard(`member list decorator ${payload.identifier}`, () => item.onClick());
+        if (typeof item?.onClick === "function") guard(`member list decorator ${payload.identifier}`, () => item.onClick(payload.detail ?? 1));
     };
     const addMemberListDecorator = (identifier, render, onlyIn) => {
         if (typeof render !== "function") throw new TypeError("addMemberListDecorator expects a render function");
