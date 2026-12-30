@@ -2298,6 +2298,9 @@ fn theme_attributes_follow_the_message_author_for_one_frame() {
     use super::surface_refs;
     use crate::api::{settings_model, state, styles};
 
+    let _lock = settings_model::tests::LOCK
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
     let key = "plugins.ThemeAttributes.enabled";
     let previous = settings_model::value(key);
     state::reset();

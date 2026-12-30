@@ -172,6 +172,9 @@ pub(crate) mod linux {
                 );
             }
         }
+        let _lock = settings_model::tests::LOCK
+            .lock()
+            .unwrap_or_else(|err| err.into_inner());
         let enabled = "plugins.Title.enabled";
         let title = "plugins.Title.title";
         let old_enabled = settings_model::value(enabled);

@@ -259,6 +259,7 @@ mod tests {
 
     #[test]
     fn later_clips_overwrite_their_slot_at_the_requested_pitch() {
+        let _home = crate::api::settings_model::tests::Home::new("pcm");
         let bytes: String = CLIP.iter().map(|byte| format!("%{byte:02x}")).collect();
         let audio = format!("data:audio/wav,{bytes}");
         let wav = render(&json!({

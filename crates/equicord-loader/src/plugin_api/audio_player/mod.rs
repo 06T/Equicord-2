@@ -722,6 +722,7 @@ mod tests {
 
     #[test]
     fn a_data_uri_without_base64_is_percent_decoded() {
+        let _home = crate::api::settings_model::tests::Home::new("audio-data");
         let path = fetch("data:audio/wav,RIFF%00%2fx%zz%4").unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"RIFF\x00/x%zz%4");
         assert_eq!(path.extension().unwrap(), "wav");

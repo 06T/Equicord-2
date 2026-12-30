@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use super::engine::Engine;
 use super::*;
 
-use crate::api::settings_model::tests::LOCK;
+use crate::api::settings_model::tests::{LOCK, swap_store};
 use twox_hash::XxHash64;
 
 struct Rig {
@@ -12,6 +12,7 @@ struct Rig {
     tasks: Receiver<Task>,
     home: std::path::PathBuf,
     loaded: Vec<String>,
+    previous_settings: BTreeMap<String, Value>,
     _lock: std::sync::MutexGuard<'static, ()>,
 }
 
@@ -26,11 +27,14 @@ impl Rig {
         unsafe { std::env::set_var("EQUICORD_HOME", &home) };
         let (sender, tasks) = channel();
         *TASKS.lock().unwrap() = Some(sender);
+        let mut previous_settings = BTreeMap::new();
+        swap_store(&mut previous_settings);
         Rig {
             engine: Engine::new().unwrap(),
             tasks,
             home,
             loaded: Vec::new(),
+            previous_settings,
             _lock: lock,
         }
     }
@@ -243,6 +247,7 @@ impl Drop for Rig {
                 plugins::unregister(plugin.name);
             }
         }
+        swap_store(&mut self.previous_settings);
         let _ = std::fs::remove_dir_all(&self.home);
     }
 }
@@ -550,21 +555,18 @@ fn quick_reaction_editor_searches_native_aliases_without_duplicate_tiles() {
 }
 
 #[test]
-fn quick_reactions_use_session_counts_favorites_and_grid_limits() {
+fn quick_reactions_rank_frequent_emoji_and_limit_the_grid_and_popover() {
     let mut rig = Rig::new();
     let plugin = "MoreQuickReactions";
-    settings_model::set("plugins.SuperReactionTweaks.enabled", false);
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name MoreQuickReactions\n"))
         .unwrap();
     for (key, value) in [
         ("enabled", json!(true)),
-        ("reactionCount", json!(5)),
-        ("rows", json!(1)),
+        ("reactionCount", json!(3)),
         ("columns", json!(2)),
         ("compactMode", json!(true)),
-        ("scroll", json!(true)),
         ("frequentEmojis", json!(true)),
     ] {
         settings_model::put(&format!("plugins.{plugin}.{key}"), value);
@@ -575,80 +577,54 @@ fn quick_reactions_use_session_counts_favorites_and_grid_limits() {
             "((equicord) => {\n",
             code,
             r#"
-        })({
-            ...equicord,
-            stores: {...equicord.stores,me: () => ({id:"100", premium_type:1}),channel: () => ({type:1}),
-                message: () => ({reactions:[{me:true,emoji:{name:"⭐"}}]}),
-                loadFrecency: async () => ({favoriteEmojis:{emojis:["🍏"]}})
-            },
-            RestAPI: {
-                del: path => equicord.storage.set("removed",decodeURIComponent(path)),
-                put: path => equicord.storage.set("added",decodeURIComponent(path))
-            },
-            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
-                equicord.storage.set("grid",options.body);
-                Promise.resolve().then(() => {
-                    if (equicord.storage.get("added")?.includes("?type=1")) options.onAction("burst","false");
-                    options.onAction("pick-0");
-                });
-                return {close: () => {}};
-            }}}
-        });
+        })((() => {
+            const data = {
+                favoriteEmojis: {emojis: ["🍏"]},
+                emojiReactionFrecency: {emojis: {"☀️": {totalUses: 1}, "⭐": {totalUses: 3}}},
+                emojiFrecency: {emojis: {"🔥": {totalUses: 2}, "🚒": {totalUses: 1}}}
+            };
+            return {
+                ...equicord,
+                stores: {...equicord.stores, frecency: () => data, loadFrecency: async () => data},
+                RestAPI: {put: ({url}) => equicord.storage.set("added", decodeURIComponent(url))},
+                ui: {...equicord.ui, modals: {...equicord.ui.modals, open() {
+                    return {native: true, close() {}, update({body}) {equicord.storage.set("grid", body);}};
+                }}}
+            };
+        })());
         "#,
         ]
         .concat(),
     );
-    rig.after("MESSAGE_REACTION_ADD", r#"{"user_id":"200","emoji":{"name":"☀️"}}"#);
-    rig.after("MESSAGE_REACTION_ADD", r#"{"user_id":"100","emoji":{"name":"⭐"}}"#);
-    let click = r#"{"slot":"context_menu","target":"message","owner":"MoreQuickReactions","id":"quick-reactions","messageId":"22","channelId":"11"}"#;
-    rig.after("equicord:context-menu-click", click);
-    rig.pump();
-    let data = rig.storage(plugin);
-    let grid = &data["grid"];
-    assert_valid_ui_node(grid, plugin);
-    assert_eq!(grid["type"], "scroll");
-    assert_eq!(grid["children"].as_array().unwrap().len(), 3);
-    assert_eq!(grid["children"][2]["children"].as_array().unwrap().len(), 1);
-    assert_eq!(grid["children"][0]["children"][0]["size"], "small");
-    assert_eq!(data["removed"], "/channels/11/messages/22/reactions/⭐/@me");
-    for setting in ["scroll", "frequentEmojis"] {
-        let key = format!("plugins.{plugin}.{setting}");
-        settings_model::set(&key, false);
-        rig.engine.handle(Task::Setting(key));
-    }
-    rig.after("equicord:context-menu-click", click);
-    rig.pump();
-    let data = rig.storage(plugin);
-    assert_eq!(data["grid"]["type"], "stack");
-    assert_eq!(data["grid"]["children"].as_array().unwrap().len(), 1);
-    assert_eq!(data["added"], "/channels/11/messages/22/reactions/🍏/@me");
-    settings_model::set("plugins.SuperReactionTweaks.superReactByDefault", true);
-    rig.builtin("SuperReactionTweaks");
-    rig.after("equicord:context-menu-click", click);
-    rig.pump();
+    let target = json!({"target":"message","messageId":"22","channelId":"11"});
+    let menu = json!({"navId":"message","navIds":["message"],"channelId":"11","messageId":"22","children":[]});
+    rig.before(crate::plugin_api::context_menu::PATCH_EVENT, &menu.to_string());
+    rig.click("context_menu", plugin, "more-quick-reactions", target.clone());
     let data = rig.storage(plugin);
     assert_valid_ui_node(&data["grid"], plugin);
-    assert_eq!(data["grid"]["children"][0]["value"], true);
-    assert_eq!(data["added"], "/channels/11/messages/22/reactions/🍏/@me?type=1");
-    rig.after("equicord:context-menu-click", click);
-    rig.pump();
+    let rows = &data["grid"]["children"][0]["children"];
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["height"], 34);
+    assert_eq!(rows[0]["children"].as_array().unwrap().len(), 2);
+    assert_eq!(rows[1]["children"].as_array().unwrap().len(), 1);
+    assert_eq!(rows[1]["children"][0]["children"][0]["text"], "🔥");
+    let buttons = crate::plugin_api::extensions::visible_for_slot("message_popover");
+    assert_eq!(buttons.iter().filter(|entry| entry.owner == plugin).count(), 2);
+    rig.click("message_popover", plugin, "quick-react-0", target.clone());
+    assert_eq!(
+        rig.storage(plugin)["added"],
+        "/channels/11/messages/22/reactions/⭐/@me"
+    );
+    let key = "plugins.MoreQuickReactions.frequentEmojis";
+    settings_model::set(key, false);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    rig.click("message_popover", plugin, "quick-react-0", target);
     assert_eq!(
         rig.storage(plugin)["added"],
         "/channels/11/messages/22/reactions/🍏/@me"
     );
-    rig.disable("SuperReactionTweaks");
-    settings_model::remove("plugins.SuperReactionTweaks.superReactByDefault");
-    settings_model::remove("plugins.SuperReactionTweaks.enabled");
     rig.disable(plugin);
-    for key in [
-        "enabled",
-        "reactionCount",
-        "rows",
-        "columns",
-        "compactMode",
-        "scroll",
-        "frequentEmojis",
-    ] {
+    for key in ["enabled", "reactionCount", "columns", "compactMode", "frequentEmojis"] {
         settings_model::remove(&format!("plugins.{plugin}.{key}"));
     }
 }
@@ -7514,13 +7490,11 @@ fn sticker_blocker_at_someone_sed_enhanced_and_message_burst() {
 fn gateway_before_ready_stays_under_budget_with_all_plugins_enabled() {
     let mut rig = Rig::new();
     let _rest = rig.record_rest();
-    let mut names = Vec::new();
     for (_, code) in BUILTIN {
         let source = parse(code, false).unwrap();
-        let name = source.name.clone();
-        settings_model::set(&format!("plugins.{name}.enabled"), true);
+        settings_model::set(&format!("plugins.{}.enabled", source.name), true);
+        rig.loaded.push(source.name.clone());
         rig.engine.load(source);
-        names.push(name);
     }
 
     // Build a realistic ~1 MB READY payload (80 guilds, channels, members, presences, voice states, users).
@@ -7567,12 +7541,13 @@ fn gateway_before_ready_stays_under_budget_with_all_plugins_enabled() {
     eprintln!(
         "READY benchmark: payload={} KB, plugins={}, elapsed={} ms",
         huge_ready.len() / 1024,
-        names.len(),
+        rig.loaded.len(),
         elapsed.as_millis()
     );
 
+    let log = std::fs::read_to_string(rig.home.join("equicord.log")).unwrap_or_default();
     let Some(Verdict::Replace(out)) = verdict else {
-        panic!("expected rewritten READY payload, elapsed={elapsed:?}");
+        panic!("expected rewritten READY payload, elapsed={elapsed:?}, {log}");
     };
     let parsed: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["user"]["premium_type"], 2);
@@ -7580,14 +7555,11 @@ fn gateway_before_ready_stays_under_budget_with_all_plugins_enabled() {
     assert_eq!(parsed["guilds"][0]["voice_states"][0]["self_video"], false);
     assert_eq!(parsed["guilds"][0]["presences"][0]["activities"][0]["state"], "Artist");
 
-    // Guard against hitting the 100ms BEFORE_LIMIT in release builds (debug builds are slower, so warn if > 80ms).
-    let log = std::fs::read_to_string(rig.home.join("equicord.log")).unwrap_or_default();
+    assert!(elapsed < before_limit("READY"), "{elapsed:?}");
     assert!(
         !log.contains("took too long"),
         "plugin timed out on large READY:\n{log}"
     );
-
-    rig.loaded = names;
 }
 
 #[test]
@@ -9622,6 +9594,8 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
 
 #[test]
 fn who_reacted_renders_profiles_and_caches_history() {
+    use crate::plugin_api::{extensions, message_accessories as accessories};
+
     let mut rig = Rig::new();
     crate::api::state::reset();
     let plugin = "WhoReacted";
@@ -9647,24 +9621,32 @@ fn who_reacted_renders_profiles_and_caches_history() {
         ]
         .concat(),
     );
-    let message = json!({"reactions":[{"emoji":{"name":"party","id":"345"},"count":2}]});
-    let node = rig.message_accessory(plugin, 71, 72, message.clone());
-    assert_valid_ui_node(&node, plugin);
-    let row = &node["children"][0]["children"];
-    assert_eq!(row[1]["action"], "77");
-    assert_eq!(row[1]["children"][0]["name"], "reactor");
-    assert_eq!(row[2]["text"], "+1");
+    let message = json!({"channel_id":"71","id":"72","reactions":[{"emoji":{"name":"party","id":"345"},"count":2}]});
+    crate::api::state::ingest("MESSAGE_CREATE", &message.to_string());
+    for _ in 0..2 {
+        let entries = extensions::visible_for_slot(accessories::ACCESSORY);
+        accessories::resolve(71, 72, entries, || None);
+        rig.pump();
+        let stack = accessories::reaction_stack(71, 72, "345", false).unwrap();
+        let node = &stack.meta["node"];
+        assert_valid_ui_node(node, plugin);
+        let row = &node["children"];
+        let avatar = &row[0]["children"][0];
+        assert_eq!(avatar["action"], "user:77");
+        assert_eq!(avatar["children"][0]["name"], "reactor");
+        assert_eq!(row[1]["children"][0]["text"], "+1");
+        accessories::invalidate_slot(accessories::ACCESSORY, 71, 72);
+    }
     assert_eq!(
         rig.storage(plugin)["request"]["url"],
         "/channels/71/messages/72/reactions/party%3A345"
     );
     rig.after(
         "equicord:extension-action",
-        &json!({"slot":"message_accessory","owner":plugin,"id":plugin,"action":"77","messageId":"72","channelId":"71"})
+        &json!({"slot":"message_accessory","owner":plugin,"id":plugin,"action":"user:77","messageId":"72","channelId":"71"})
             .to_string(),
     );
     assert_eq!(rig.storage(plugin)["profile"], "77");
-    rig.message_accessory(plugin, 71, 72, message);
     assert_eq!(rig.storage(plugin)["calls"], 1);
     rig.disable(plugin);
     crate::api::state::reset();
@@ -27703,7 +27685,6 @@ fn user_settings_proto_get_update_and_ingest() {
 fn backend_user_settings_local_socket_and_debug_info() {
     let mut rig = Rig::new();
     crate::api::state::reset();
-    let _ = crate::api::gateway::drain_queued_sends();
     let rest_log = rig.record_rest();
 
     // 1. userSettings: READY + USER_SETTINGS_UPDATE + update() PATCH
@@ -27892,7 +27873,25 @@ fn backend_user_settings_local_socket_and_debug_info() {
     });
 
     settings_model::put("plugins.OrbolayBridge.port", json!(ws_port));
-    rig.builtin("OrbolayBridge");
+    settings_model::set("plugins.OrbolayBridge.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name OrbolayBridge\n"))
+        .unwrap();
+    rig.load(
+        "OrbolayBridge",
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord, native: {...equicord.native, disconnectVoice() {
+            equicord.storage.set("disconnected", true);
+            return true;
+        }}});
+        "#,
+        ]
+        .concat(),
+    );
     // Pump incoming LocalWsEvent tasks until server finishes
     for i in 0..60 {
         rig.pump();
@@ -27921,14 +27920,7 @@ fn backend_user_settings_local_socket_and_debug_info() {
             .iter()
             .any(|m| m["userId"] == "300" && m["username"] == "Sam" && m["avatarUrl"] == "av")
     );
-    let gw_sent = crate::api::gateway::drain_queued_sends();
-    assert!(
-        gw_sent.iter().any(|s| {
-            let v: Value = serde_json::from_str(s).unwrap();
-            v["op"] == 4 && v["d"]["channel_id"].is_null()
-        }),
-        "OrbolayBridge DISCONNECT should queue gateway op 4 disconnect: {gw_sent:?}"
-    );
+    assert_eq!(rig.storage("OrbolayBridge")["disconnected"], true);
     rig.disable("OrbolayBridge");
     assert_eq!(crate::api::local_net::active_count(), 0);
     settings_model::put("plugins.OrbolayBridge.port", json!(6888));
@@ -30605,6 +30597,7 @@ fn a_backend_that_only_answers_v1_is_used_as_v1() {
 #[test]
 fn cloud_calls_answer_the_plugin_when_they_end() {
     let mut rig = Rig::new();
+    settings_model::set("cloud.authenticated", true);
     crate::api::rest::set_test_mock(Some(|request: &Value| {
         let status = if request["path"] == "/users/@me" { 200 } else { 404 };
         Ok(crate::api::rest::Response {
