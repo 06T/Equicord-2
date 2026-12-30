@@ -122,7 +122,7 @@ pub(crate) unsafe fn append_reactors(div: *mut Div, window: usize, app: usize, p
     });
 }
 
-fn rendered_channel(message_id: u64) -> Option<u64> {
+pub(crate) fn rendered_channel(message_id: u64) -> Option<u64> {
     let (channel_id, rendered) = RENDERED_ROWS.lock().ok()?[message_id as usize % ROW_ID_SLOTS];
     (message_id != 0 && rendered == message_id && channel_id != 0).then_some(channel_id)
 }
