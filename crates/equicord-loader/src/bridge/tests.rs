@@ -11542,6 +11542,12 @@ fn image_zoom_scales_wheel_input_over_the_preview_and_respects_session_settings(
     rig.after("pointer", r#"{"kind":"move"}"#);
     rig.after("equicord:wheel", r#"{"deltaY":-50,"deltaMode":0}"#);
     wait_for_lens(&mut rig, json!([3.25, 150, 150]));
+    for _ in 0..4 {
+        rig.after("equicord:wheel", r#"{"deltaY":-0.5,"deltaMode":0,"shift":true}"#);
+    }
+    wait_for_lens(&mut rig, json!([3.25, 151, 151]));
+    rig.after("equicord:wheel", r#"{"deltaY":2,"deltaMode":0,"shift":true}"#);
+    wait_for_lens(&mut rig, json!([3.25, 150, 150]));
     rig.after("equicord:wheel", r#"{"deltaY":-3,"deltaMode":1,"shift":true}"#);
     wait_for_lens(&mut rig, json!([3.25, 200, 200]));
     settings_model::set("plugins.ImageZoom.invertScroll", false);
