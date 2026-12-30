@@ -21541,6 +21541,25 @@ fn batch9_gateway_and_rest_plugins_watching_typing_unreads_friends_connections_a
 }
 
 #[test]
+fn sort_friends_migrates_request_dates_from_the_old_plugin_name() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name SortFriends\n"))
+        .unwrap();
+    let old = "plugins.SortFriendRequests.showDates";
+    let current = "plugins.SortFriends.showDates";
+    settings_model::remove("plugins.SortFriends.enabled");
+    settings_model::remove(current);
+    settings_model::set(old, true);
+    rig.loaded.push("SortFriends".into());
+    rig.engine.load(parse(code, false).unwrap());
+    assert!(settings_model::get_or(current, false));
+    assert!(!settings_model::get_or(old, false));
+    settings_model::remove(current);
+}
+
+#[test]
 fn sort_friends_orders_pending_requests_and_dates_profiles() {
     use crate::api::state;
     use crate::plugin_api::profile_sections::test_sections;
