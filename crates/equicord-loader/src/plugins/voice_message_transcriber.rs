@@ -110,7 +110,7 @@ impl Model {
     }
 }
 
-fn run(command: &mut Command, mut input: File, seconds: u64) -> std::io::Result<File> {
+pub(super) fn run(command: &mut Command, mut input: File, seconds: u64) -> std::io::Result<File> {
     input.rewind()?;
     let mut output = temporary_file()?;
     #[cfg(windows)]

@@ -200,9 +200,12 @@ fn host_object<'js>(ctx: &Ctx<'js>, shared: &Arc<Shared>, name: &str) -> rquickj
     let owner = name.to_owned();
     host.set(
         "pickFiles",
-        Function::new(ctx.clone(), move |id: u32, accept: String, multiple: bool| {
-            host::pick_files(&owner, id, &accept, multiple);
-        })?,
+        Function::new(
+            ctx.clone(),
+            move |id: u32, accept: String, multiple: bool, audio: bool| {
+                host::pick_files(&owner, id, &accept, multiple, audio);
+            },
+        )?,
     )?;
     let owner = name.to_owned();
     host.set(

@@ -9713,7 +9713,10 @@ fn background_voice_player_seeks_changes_speed_and_releases_the_player() {
 
 #[test]
 fn voice_messages_validate_files_and_only_upload_to_the_confirmed_channel() {
+    use crate::plugin_api::audio_player::{Op, take_ops};
+
     let mut rig = Rig::new();
+    take_ops();
     let plugin = "VoiceMessages";
     settings_model::set("plugins.VoiceMessages.enabled", true);
     let (_, code) = BUILTIN
@@ -9727,7 +9730,7 @@ fn voice_messages_validate_files_and_only_upload_to_the_confirmed_channel() {
         return {...equicord,
             native:{...equicord.native,readClipboard:()=>"",showToast:message=>store.set("toast",message)},
             stores:{...equicord.stores,activeChannelId:()=>channel,me:()=>({id:"10"}),channel:()=>({type:1})},
-            files:{...equicord.files,pickFiles:async()=>{
+            files:{...equicord.files,pickFiles:async options=>{
                 const bytes = new Uint8Array(76);
                 const view = new DataView(bytes.buffer);
                 bytes.set(new TextEncoder().encode("OggS"));
@@ -9737,6 +9740,10 @@ fn voice_messages_validate_files_and_only_upload_to_the_confirmed_channel() {
                 bytes.set(new TextEncoder().encode("OggS"),47);
                 bytes[52]=4; bytes[73]=1; bytes[74]=step===1?10:1;
                 view.setUint32(53,72312,true);
+                if (step===4) return [{
+                    name:"sample.wav",bytes:new Uint8Array(15),audio:options.audio && {duration:2.75,waveform:"AH7/AA=="},
+                    preview:callbacks=>equicord.audio.createAudioPlayer("blob:preview",callbacks,"UklGRg=="),
+                }];
                 return [{name:"sample.ogg",bytes}];
             }},
             RestAPI:{post:async({url,body})=>{
@@ -9753,9 +9760,14 @@ fn voice_messages_validate_files_and_only_upload_to_the_confirmed_channel() {
                 Promise.resolve().then(async()=>{
                     await options.onAction("choose");
                     if(step===2) channel="45";
+                    if(step===4) {
+                        await options.onAction("preview");
+                        await options.onAction("seek:0.5");
+                        await options.onAction("preview");
+                    }
                     await options.onAction("send");
                 });
-                return {native:true,update:next=>store.set("view",next),close:options.onClose};
+                return {native:true,update:next=>{if(next.body)store.set("view",next.body);},close:options.onClose};
             }}}
         };
     })(),async(url,options)=>{
@@ -9786,7 +9798,48 @@ fn voice_messages_validate_files_and_only_upload_to_the_confirmed_channel() {
     assert_eq!(body["flags"], 8192);
     assert_eq!(body["content"], "");
     assert_eq!(body["attachments"][0]["duration_secs"], 1.5);
+    assert_eq!(body["attachments"][0]["waveform"], "AAAAAAAAAAAA");
     assert_eq!(body["attachments"][0]["uploaded_filename"], "uploaded");
+    assert_eq!(body["channel_id"], "44");
+    assert!(body["nonce"].as_str().unwrap().parse::<u64>().is_ok());
+    rig.builtin("SilentMessageToggle");
+    settings_model::set("plugins.SilentMessageToggle.enabled", true);
+    settings_model::set("plugins.SilentMessageToggle.silent", true);
+    settings_model::set("plugins.SilentMessageToggle.autoDisable", true);
+    settings_model::set("uiElements.chatBarButtons.SilentMessageToggle.enabled", true);
+    rig.click(
+        "context_menu",
+        plugin,
+        "vc-send-vmsg",
+        json!({"target":"channel-attach","channelId":"44"}),
+    );
+    let data = rig.storage(plugin);
+    assert_eq!(data["put"], json!(["PUT", 15]));
+    assert_eq!(data["view"]["children"][1]["children"][2]["action"], "seek:0.5");
+    assert_eq!(data["result"]["body"]["flags"], 12288);
+    assert_eq!(
+        settings_model::value("plugins.SilentMessageToggle.silent"),
+        Some(json!(false))
+    );
+    let attachment = &data["result"]["body"]["attachments"][0];
+    assert_eq!(attachment["waveform"], "AH7/AA==");
+    assert_eq!(attachment["duration_secs"], 2.75);
+    rig.pump();
+    assert_eq!(
+        take_ops().into_iter().map(|(_, _, op)| op).collect::<Vec<_>>(),
+        [
+            Op::Preview("UklGRg==".into()),
+            Op::Play { looping: false },
+            Op::Seek(1.375),
+            Op::Pause,
+            Op::Delete
+        ]
+    );
+    settings_model::remove("plugins.SilentMessageToggle.enabled");
+    settings_model::remove("plugins.SilentMessageToggle.silent");
+    settings_model::remove("plugins.SilentMessageToggle.autoDisable");
+    settings_model::remove("uiElements.chatBarButtons.SilentMessageToggle.enabled");
+    plugins::unregister("SilentMessageToggle");
 }
 
 #[test]

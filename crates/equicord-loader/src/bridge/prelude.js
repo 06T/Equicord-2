@@ -1451,11 +1451,11 @@
                     host.pickFile(id);
                 });
             },
-            pickFiles({ accept = "", multiple = false } = {}) {
+            pickFiles({ accept = "", multiple = false, audio = false } = {}) {
                 return new Promise((resolve, reject) => {
                     const id = host.requestId();
-                    requests.set(id, { resolve, reject, file: "pickFiles" });
-                    host.pickFiles(id, String(accept), Boolean(multiple));
+                    requests.set(id, { resolve, reject, file: audio && !multiple ? "pickAudio" : "pickFiles" });
+                    host.pickFiles(id, String(accept), Boolean(multiple), Boolean(audio));
                 });
             },
             saveJson(defaultName, content) {
@@ -2827,7 +2827,7 @@
             let nextId = 1;
             let nextRequest = 1;
             let processing = null;
-            const createAudioPlayer = (audio, options = {}) => {
+            const createAudioPlayer = (audio, options = {}, preview) => {
                 const original = { audio: String(audio), volume: number(options?.volume, 100, 0, 100), speed: number(options?.speed, 1, 0.0625, 16) };
                 const p = {
                     id: 0,
@@ -2867,7 +2867,8 @@
                             else log.warn(`could not play ${original.audio.slice(0, 100)}: ${message}`);
                         },
                     });
-                    send(options?.analyze ? "analyze" : "load", p.id, original);
+                    if (preview && original.audio === "blob:preview") host.audioOp("preview", p.id, preview);
+                    else send(options?.analyze ? "analyze" : "load", p.id, original);
                 };
                 const destroy = () => {
                     if (!p.id) return;
@@ -3415,8 +3416,11 @@
             if (file) {
                 if (error !== undefined) return reject(new Error(error));
                 if (file === "pick") return resolve(parsed.cancelled ? null : (text ?? null));
-                if (file === "pickFiles") {
-                    return resolve(parsed.cancelled ? null : parsed.files.map(({ name, bytesBase64 }) => ({ name, bytes: base64ToBytes(bytesBase64) })));
+                if (file === "pickFiles" || file === "pickAudio") {
+                    return resolve(parsed.cancelled ? null : parsed.files.map(({ bytesBase64, ...picked }) => {
+                        if (file === "pickAudio") picked.preview = callbacks => equicord.audio.createAudioPlayer("blob:preview", callbacks, bytesBase64);
+                        return { ...picked, bytes: base64ToBytes(bytesBase64) };
+                    }));
                 }
                 if (file === "upload") return resolve({ size: parsed.size, chunk: host.takeUploadChunk(id) });
                 return resolve(Boolean(parsed.saved));

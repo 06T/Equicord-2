@@ -1900,7 +1900,12 @@ declare const equicord: {
     readonly files: {
         pickJson(): Promise<string | null>;
         /** accept is a comma list like ".mp3,.wav", anything else allows every file. Null when cancelled, rejects past 32 MiB in total. */
-        pickFiles(options?: { accept?: string; multiple?: boolean }): Promise<{ name: string; bytes: Uint8Array }[] | null>;
+        pickFiles(options?: { accept?: string; multiple?: boolean; audio?: boolean }): Promise<{
+            name: string;
+            bytes: Uint8Array;
+            audio?: { duration: number; waveform: string };
+            preview?(callbacks?: Pick<Equicord.AudioPlayerOptions, "onEnded" | "onError">): Equicord.AudioPlayer;
+        }[] | null>;
         saveJson(defaultName: string, content: string): Promise<boolean>;
         /** False when cancelled. */
         /** Stage an encoded image in this channel’s composer without sending it. */
