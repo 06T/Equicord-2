@@ -3418,6 +3418,7 @@
                 return resolve(Object.freeze({
                     url: finalUrl,
                     redirected: finalUrl !== url,
+                    bytesBase64: b64,
                     status,
                     ok: status >= 200 && status < 300,
                     headers: Object.freeze({ get: name => named.get(String(name).toLowerCase()) ?? null, has: name => named.has(String(name).toLowerCase()) }),

@@ -21117,6 +21117,20 @@ fn batch9_server_profile_tone_color_and_quote_plugins() {
 #[test]
 fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile() {
     let mut rig = Rig::new();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let log = requests.clone();
+    crate::api::rest::set_test_mock(Some(move |request: &Value| {
+        let path = request["path"].as_str().unwrap();
+        log.lock().unwrap().push(path.to_owned());
+        let gif = path.contains(".gif");
+        let mime = if gif { "image/gif" } else { "image/png" };
+        Ok(crate::api::rest::Response {
+            status: if path.ends_with("local.png?size=512") { 404 } else { 200 },
+            headers: [("content-type".to_owned(), mime.to_owned())].into(),
+            text: String::new(),
+            bytes: vec![if gif { 1 } else { 2 }, 3, 4, 5],
+        })
+    }));
     settings_model::set("plugins.ProfileSets.enabled", true);
     let (_, code) = BUILTIN
         .iter()
@@ -21139,20 +21153,24 @@ fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile()
                         await panel.onAction("save");
                     }});
                 },
+                userSettings: {...equicord.userSettings, getSetting(group, key) {
+                    if (group === "status" && key === "customStatus")
+                        return {text:"Busy", emojiId:"77", emojiName:"star", expiresAtMs:"1234", createdAtMs:"12"};
+                }},
                 stores: {
                     ...equicord.stores,
                     activeChannelId: () => "10",
                     channel: () => ({guild_id:"20"}),
-                    me: () => ({id:"30", global_name:"Main", primary_guild:{identity_guild_id:"40"}}),
+                    me: () => ({id:"30", avatar:"a_new", global_name:"Main", primary_guild:{identity_guild_id:"40"}}),
                     profile: (_, guild) => ({
-                        user_profile: {bio:"Global", accent_color:123, collectibles:[
+                        user_profile: {bio:"Global", banner:"cover", accent_color:123, collectibles:[
                             {type:2, sku_id:"60"}, {type:1, sku_id:"70", expires_at:"2000-01-01T00:00:00Z"},
                             {type:1, sku_id:"80", title:"Stars", animation_type:2}
                         ]},
                         user: {avatar_decoration_data:{sku_id:"50", asset:"flower"},
                             display_name_styles:{font_id:1, effect_id:2, colors:[9]}},
                         guild_member_profile: guild === "20" ? {bio:"Local", theme_colors:[1,2], profile_effect:{sku_id:"90"}} : null,
-                        guild_member: {nick:"Nickname", collectibles:{nameplate:{sku_id:"60", asset:"stars"}}}
+                        guild_member: {nick:"Nickname", avatar:"local", collectibles:{nameplate:{sku_id:"60", asset:"stars"}}}
                     })
                 },
                 ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
@@ -21167,11 +21185,30 @@ fn profile_sets_keep_server_names_and_cosmetics_separate_from_the_main_profile()
         .concat(),
     );
     rig.pump();
+    crate::api::rest::clear_test_mock();
     let stored = rig.storage("ProfileSets");
     let main = &stored["ProfilePresets_v2_Main:30"];
     let server = &stored["ProfilePresets_v2_Server:30"];
     assert_eq!(main["globalName"], "Main");
     assert_eq!(main["primaryGuildId"], "40");
+    assert_eq!(
+        main["customStatus"],
+        json!({"text":"Busy","emojiId":"77","emojiName":"star","expiresAtMs":"1234"})
+    );
+    assert_eq!(main["avatarDataUrl"], "data:image/gif;base64,AQMEBQ==");
+    assert_eq!(server["avatarDataUrl"], "data:image/png;base64,AgMEBQ==");
+    assert_eq!(server["bannerDataUrl"], main["bannerDataUrl"]);
+    assert_eq!(server["customStatus"], Value::Null);
+    assert_eq!(
+        *requests.lock().unwrap(),
+        [
+            "https://cdn.discordapp.com/avatars/30/a_new.gif?size=512",
+            "https://cdn.discordapp.com/banners/30/cover.png?size=1024",
+            "https://cdn.discordapp.com/guilds/20/users/30/avatars/local.png?size=512",
+            "https://cdn.discordapp.com/banners/30/cover.png?size=1024",
+            "https://cdn.discordapp.com/guilds/20/users/30/avatars/local.png?size=256"
+        ]
+    );
     assert_eq!(main["accentColor"], 123);
     assert_eq!(main["avatarDecoration"]["skuId"], "50");
     assert_eq!(main["profileEffect"]["skuId"], "80");

@@ -709,6 +709,7 @@ declare namespace Equicord {
 
     interface FetchResponse {
         readonly url: string;
+        readonly bytesBase64: string | null;
         readonly redirected: boolean;
         readonly status: number;
         readonly ok: boolean;
