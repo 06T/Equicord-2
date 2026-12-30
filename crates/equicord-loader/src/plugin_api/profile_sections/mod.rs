@@ -1889,6 +1889,9 @@ pub fn install(image: &Image) -> String {
     };
     CARD_USER.store(hooks.card_user, Ordering::Relaxed);
     CARD_MODE.store(hooks.card_mode, Ordering::Relaxed);
+    if let Err(err) = crate::patches::better_blocked_users::install_popout(image, hooks.card_user) {
+        crate::log(&format!("BetterBlockedUsers: {err}"));
+    }
     // SAFETY: both targets have zero stack arguments and standard `x8` sret return slots.
     let pop_hook = match unsafe {
         Hook::install(
@@ -2073,7 +2076,6 @@ pub fn install(image: &Image) -> String {
     }
     CARD_USER.store(bodies.card_user, Ordering::Relaxed);
     CARD_MODE.store(bodies.card_mode, Ordering::Relaxed);
-    #[cfg(windows)]
     if let Err(err) = crate::patches::better_blocked_users::install_popout(image, bodies.card_user) {
         crate::log(&format!("BetterBlockedUsers: {err}"));
     }

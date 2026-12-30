@@ -13,7 +13,6 @@ pub mod auto_zipper;
 pub mod banners_everywhere;
 pub mod better_activities;
 pub(crate) mod better_backreading;
-#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod better_blocked_users;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod better_commands;

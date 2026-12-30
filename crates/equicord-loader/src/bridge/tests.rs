@@ -21804,6 +21804,11 @@ fn better_blocked_users_searches_only_blocks_and_opens_the_selected_profile() {
     let rows = rig.render_ui(owner, key).unwrap();
     assert_valid_ui_node(&rows, owner);
     assert!(rows.to_string().contains("profile:200"));
+    for (search, expected) in [("LLi", true), ("200", true), ("20", false), ("alice 200", false)] {
+        rig.ui_action(owner, key, "search", Some(search));
+        let rows = rig.render_ui(owner, key).unwrap();
+        assert_eq!(rows.to_string().contains("profile:200"), expected, "{search}");
+    }
     rig.ui_action(owner, key, "search", Some("bob"));
     assert!(!rig.render_ui(owner, key).unwrap().to_string().contains("profile:"));
     rig.ui_action(owner, key, "profile:200", None);
