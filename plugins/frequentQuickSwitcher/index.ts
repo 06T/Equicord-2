@@ -59,7 +59,7 @@ function openFrequentSwitcher(): void {
         const q = query.trim().toLowerCase();
         const tagged = q.startsWith("&") ? tags : undefined;
         const results = tagged
-            ? queryTaggedUsers(tagged, q === "&" ? "" : q).slice(0, MAX_RESULTS).map(item => ({
+            ? queryTaggedUsers(tagged, q).slice(0, MAX_RESULTS).map(item => ({
                 id: item.userId,
                 label: `${item.label} · ${item.tags.map(tag => "&" + tag).join(", ")}`,
             }))

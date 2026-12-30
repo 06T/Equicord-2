@@ -9205,7 +9205,7 @@ fn friend_tags_searches_friends_and_dms_in_the_frequent_switcher() {
             RestAPI: {post: async () => {throw new Error("unexpected DM creation");}},
             native: {...equicord.native, openChannel: id => equicord.storage.set("opened",id)},
             ui: {...equicord.ui, modals:{...equicord.ui.modals, open(opts) {
-                Promise.resolve().then(() => opts.onAction("query", "&game &TEAM"));
+                Promise.resolve().then(() => opts.onAction("query", "&game &TEAM &gam"));
                 return {native:true,close:opts.onClose,update({body}) {
                     const rows = body.children[1].children.map(row => row.action);
                     if (!rows.includes("dm:2")) return;
