@@ -295,7 +295,7 @@ fn on_attach() {
         #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
         status.push(patches::channel_tabs::install(host));
         status.push(patches::drag_favorite_emotes::install(host));
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
         status.push(patches::content_warning::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::copy_file_contents::install(host));

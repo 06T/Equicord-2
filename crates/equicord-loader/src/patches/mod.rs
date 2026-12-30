@@ -48,7 +48,7 @@ pub mod clip_experiments;
 ))]
 pub mod clips_enhancements;
 pub mod color_sighted;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub mod content_warning;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod copy_file_contents;
