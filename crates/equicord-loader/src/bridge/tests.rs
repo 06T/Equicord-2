@@ -21373,6 +21373,9 @@ fn dragify_inserts_only_on_a_drop_in_the_same_chat() {
             RestAPI: {
                 async get({url}) {
                     equicord.storage.set("requested",url);
+                    const requests = (equicord.storage.get("requests") || 0) + 1;
+                    equicord.storage.set("requests", requests);
+                    if (requests > 1) return {body:[{code:"unlimited",max_uses:0}]};
                     return {body:[{}, {code:"expired",expires_at:"2000-01-01"}, {code:"used",max_uses:1,uses:1}, {code:"valid",max_uses:2}]};
                 },
                 async post() { equicord.storage.set("created",true); return {body:{}}; },
@@ -21439,6 +21442,13 @@ fn dragify_inserts_only_on_a_drop_in_the_same_chat() {
     rig.pump();
     assert_eq!(rig.storage("Dragify")["requested"], "/channels/rules/invites");
     assert_eq!(rig.storage("Dragify")["inserted"], "https://discord.gg/valid");
+    for _ in 0..2 {
+        rig.after("test-drag", r#"{"kind":"guild"}"#);
+        rig.after("equicord:mouseup", r#"{"button":0,"clientX":80,"clientY":15}"#);
+        rig.pump();
+        assert_eq!(rig.storage("Dragify")["inserted"], "https://discord.gg/unlimited");
+        assert_eq!(rig.storage("Dragify")["requests"], 2);
+    }
     assert!(rig.storage("Dragify")["created"].is_null());
     settings_model::set("plugins.Dragify.reuseExistingInvites", false);
     rig.disable("Dragify");
