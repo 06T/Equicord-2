@@ -34444,21 +34444,41 @@ fn cursor_buddy_fades_near_the_pointer_and_stops_roaming_when_it_moves() {
     assert_eq!(resized["x"], 0);
     assert_eq!(resized["y"], 0);
     assert_eq!(resized["opacity"], 0.15);
+    let mut roam = |time| {
+        let view = json!({"time":time,"width":240,"height":240,"x":60,"y":0});
+        rig.after("test:pointer", &view.to_string());
+        rig.engine.fire_all_timers();
+        rig.storage(plugin)["sprite"].clone()
+    };
+    roam(9600);
+    assert_ne!(roam(18600)["opacity"], 0.8);
+    let nearby = roam(18700);
+    assert_eq!(nearby["opacity"], 0.8);
+    assert_eq!(nearby["y"], 0);
+    assert_eq!(roam(18800)["y"], 12);
     let buddy = "plugins.CursorBuddy.buddy";
     settings_model::put(buddy, json!("oneko"));
     rig.engine.handle(Task::Setting(buddy.to_owned()));
-    rig.after("test:pointer", r#"{"time":9510,"x":32,"y":32}"#);
+    rig.after("test:pointer", r#"{"time":18810,"x":32,"y":32}"#);
     rig.engine.fire_all_timers();
     let cat = rig.storage(plugin)["sprite"].clone();
     assert_eq!(cat["x"], 16);
     assert_eq!(cat["y"], 16);
     assert_eq!(cat["sprite"]["columns"], 8);
-    rig.after("test:pointer", r#"{"time":9600,"x":320,"y":32}"#);
+    rig.after("test:pointer", r#"{"time":18900,"x":320,"y":32}"#);
     rig.engine.fire_all_timers();
     let walking = rig.storage(plugin)["sprite"].clone();
     assert_eq!(walking["x"], 46);
     assert_eq!(walking["sprite"]["column"], 3);
     assert_eq!(walking["sprite"]["row"], 0);
+    rig.after("test:pointer", r#"{"time":19000,"x":62,"y":32}"#);
+    rig.engine.fire_all_timers();
+    rig.after("test:pointer", r#"{"time":19100,"x":320,"y":32}"#);
+    rig.engine.fire_all_timers();
+    let alert = rig.storage(plugin)["sprite"].clone();
+    assert_eq!(alert["x"], 46);
+    assert_eq!(alert["sprite"]["column"], 7);
+    assert_eq!(alert["sprite"]["row"], 3);
     settings_model::remove("plugins.CursorBuddy.speed");
     settings_model::remove("plugins.CursorBuddy.buddy");
 }

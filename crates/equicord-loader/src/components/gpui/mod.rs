@@ -89,7 +89,7 @@ mod surface_native_mouse;
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
 ))]
-mod surface_offset;
+pub(crate) mod surface_offset;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod surface_picture;
 #[cfg(any(

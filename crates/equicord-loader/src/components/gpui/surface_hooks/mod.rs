@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicI16, Ordering};
+use std::sync::atomic::Ordering;
 
 use super::surface_style::{self as style, Length};
 use super::surface_style_layout::ComputedFields;
@@ -178,7 +178,6 @@ static TRANSLATE_PREPAINT: Trampoline<PaintElement> = Trampoline::new();
 static RESOLVE: Trampoline<Resolve> = Trampoline::new();
 static DIV_LAYOUT: Trampoline<DivLayout> = Trampoline::new();
 static SURFACE_STYLE: OnceLock<locate::StyleSites> = OnceLock::new();
-static CURSOR_BUDDY_OFFSET: AtomicI16 = AtomicI16::new(0);
 static IMAGE: OnceLock<Image> = OnceLock::new();
 
 pub(crate) fn install_surface_styles(image: &Image) -> Result<(), String> {
@@ -291,35 +290,15 @@ pub(crate) fn install_surface_styles(image: &Image) -> Result<(), String> {
         }
     }
     if translation.is_ok() {
-        crate::plugins::natives::register("setCursorBuddyOffset", |args| {
-            let (Some(x), Some(y)) = (args[0].as_i64(), args[1].as_i64()) else {
-                return Ok(false.into());
-            };
-            Ok(set_cursor_buddy_offset(x, y).into())
-        });
+        super::surface_offset::register_cursor_buddy();
     }
     Ok(())
 }
 
-pub(crate) fn set_cursor_buddy_offset(x: i64, y: i64) -> bool {
-    if !(-2..=1).contains(&x) || !(-2..=1).contains(&y) {
-        return false;
-    }
-    let offset = i16::from_ne_bytes([x as u8, y as u8]);
-    if CURSOR_BUDDY_OFFSET.swap(offset, Ordering::AcqRel) != offset {
-        redraw_surfaces();
-    }
-    true
-}
-
 unsafe fn cursor_buddy_offset(window: usize) -> Option<super::surface_offset::Scope> {
-    let offset = CURSOR_BUDDY_OFFSET.load(Ordering::Acquire);
-    if offset == 0 || window != Gpui::main_window() {
-        return None;
-    }
     let (_, _, stack) = SURFACE_STYLE.get()?.translation.as_ref().ok()?;
     // SAFETY: both draw callbacks own the live Window until the offset guard drops.
-    unsafe { stack.enter(window, offset.to_ne_bytes().map(|v| v as i8 as f32)) }
+    unsafe { stack.cursor_buddy(window, Gpui::main_window()) }
 }
 
 fn install_draw_roots(image: &Image) -> Result<(), String> {
@@ -915,17 +894,6 @@ unsafe fn layout_constraints(out: *const u8, fields: &ComputedFields) -> ([Optio
     });
     (sizes, flex)
 }
-#[test]
-fn cursor_buddy_limits_steps_and_restores_the_window_on_unload() {
-    let _home = crate::api::settings_model::tests::Home::new("cursor-buddy-offset");
-    assert!(set_cursor_buddy_offset(-2, 1));
-    assert!(!set_cursor_buddy_offset(2, 0));
-    assert!(!set_cursor_buddy_offset(0, -3));
-    assert_eq!(CURSOR_BUDDY_OFFSET.load(Ordering::Acquire).to_ne_bytes(), [254, 1]);
-    crate::plugin_api::overlay::update("CursorBuddy", "[]");
-    assert_eq!(CURSOR_BUDDY_OFFSET.load(Ordering::Acquire), 0);
-}
-
 #[test]
 fn locates_the_native_draw_with_or_without_surface_focus() {
     let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
