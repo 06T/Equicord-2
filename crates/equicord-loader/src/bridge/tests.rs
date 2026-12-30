@@ -16740,17 +16740,20 @@ fn user_voice_show_updates_other_participants_when_someone_leaves() {
 
 #[test]
 fn usrbg_loads_profile_banners_without_banners_everywhere_and_prefers_nitro() {
-    use crate::plugin_api::profile_sections::{test_modal_sections, test_sections};
+    use crate::plugin_api::profile_sections::{test_modal_sections, test_sections, usrbg_source};
     let mut rig = Rig::new();
+    crate::patches::banners_everywhere::register_usrbg();
+    settings_model::set("plugins.BannersEverywhere.enabled", false);
     settings_model::set("plugins.USRBG.enabled", true);
+    settings_model::set("plugins.USRBG.nitroFirst", true);
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name USRBG\n"))
         .unwrap();
     rig.load("USRBG", &["((equicord,fetch)=>{\n",code,r#"
     })({...equicord,stores:{...equicord.stores,profile:id=>id==="200000000000000001"?{user_profile:{banner:"nitro"}}:null},
-       native:{...equicord.native,setUsrbgBanners:data=>equicord.storage.set("banners",data===null?"removed":JSON.parse(data).bucket)}},
-       async()=>({ok:true,json:async()=>({endpoint:"https://example.org",bucket:"banners",prefix:"u/",users:{
+       native:{...equicord.native,openExternal:url=>equicord.storage.set("opened",url)}},
+       async()=>({ok:true,text:async()=>JSON.stringify({endpoint:"https://example.org",bucket:"banners",prefix:"u/",users:{
           "200000000000000000":"etag","200000000000000001":"other"
        }})}));
     "#].concat());
@@ -16760,14 +16763,24 @@ fn usrbg_loads_profile_banners_without_banners_everywhere_and_prefers_nitro() {
     test_sections(user + 1, false);
     test_sections(user + 2, false);
     rig.pump();
-    assert_eq!(rig.storage("USRBG")["banners"], "banners");
+    let button = rig.render_ui("USRBG", "").unwrap();
+    assert_eq!(button["label"], "Get your own USRBG banner");
+    rig.ui_action("USRBG", "", button["action"].as_str().unwrap(), None);
+    assert_eq!(
+        rig.storage("USRBG")["opened"],
+        "https://github.com/AutumnVN/usrbg#how-to-request-your-own-usrbg-banner"
+    );
     let node = test_sections(user, false)[0].2.clone();
     assert_eq!(node["src"], "https://example.org/banners/u/200000000000000000?etag");
-    assert_eq!(test_modal_sections(user)[0].2, node);
+    assert_eq!(usrbg_source(user, false).as_deref(), node["src"].as_str());
+    assert!(usrbg_source(user, true).is_none());
+    assert!(usrbg_source(user + 1, false).is_none());
+    assert!(usrbg_source(user + 2, false).is_none());
+    assert!(test_modal_sections(user).is_empty());
     assert!(test_sections(user + 1, false).is_empty());
     assert!(test_sections(user + 2, false).is_empty());
     rig.disable("USRBG");
-    assert_eq!(rig.storage("USRBG")["banners"], "removed");
+    assert!(usrbg_source(user, false).is_none());
 }
 
 #[test]
@@ -30875,6 +30888,10 @@ fn usrbg_shares_the_banner_index_and_respects_nitro_priority() {
     test_sections(user + 1, true);
     rig.pump();
     assert_eq!(test_sections(user + 1, true)[0].2["type"], "image");
+    assert_eq!(
+        crate::plugin_api::profile_sections::usrbg_source(user + 1, true),
+        Some("https://example.invalid/usrbg/v2/848339671629299743?b".into())
+    );
     rig.disable("USRBG");
     assert!(lookup().is_null());
     settings_model::set("plugins.USRBG.nitroFirst", true);

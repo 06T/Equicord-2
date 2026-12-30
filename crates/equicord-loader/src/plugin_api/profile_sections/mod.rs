@@ -49,6 +49,8 @@ static BANNER_HEIGHT: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(windows, target_arch = "x86_64"))]
 static BANNER: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(windows, target_arch = "x86_64"))]
+static BANNER_ART: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(windows, target_arch = "x86_64"))]
 static ACTIVITY_CARD: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(windows, target_arch = "x86_64"))]
 static ACTIVITY_STACK: AtomicUsize = AtomicUsize::new(0);
@@ -56,6 +58,8 @@ static ACTIVITY_STACK: AtomicUsize = AtomicUsize::new(0);
 static PROFILE_PALETTE: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    static ART: std::cell::Cell<Option<(&'static str, u64, f32)>> = const { std::cell::Cell::new(None) };
     pub(crate) static COLLECTION_COLORS: std::cell::Cell<[Option<[f32; 4]>; 2]> = const { std::cell::Cell::new([None; 2]) };
 }
 
@@ -1207,6 +1211,9 @@ fn profile_sections_div(g: &Gpui, user_id: u64, side_bar: bool, placement: Place
     #[cfg(all(windows, target_arch = "x86_64"))]
     if BANNER.load(Ordering::Acquire) != 0 {
         sections.retain(|(owner, _, _, collection)| owner != "Timezones" || *collection);
+        if !modal && BANNER_ART.load(Ordering::Acquire) != 0 {
+            sections.retain(|(owner, _, _, _)| owner != "USRBG");
+        }
     }
     sections.retain(|(_, _, _, collection)| placement == Placement::All || *collection == collections);
     if sections.is_empty() {
@@ -1426,17 +1433,80 @@ fn banner_call(image: &Image, bodies: &ProfileBodies) -> Result<(usize, usize, u
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
+fn art_call(image: &Image, banner: usize) -> Result<(usize, usize), String> {
+    let (_, end) = image.function_bounds(banner).ok_or("profile banner has no bounds")?;
+    let mut calls = BTreeSet::new();
+    flow::walk::<()>(image, banner, end, |insn, state| {
+        if let Op::Call(crate::utils::ops::Target::Direct(target)) = insn.op
+            && let Value::Address(id) = state.argument(1)
+            && state.argument(2) == Value::Constant(18)
+            && image.read(id, 18) == Some(b"profile-banner-art")
+            && matches!(state.argument(0), Value::Stack(_))
+            && matches!(state.argument(3), Value::Stack(_))
+        {
+            calls.insert((insn.at, target));
+        }
+        ControlFlow::Continue(())
+    });
+    let [(site, target)] = calls.into_iter().collect::<Vec<_>>()[..] else {
+        return Err("profile banner art call is not unique".into());
+    };
+    crate::utils::arguments::forwards(image, target, 4).map_err(|err| err.describe("profile banner art"))?;
+    let (_, end) = image.function_bounds(target).ok_or("profile art has no bounds")?;
+    let mut reads = BTreeSet::new();
+    flow::walk::<()>(image, target, end, |insn, state| {
+        if let Op::Load {
+            mem: mem @ Mem { base: Some(base), .. },
+            size,
+            ..
+        } = insn.op
+            && state.value(base) == Value::Argument(3)
+        {
+            reads.insert((mem.accessed(), size));
+        }
+        ControlFlow::Continue(())
+    });
+    if reads != BTreeSet::from([(0, 16), (16, 16)]) {
+        return Err("profile banner art does not take an AnyElement".into());
+    }
+    Ok((site, target))
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+extern "C-unwind" fn banner_art(out: *mut u8, id: usize, len: usize, element: *mut [u64; 4]) -> *mut u8 {
+    // SAFETY: art_call checks the four arguments and the two halves of the moved AnyElement.
+    unsafe {
+        let original: extern "C-unwind" fn(*mut u8, usize, usize, *mut [u64; 4]) -> *mut u8 =
+            core::mem::transmute(BANNER_ART.load(Ordering::Acquire));
+        if let Some((asset, user, height)) = ART.take() {
+            let g = Gpui;
+            let image = g.animated_cover_fill_width(asset, height, 0., user);
+            let hidden = g.style(g.div(), |style| style.put(style.layout.display, 3u8));
+            let hidden = g.push_any(hidden, element.read_unaligned());
+            g.into_any(g.child(image, hidden), element.cast());
+        }
+        original(out, id, len, element)
+    }
+}
+
+#[cfg(any(all(test, feature = "quickjs"), all(windows, target_arch = "x86_64")))]
+pub(crate) fn usrbg_source(user: u64, side_bar: bool) -> Option<String> {
+    let registry = REGISTRY.lock().unwrap_or_else(|error| error.into_inner());
+    let profile = registry.profiles.get(&(user, View::Card(side_bar)))?;
+    let (_, rendered) = profile
+        .nodes
+        .iter()
+        .find(|(key, _)| key.owner == "USRBG" && key.kind == Kind::Section)?;
+    Some(rendered.node["src"].as_str()?.to_owned())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
 extern "C-unwind" fn banner(out: *mut u8, card: usize, a: usize, b: usize, cx: usize) -> *mut u8 {
     // SAFETY: The checked call target is saved before patching the call.
     let original: Body = unsafe { core::mem::transmute(BANNER.load(Ordering::Acquire)) };
-    let result = original(out, card, a, b, cx);
     let user = card_user(card);
     if user == 0 || out.is_null() || !gpui::is_ready() {
-        return result;
-    }
-    if let Some(theme) = gpui::surface_css::ThemeAttributes::for_profile(user) {
-        // SAFETY: banner_call verifies the returned Div and its card user.
-        theme.attach(unsafe { &*out.cast::<Div>() });
+        return original(out, card, a, b, cx);
     }
     // SAFETY: The banner uses the same card and Context as the profile body.
     let (side_bar, app) = unsafe {
@@ -1445,6 +1515,28 @@ extern "C-unwind" fn banner(out: *mut u8, card: usize, a: usize, b: usize, cx: u
             (cx as *const *mut core::ffi::c_void).read(),
         )
     };
+    // SAFETY: The banner builder reads this float from its live profile props.
+    let height = unsafe { ((a + BANNER_HEIGHT.load(Ordering::Relaxed)) as *const f32).read_unaligned() };
+    let result = if BANNER_ART.load(Ordering::Acquire) != 0
+        && (24.0..=1024.0).contains(&height)
+        && let Some(url) = usrbg_source(user, side_bar)
+        && let Some((asset, _)) = super::notifications::loaded_image(&url)
+    {
+        struct Restore(Option<(&'static str, u64, f32)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                ART.set(self.0);
+            }
+        }
+        let _restore = Restore(ART.replace(Some((asset, user, height))));
+        gpui::render_with_app(app, || original(out, card, a, b, cx))
+    } else {
+        original(out, card, a, b, cx)
+    };
+    if let Some(theme) = gpui::surface_css::ThemeAttributes::for_profile(user) {
+        // SAFETY: banner_call verifies the returned Div and its card user.
+        theme.attach(unsafe { &*out.cast::<Div>() });
+    }
     let label = REGISTRY
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -1463,8 +1555,6 @@ extern "C-unwind" fn banner(out: *mut u8, card: usize, a: usize, b: usize, cx: u
     let Some((text, tooltip)) = label else {
         return result;
     };
-    // SAFETY: The banner builder reads this float from its live profile props.
-    let height = unsafe { ((a + BANNER_HEIGHT.load(Ordering::Relaxed)) as *const f32).read_unaligned() };
     if !(24.0..=1024.0).contains(&height) {
         return result;
     }
@@ -2040,6 +2130,11 @@ pub fn install(image: &Image) -> String {
                     BANNER_HEIGHT.store(height, Ordering::Relaxed);
                     BANNER.store(target, Ordering::Release);
                     Ok(())
+                })?;
+                let (site, art) = art_call(image, target)?;
+                crate::utils::hook::replace_direct_call(image, site, art, banner_art as *const () as usize, || {
+                    BANNER_ART.store(art, Ordering::Release);
+                    Ok(())
                 })
             }) {
                 crate::log(&format!("profile_sections: {err}"));
@@ -2154,7 +2249,10 @@ mod tests {
         pins.pin("arguments", crate::utils::pins::Count(arguments));
         assert!(palette);
         activity_stack_call(&image, bodies.popout_any).unwrap();
-        banner_call(&image, &bodies).unwrap();
+        let (_, banner, _) = banner_call(&image, &bodies).unwrap();
+        let (site, art) = art_call(&image, banner).unwrap();
+        pins.address("banner_art_site", site);
+        pins.address("banner_art", art);
         role_section_calls(&image, bodies.popout_any).unwrap();
     }
 
