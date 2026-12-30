@@ -1877,7 +1877,7 @@ fn implicit_relationships_exclude_known_relationships_and_sort_by_rank() {
     state::reset();
     state::ingest(
         "READY",
-        r#"{"user":{"id":"1"},"users":[{"id":"2","username":"amy"},{"id":"3","username":"zoe"}],"guilds":[{"id":"123","name":"Shared"}],"relationships":[{"id":"4","type":1},{"id":"5","type":2},{"id":"6","type":3}]}"#,
+        r#"{"user":{"id":"1"},"users":[{"id":"2","username":"amy"},{"id":"3","username":"zoe"}],"guilds":[{"id":"123","name":"Shared"}],"relationships":[{"id":"3","type":5},{"id":"4","type":1},{"id":"5","type":2},{"id":"6","type":3}]}"#,
     );
     rest::set_test_mock(Some(|req: &Value| {
         assert_eq!(req["path"], "/users/@me/affinities/users");
@@ -1897,24 +1897,25 @@ fn implicit_relationships_exclude_known_relationships_and_sort_by_rank() {
     let plugin = "ImplicitRelationships";
     rig.builtin(plugin);
     assert_eq!(tab_title(plugin), Some("Implicit Relationships"));
+    crate::api::gateway::drain_queued_sends();
     rig.render_ui(plugin, "$tab").unwrap();
     rig.pump();
     let list = rig.render_ui(plugin, "$tab").unwrap();
-    assert_eq!(list["children"][0]["title"], "Implicit Relationships (3)");
+    assert_eq!(list["children"][0]["title"], "Implicit Relationships (2)");
     assert!(list.to_string().contains("load-names"));
-    crate::api::gateway::drain_queued_sends();
-    rig.ui_action(plugin, "$tab", "load-names", None);
-    rig.ui_action(plugin, "$tab", "load-names", None);
     let frames = crate::api::gateway::drain_queued_sends();
     assert_eq!(frames.len(), 1);
     let request: Value = serde_json::from_str(&frames[0]).unwrap();
     assert_eq!(request["op"], 8);
     assert_eq!(request["d"]["guild_id"], "123");
     assert_eq!(request["d"]["user_ids"], json!(["7"]));
-    let chunk = r#"{"guild_id":"123","members":[{"user":{"id":"7","username":"max"}}]}"#;
-    state::ingest("GUILD_MEMBERS_CHUNK", chunk);
-    rig.after("GUILD_MEMBERS_CHUNK", chunk);
+    assert_eq!(request["d"]["presences"], true);
+    assert!(request["d"]["nonce"].as_str().unwrap().parse::<u64>().is_ok());
+    let chunk = json!({"guild_id":"123","nonce":request["d"]["nonce"],"members":[{"user":{"id":"7","username":"max"}}]}).to_string();
+    state::ingest("GUILD_MEMBERS_CHUNK", &chunk);
+    rig.after("GUILD_MEMBERS_CHUNK", &chunk);
     let list = rig.render_ui(plugin, "$tab").unwrap();
+    assert_eq!(list["children"][0]["title"], "Implicit Relationships (3)");
     assert!(!list.to_string().contains("load-names"));
     assert_eq!(list["children"][4]["children"][1]["text"], "max");
     assert_eq!(list["children"][2]["children"][1]["text"], "zoe");
