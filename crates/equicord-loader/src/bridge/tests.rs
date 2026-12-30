@@ -15826,6 +15826,48 @@ fn message_decoration_factories_get_author_props_and_stop_after_removal() {
 }
 
 #[test]
+fn invisible_chat_inserts_a_draft_without_posting() {
+    let mut rig = Rig::new();
+    let rest = rig.record_rest();
+    let plugin = "InvisibleChat";
+    settings_model::set("plugins.InvisibleChat.enabled", true);
+    let (_, code) = BUILTIN.iter().find(|(_, code)| code.starts_with("// @name InvisibleChat\n")).unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+            })({...equicord,
+                composer: {insertText(text) {equicord.storage.set("draft", text);}},
+                ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+                    const disabled = [options.footer[1].disabled];
+                    Promise.resolve().then(() => {
+                        options.onAction("secret", "test");
+                        options.onAction("cover", "one");
+                        options.onAction("send");
+                        options.onAction("cover", "one  two");
+                        options.onAction("send");
+                        equicord.storage.set("disabled", disabled);
+                    });
+                    return {native: true, update({footer}) {disabled.push(footer[1].disabled);},
+                        close() {equicord.storage.set("closed", equicord.storage.get("closed", 0) + 1);}};
+                }}}
+            });
+            "#,
+        ].concat(),
+    );
+    rig.click("chat_button", plugin, "invisible-chat", json!({"channelId":"41"}));
+    rig.pump();
+    let saved = rig.storage(plugin);
+    assert_eq!(saved["disabled"], json!([true, true, true, false]));
+    assert_eq!(saved["closed"], 1);
+    let draft = saved["draft"].as_str().unwrap();
+    assert!(draft.starts_with("one") && draft.ends_with("  two") && draft.len() > "one  two".len());
+    assert!(rest.lock().unwrap().is_empty());
+}
+
+#[test]
 fn invisible_chat_only_marks_messages_with_hidden_content() {
     use crate::api::state;
     use crate::plugin_api::extensions::visible_for_slot;
