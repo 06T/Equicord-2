@@ -733,13 +733,29 @@ fn more_commands_resizes_gifs_and_builds_an_avatar_cloud() {
             images: {
                 decode: async () => [40,70].map(delay => ({width:8,height:4,delay,data:new Uint8Array(128).fill(255)})),
                 canvas: async (width,height,layers) => {
-                    if (layers.length === 2) equicord.storage.set("cloud",layers.map(l => [l.width,l.image.data[3],l.image.data[83]]));
-                    return {width,height};
+                    if (layers.length === 2) {
+                        const [first, second] = layers;
+                        const {data} = first.image;
+                        const ring = 4 * (first.width + first.width / 2);
+                        equicord.storage.set("cloud", [
+                            width,height,first.x,first.y,first.width,second.width,
+                            data[3],...data.slice(ring,ring+4),data[ring + first.width * 20],
+                            Math.hypot(first.x-second.x,first.y-second.y) >= 240
+                        ]);
+                    }
+                    return {width,height,data:new Uint8Array(width*height*4).fill(255)};
                 },
                 encodeGif: async frames => new Uint8Array(frames.flatMap(f => [f.width,f.height,f.delay])),
                 encodePng: async () => new Uint8Array([42])
             },
-            files: {...equicord.files,saveBytes: (name,bytes) => equicord.storage.set("export",[name,...bytes])}
+            files: {
+                ...equicord.files,
+                async attachImage(channel,bytes) {
+                    equicord.storage.set("staged",[channel,...bytes]);
+                    return true;
+                },
+                saveBytes: () => equicord.storage.set("unexpectedSave",true)
+            }
         },async () => ({ok:true,bytes:async () => new Uint8Array([1])}));
         "#,
     ].concat());
@@ -752,8 +768,8 @@ fn more_commands_resizes_gifs_and_builds_an_avatar_cloud() {
         ]),
     );
     for (command, expected) in [
-        ("/imgtogif sample.png 12", json!(["sample.gif", 12, 6, 40, 12, 6, 70])),
-        ("/friendcloud", json!(["affinities-cloud.png", 42])),
+        ("/imgtogif sample.png 12", json!(["1", 12, 6, 40, 12, 6, 70])),
+        ("/friendcloud", json!(["1", 42])),
     ] {
         let payload = json!({"channelId":"1","content":command,"nonce":"1"}).to_string();
         assert!(matches!(rig.before("equicord:send", &payload), Some(Verdict::Drop)));
@@ -765,11 +781,12 @@ fn more_commands_resizes_gifs_and_builds_an_avatar_cloud() {
         rig.engine.run(&tasks);
         close.join().unwrap();
         rig.pump();
-        assert_eq!(rig.storage("MoreCommands")["export"], expected);
+        assert_eq!(rig.storage("MoreCommands")["staged"], expected);
+        assert!(rig.storage("MoreCommands")["unexpectedSave"].is_null());
     }
     assert_eq!(
         rig.storage("MoreCommands")["cloud"],
-        json!([[240, 0, 255], [120, 0, 255]])
+        json!([1000, 700, 377, 227, 246, 126, 0, 128, 128, 128, 255, 255, true])
     );
     rig.disable("MoreCommands");
     rest::clear_test_mock();
