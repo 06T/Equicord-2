@@ -39,6 +39,7 @@ pub mod character_counter;
 pub mod clean_channel_name;
 pub mod cleaner_channel_groups;
 pub mod clickable_roles;
+pub mod client_side_block;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod clip_experiments;
 #[cfg(all(windows, target_arch = "x86_64"))]

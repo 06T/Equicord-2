@@ -2807,6 +2807,10 @@ pub fn activities(user_id: u64) -> Vec<Value> {
     }
 }
 
+pub fn is_blocked(user_id: &str) -> bool {
+    with_state(|s| matches!(s.relationships.get(user_id), Some((Some(2), _)))).unwrap_or(false)
+}
+
 pub fn has_member_avatar(guild_id: u64, user_id: u64) -> bool {
     with_state(|s| {
         s.member_avatars
