@@ -111,6 +111,10 @@ pub enum Task {
         event: String,
         data: String,
     },
+    LocalActivity {
+        id: String,
+        activity: Value,
+    },
     // Carries nothing. The engine taking it shows the JS thread runs again.
     Alive,
     RefreshSurface {
@@ -520,6 +524,10 @@ pub fn audio_event(plugin: &str, id: u32, kind: &'static str, data: Value) {
 
 pub fn dispatch_event(event: &str, data: Value) {
     try_dispatch_event(event, data);
+}
+
+pub(crate) fn queue_local_activity(id: String, activity: Value) -> bool {
+    send(Task::LocalActivity { id, activity })
 }
 
 pub(crate) fn try_dispatch_event(event: &str, data: Value) -> bool {

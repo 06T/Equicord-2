@@ -23204,6 +23204,46 @@ fn rich_presence_migrates_legacy_options_without_mixing_accounts() {
 }
 
 #[test]
+fn rpc_editor_applies_templates_once_before_storing_local_activities() {
+    use crate::api::gateway::drain_queued_sends;
+    use crate::plugin_api::local_activity;
+
+    let mut rig = Rig::new();
+    plugins::natives::register("isLocalActivity", local_activity::contains);
+    rig.builtin("RPCEditor");
+    let panel = "replacedAppIds";
+    rig.ui_action("RPCEditor", panel, "add", None);
+    rig.ui_action("RPCEditor", panel, "set:0:appId", Some("555"));
+    rig.ui_action("RPCEditor", panel, "set:0:newName", Some("Edited :name:"));
+    rig.ui_action("RPCEditor", panel, "set:0:newDetails", Some(":name: / :large_text:"));
+    rig.ui_action("RPCEditor", panel, "type:0", Some("3"));
+    let original = json!({"application_id":"555","name":"Game","type":0,"assets":{"large_text":"Level"}});
+    drain_queued_sends();
+    for _ in 0..2 {
+        assert!(queue_local_activity("mock".to_owned(), original.clone()));
+        rig.pump();
+    }
+    let frames = drain_queued_sends();
+    assert_eq!(frames.len(), 1);
+    let frame: Value = serde_json::from_str(&frames[0]).unwrap();
+    let edited = frame["d"]["activities"].as_array().unwrap().last().unwrap();
+    assert_eq!(edited["name"], "Edited Game");
+    assert_eq!(edited["details"], "Game / Level");
+    assert_eq!(edited["type"], 3);
+    let outgoing = json!({"op":3,"name":"PRESENCE_UPDATE","d":{"activities":[edited, original]}});
+    let Some(Verdict::Replace(result)) = rig.before("equicord:out:PRESENCE_UPDATE", &outgoing.to_string()) else {
+        panic!("missing activity edits");
+    };
+    let result: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(result["d"]["activities"], json!([edited, edited]));
+    assert!(queue_local_activity("mock".to_owned(), Value::Null));
+    rig.pump();
+    assert_eq!(local_activity::contains(&json!([edited])).unwrap(), false);
+    assert_eq!(drain_queued_sends().len(), 1);
+    rig.disable("RPCEditor");
+}
+
+#[test]
 fn batch11_tabs_rpc_spoilers_voicebuttons_and_friendcodes_plugins() {
     static VOICE_ACTIONS: Mutex<Vec<&str>> = Mutex::new(Vec::new());
     let mut rig = Rig::new();

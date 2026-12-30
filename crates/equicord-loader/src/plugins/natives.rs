@@ -778,6 +778,7 @@ try {
     register("setContentWarnings", crate::plugin_api::content_warning::set);
     register("setUserAvatars", crate::plugin_api::user_avatars::set);
     register("setLocalActivity", crate::plugin_api::local_activity::set);
+    register("isLocalActivity", crate::plugin_api::local_activity::contains);
     register("setDevBanner", set_dev_banner);
     register("setTypingTweaks", set_typing_tweaks);
     register("setMusicLyrics", set_music_lyrics);
