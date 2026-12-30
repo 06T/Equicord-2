@@ -329,6 +329,12 @@ fn gif_maker_offers_supported_images_and_respects_the_selected_attachment() {
     menu.as_object_mut().unwrap().remove("emojiId");
     crate::api::state::ingest(
         "MESSAGE_CREATE",
+        r#"{"id":"71","channel_id":"3","content":"see [https://example.invalid/clip.gif];"}"#,
+    );
+    menu["messageId"] = json!("71");
+    assert!(matches!(rig.before(event, &menu.to_string()), Some(Verdict::Replace(json)) if json.contains("Make GIF")));
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
         r#"{"id":"8","channel_id":"3","content":"https://example.invalid/clip.gif.txt"}"#,
     );
     menu["messageId"] = json!("8");
@@ -945,13 +951,19 @@ fn gif_maker_previews_the_bubble_and_preserves_frame_delays() {
                 });
                 return { update() {}, close() {} };
             }}}
-        }, async () => ({ok:true,bytes:()=>new Uint8Array()}));"#,
+        }, async url => {
+            equicord.storage.set("media", url);
+            return {ok:true,bytes:()=>new Uint8Array()};
+        });"#,
         ]
         .concat(),
     );
     crate::api::state::ingest(
         "MESSAGE_CREATE",
-        r#"{"id":"1","channel_id":"2","embeds":[{"image":{"url":"https://example.invalid/a.png"}}]}"#,
+        r#"{"id":"1","channel_id":"2","embeds":[{
+            "url":"https://media.discordapp.net/a.gif?format=webp&width=60&height=40&animated=false&ex=123&hm=abc",
+            "thumbnail":{"url":"https://example.invalid/still.png"}
+        }]}"#,
     );
     rig.before(
         crate::plugin_api::context_menu::PATCH_EVENT,
@@ -964,6 +976,7 @@ fn gif_maker_previews_the_bubble_and_preserves_frame_delays() {
         json!({"target":"message","channelId":"2","messageId":"1"}),
     );
     let saved = rig.storage("GifMaker");
+    assert_eq!(saved["media"], "https://media.discordapp.net/a.gif?ex=123&hm=abc");
     assert_eq!(saved["alpha"], json!([255, 255, 0]));
     assert_eq!(saved["preview"], "data:image/png;base64,AQ==");
     assert_eq!(saved["delays"], json!([40, 70]));
