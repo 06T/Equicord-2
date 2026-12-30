@@ -13840,7 +13840,11 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
         .unwrap();
     let node = &clock.meta["node"];
     assert_eq!(node["type"], "text");
-    let countdown = node["text"].as_str().unwrap().strip_suffix(" timeout remaining").unwrap();
+    let countdown = node["text"]
+        .as_str()
+        .unwrap()
+        .strip_suffix(" timeout remaining")
+        .unwrap();
     assert_eq!(node["tooltip"], format!("alex has {countdown} remaining in timeout."));
     settings_model::put("plugins.ShowTimeoutDuration.displayStyle", json!("tooltip"));
     crate::plugin_api::message_accessories::refresh_decorations(None);
