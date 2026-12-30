@@ -8,6 +8,7 @@
 // - `-[NSWindow setTitle:]`:
 //     * Replaces the "Discord" window title prefix when `Title` is enabled
 
+use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -52,6 +53,8 @@ static CLS_NSCOLOR: AtomicUsize = AtomicUsize::new(0);
 const NS_EVENT_TYPE_LEFT_MOUSE_DOWN: u64 = 1;
 const NS_EVENT_TYPE_RIGHT_MOUSE_DOWN: u64 = 3;
 const NS_EVENT_TYPE_KEY_DOWN: u64 = 10;
+const NS_EVENT_TYPE_KEY_UP: u64 = 11;
+const NS_EVENT_TYPE_FLAGS_CHANGED: u64 = 12;
 const NS_EVENT_TYPE_OTHER_MOUSE_DOWN: u64 = 25;
 const NS_EVENT_TYPE_OTHER_MOUSE_UP: u64 = 26;
 const MOD_SHIFT: u64 = 1 << 17;
@@ -127,7 +130,12 @@ unsafe fn msg_send_void_id(obj: Id, sel: Sel, arg: Id) {
     f(obj, sel, arg);
 }
 
+thread_local! {
+    pub(super) static KEY_CODE: Cell<Option<u16>> = const { Cell::new(None) };
+}
+
 extern "C" fn send_event_detour(this: Id, sel: Sel, event: Id) {
+    let mut key_code = None;
     let mut middle = false;
     let mut released = false;
     if !event.is_null() {
@@ -138,6 +146,7 @@ extern "C" fn send_event_detour(this: Id, sel: Sel, event: Id) {
         let ev_type = unsafe { msg_send_u64(event, sel_type) };
         if ev_type == NS_EVENT_TYPE_KEY_DOWN {
             let code = unsafe { msg_send_u16(event, sel_code) };
+            key_code = Some(code);
             let mods = unsafe { msg_send_u64(event, sel_mods) };
             if code == KEY_I {
                 let cmd_opt = (mods & (MOD_CMD | MOD_OPT)) == (MOD_CMD | MOD_OPT);
@@ -151,6 +160,8 @@ extern "C" fn send_event_detour(this: Id, sel: Sel, event: Id) {
             {
                 return;
             }
+        } else if matches!(ev_type, NS_EVENT_TYPE_KEY_UP | NS_EVENT_TYPE_FLAGS_CHANGED) {
+            key_code = Some(unsafe { msg_send_u16(event, sel_code) });
         } else if ev_type == NS_EVENT_TYPE_LEFT_MOUSE_DOWN {
             LAST_MOUSE_DOWN_BUTTON.store(0, Ordering::Release);
         } else if ev_type == NS_EVENT_TYPE_RIGHT_MOUSE_DOWN {
@@ -172,7 +183,9 @@ extern "C" fn send_event_detour(this: Id, sel: Sel, event: Id) {
     let orig = ORIG_SEND_EVENT.load(Ordering::Acquire);
     if orig != 0 {
         let f: extern "C" fn(Id, Sel, Id) = unsafe { std::mem::transmute(orig) };
+        let previous = KEY_CODE.replace(key_code);
         f(this, sel, event);
+        KEY_CODE.set(previous);
     }
 }
 
