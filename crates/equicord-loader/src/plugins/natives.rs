@@ -363,39 +363,64 @@ pub(crate) fn get_debug_info(_args: &Value) -> Result<Value, String> {
     }))
 }
 
-fn spawn_mpv(args: &Value) -> Result<Value, String> {
-    let url = args[0]
-        .as_str()
-        .ok_or("spawnMpv expects a URL string")?
-        .trim()
-        .to_owned();
-    if !url.starts_with("https://") {
-        return Err("spawnMpv only allows https:// URLs".to_owned());
+fn mpv_command(bin: &str, url: &str) -> Result<std::process::Command, String> {
+    let allowed = url.parse::<ureq::http::Uri>().is_ok_and(|uri| {
+        uri.scheme_str() == Some("https")
+            && uri.authority().is_some_and(|authority| {
+                [
+                    "cdn.discordapp.com",
+                    "media.discordapp.net",
+                    "images-ext-1.discordapp.net",
+                    "images-ext-2.discordapp.net",
+                ]
+                .iter()
+                .any(|host| authority.as_str().eq_ignore_ascii_case(host))
+            })
+    });
+    if !allowed {
+        return Err("Only Discord media links can be opened.".into());
     }
+    let mut command = clean_cmd(bin);
+    command
+        .args([
+            "--force-window=immediate",
+            "--loop-file=inf",
+            "--keep-open=yes",
+            "--ytdl=no",
+            "--access-references=no",
+            "--",
+            url,
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    Ok(command)
+}
+
+fn spawn_mpv(args: &Value) -> Result<Value, String> {
+    let url = args[0].as_str().ok_or("Only Discord media links can be opened.")?;
     let candidates: &[&str] = if cfg!(target_os = "macos") {
         &["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv", "mpv"]
     } else {
         &["mpv"]
     };
+    let mut error = String::new();
     for bin in candidates {
-        if bin.starts_with('/') && !std::path::Path::new(bin).exists() {
-            continue;
-        }
-        if let Ok(mut child) = clean_cmd(bin)
-            .arg("--")
-            .arg(&url)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-        {
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
-            return Ok(Value::Bool(true));
+        match mpv_command(bin, url)?.spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(Value::Bool(true));
+            }
+            Err(err) => error = err.to_string(),
         }
     }
-    Ok(Value::Bool(false))
+    Err(error)
 }
 
 pub(super) fn sanitize_download_filename(raw: &str) -> String {
@@ -765,6 +790,41 @@ try {
 mod tests {
     use super::resolve_time_zone;
     use serde_json::json;
+
+    #[test]
+    fn mpv_accepts_only_discord_media_and_disables_external_references() {
+        for url in [
+            "http://media.discordapp.net/file.mp4",
+            "https://cdn.discordapp.com.example.com/file.mp4",
+            "https://cdn.discordapp.com@invalid.test/file.mp4",
+            "https://user:pass@media.discordapp.net/file.mp4",
+            "https://images-ext-1.discordapp.net:8443/file.mp4",
+            "--playlist=file",
+        ] {
+            assert!(super::mpv_command("mpv", url).is_err(), "{url}");
+        }
+        for host in [
+            "cdn.discordapp.com",
+            "media.discordapp.net",
+            "images-ext-1.discordapp.net",
+            "images-ext-2.discordapp.net",
+        ] {
+            let url = format!("https://{host}/video.mp4?ex=1&hm=2");
+            let command = super::mpv_command("mpv", &url).unwrap();
+            assert_eq!(
+                command.get_args().collect::<Vec<_>>(),
+                [
+                    "--force-window=immediate",
+                    "--loop-file=inf",
+                    "--keep-open=yes",
+                    "--ytdl=no",
+                    "--access-references=no",
+                    "--",
+                    &url,
+                ]
+            );
+        }
+    }
 
     #[test]
     fn magnet_links_need_an_exact_topic_and_can_include_tracker_urls() {
