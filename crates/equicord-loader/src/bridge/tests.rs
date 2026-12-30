@@ -9125,6 +9125,7 @@ fn vc_narrator_groups_installed_voices_and_warns_when_english_is_missing() {
     rig.after("equicord:speech-voices", r#"{"voices":[]}"#);
     let empty = rig.render_ui(plugin, "voice").unwrap();
     assert_eq!(empty["children"][1]["text"], "No speech voices installed.");
+    assert!(!rig.render_ui(plugin, "").unwrap().to_string().contains("sample:join"));
     let voices: Vec<_> = (0..21)
         .map(|n| json!({"name":format!("Voice {n}"),"language":if n == 0 {"fr-FR"} else {"de-DE"}}))
         .collect();
@@ -9138,6 +9139,7 @@ fn vc_narrator_groups_installed_voices_and_warns_when_english_is_missing() {
     let selected = rig.render_ui(plugin, "voice").unwrap();
     assert_eq!(selected["children"][3]["options"].as_array().unwrap().len(), 2);
     assert_eq!(selected["children"][3]["value"], "Voice 0");
+    assert!(!rig.render_ui(plugin, "").unwrap().to_string().contains("sample:join"));
     rig.after(
         "equicord:speech-voices",
         r#"{"voices":[{"name":"English","language":"en-US"}]}"#,
@@ -9145,6 +9147,10 @@ fn vc_narrator_groups_installed_voices_and_warns_when_english_is_missing() {
     let single = rig.render_ui(plugin, "voice").unwrap();
     assert_eq!(single["children"][1]["type"], "select");
     assert_eq!(single["children"][1]["options"][1]["value"], "English");
+    assert_eq!(settings_model::value("plugins.VcNarrator.voice"), Some(json!("")));
+    let about = rig.render_ui(plugin, "").unwrap();
+    assert_eq!(about["children"][3]["children"].as_array().unwrap().len(), 7);
+    assert_eq!(about["children"][3]["children"][0]["action"], "sample:join");
     settings_model::remove("plugins.VcNarrator.voice");
 }
 
