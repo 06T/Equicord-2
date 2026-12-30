@@ -29891,13 +29891,21 @@ fn reviewdb_shows_photos_and_keeps_the_viewers_review_outside_the_scroll() {
             })({
                 ...equicord,
                 stores: { ...equicord.stores, me: () => ({ id: "848339671629299742", username: "thororen" }) },
+                native: { ...equicord.native, openExternal: url => equicord.storage.set("opened", url) },
                 ui: {
                     ...equicord.ui,
                     modals: {
                         ...equicord.ui.modals,
+                        confirm(options) {
+                            equicord.storage.set("prompt", options.body);
+                            options.onConfirm();
+                        },
                         open(options) {
                             equicord.storage.set("body", options.body);
                             Promise.resolve().then(async () => {
+                                await options.onAction("badge:2:3");
+                                await options.onAction("badge:2:1");
+                                await options.onAction("expand:2");
                                 await options.onAction("draft", "hello");
                                 await options.onAction("emojis");
                                 await options.onAction("emoji:🔥");
@@ -29909,7 +29917,13 @@ fn reviewdb_shows_photos_and_keeps_the_viewers_review_outside_the_scroll() {
             }, async () => ({
                 ok: true,
                 json: async () => ({ reviewCount: 2, reviews: [
-                    { id: 2, score: -4, comment: "hello", sender: { username: "nobody", discordID: "1", profilePhoto: "https://example.com/photo.png" } },
+                    { id: 2, score: -4, comment: "a".repeat(201), sender: {
+                        username: "nobody", discordID: "1", profilePhoto: "https://example.com/photo.png",
+                        badges: [
+                            {name:"First"}, {name:"Second", redirectURL:"javascript:void(0)"}, {name:"Third"},
+                            {name:"Supporter", icon:"https://example.invalid/badge.png", redirectURL:"https://example.invalid/support"}
+                        ]
+                    } },
                     { id: 3, score: 1, comment: "mine", sender: { username: "thororen", discordID: "848339671629299742" } }
                 ] })
             }));
@@ -29927,6 +29941,19 @@ fn reviewdb_shows_photos_and_keeps_the_viewers_review_outside_the_scroll() {
     let rows = body[0]["children"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["children"][0]["src"], "https://example.com/photo.png");
+    let meta = &rows[0]["children"][1]["children"][0]["children"];
+    assert_eq!(meta[0]["action"], "profile:2");
+    assert!(meta[2]["action"].is_null());
+    assert_eq!(meta[4]["action"], "badge:2:3");
+    assert_eq!(meta[4]["children"][0]["tooltip"], "Supporter");
+    assert_eq!(meta[4]["children"][0]["size"], 22);
+    assert_eq!(result["prompt"], "https://example.invalid/support");
+    assert_eq!(result["opened"], result["prompt"]);
+    let content = &rows[0]["children"][1]["children"];
+    assert_eq!(content[1]["text"], "a".repeat(200) + "...");
+    assert_eq!(content[2]["action"], "expand:2");
+    let updated = &result["updated"]["children"][0]["children"][0]["children"][1]["children"];
+    assert_eq!(updated[1]["text"], "a".repeat(201));
     assert_eq!(rows[0]["children"][2]["text"], "-4");
     assert_eq!(rows[0]["children"][3]["children"][0]["action"], "up:2");
     assert_eq!(body[1]["children"][0]["children"][1]["children"][1]["text"], "mine");
