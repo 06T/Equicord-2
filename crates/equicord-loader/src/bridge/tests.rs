@@ -8028,9 +8028,15 @@ fn fix_images_quality_updates_history_once_and_keeps_frozen_gifs() {
         "width":640,"height":360,"content_type":"image/gif"
     });
     let video = json!({"content_type":"video/mp4","proxy_url":image["proxy_url"],"width":320,"height":180});
+    let large = json!({"proxy_url":"https://media.discordapp.net/attachments/1/9/a.png","width":4000,"height":2400});
+    let pending = json!({"proxy_url":"https://media.discordapp.net/attachments/1/9/b.webp"});
     let mut message = json!({
         "attachments":[image, video],
-        "embeds":[{"image":image, "thumbnail":image}],
+        "embeds":[{"image":image, "thumbnail":image, "images":[image,large,video,pending]}],
+        "components":[{"type":17,"components":[
+            {"type":12,"items":[{"media":image},{"media":video}]},
+            {"type":9,"accessory":{"type":11,"media":image}}
+        ]}],
         "message_snapshots":[{"message":{"content":"forward","attachments":[image]}}],
         "referenced_message":{"embeds":[{"image":image}]}
     });
@@ -8047,6 +8053,15 @@ fn fix_images_quality_updates_history_once_and_keeps_frozen_gifs() {
             break;
         }
         let url = &patch["attachments"][0]["proxy_url"];
+        let mosaic = &patch["embeds"][0]["images"];
+        assert_eq!(mosaic[0]["proxy_url"], *url);
+        assert_eq!(mosaic[1]["proxy_url"], "https://media.discordapp.net/attachments/1/9/a.png?animated=true&width=2000&height=1200");
+        assert_eq!(mosaic[2], video);
+        assert_eq!(mosaic[3]["proxy_url"], "https://media.discordapp.net/attachments/1/9/b.webp?animated=true");
+        let components = &patch["components"][0]["components"];
+        assert_eq!(components[0]["items"][0]["media"]["proxy_url"], *url);
+        assert_eq!(components[0]["items"][1]["media"], video);
+        assert_eq!(components[1]["accessory"]["media"]["proxy_url"], *url);
         assert_eq!(
             url,
             "https://media.discordapp.net/attachments/1/2/pic.gif?animated=false&hm=abc&format=webp&quality=lossless"
