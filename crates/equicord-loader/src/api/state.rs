@@ -439,6 +439,10 @@ fn record_channel(state: &mut ClientState, ch: &Value, guild_id: Option<&str>) {
     };
     let resolved_guild = guild_id.or_else(|| ch.get("guild_id").and_then(Value::as_str));
     state.read_states.channel(ch, resolved_guild);
+    cache_channel(state, id, ch, resolved_guild);
+}
+
+fn cache_channel(state: &mut ClientState, id: &str, ch: &Value, resolved_guild: Option<&str>) {
     let mut entry = json!({
         "id": id,
         "type": ch.get("type").and_then(Value::as_u64).unwrap_or(0),
@@ -1264,7 +1268,18 @@ pub fn ingest(event: &str, data_json: &str) {
                 }
             }
         }
-        "THREAD_LIST_SYNC" => state.read_states.sync_threads(&data),
+        "THREAD_LIST_SYNC" => {
+            state.read_states.sync_threads(&data);
+            if let Some(guild) = data["guild_id"].as_str() {
+                for thread in data["threads"].as_array().into_iter().flatten() {
+                    if let Some(id) = thread["id"].as_str()
+                        && !state.channels.contains_key(id)
+                    {
+                        cache_channel(state, id, thread, Some(guild));
+                    }
+                }
+            }
+        }
         "THREAD_MEMBER_UPDATE" => state.read_states.joined_thread(&data["id"], true),
         "CHANNEL_UNREAD_UPDATE" | "PASSIVE_UPDATE_V1" | "PASSIVE_UPDATE_V2" => {
             if let Some(guild) = data["guild_id"].as_str() {

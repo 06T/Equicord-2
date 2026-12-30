@@ -162,7 +162,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noMosaic | Uses the same width limits for single attachments and stacked rows. The inlineVideo option is unused. |
 | noProfileThemes | Windows x64 uses the native default palette for other users in profile popouts and modals. Other platforms still need the native palette hook. |
 | noReplyMention | Windows x64 sets the initial reply ping and DM toggle in the native reply bar. Manual changes are preserved. Other platforms still need the pending reply hook. |
-| noServerEmojis | Windows x64 filters autocomplete by Unicode, current server or all emoji before ranking. The current server uses cached channel and guild data. Gateway emoji lists stay intact. Other platforms and live suggestion checks remain open. |
+| noServerEmojis | Windows x64 filters autocomplete before ranking, including the current server's emoji in synced threads. Other platforms still need the autocomplete hook. |
 | noSystemBadge | only the macOS Dock badge is suppressed; Windows taskbar overlay and tray icon badge and Linux badge not handled |
 | notificationTitle | Skips focused, silent, muted and disabled guild alerts. Reply titles use cached targets when omitted and skip explicitly deleted targets. Adds a separate notification after a Phoenix alert, so duplicates remain possible. Reply titles are English only |
 | onePingPerDM | Tracks the latest unread DM across startup and reconnects. Partial and bulk acknowledgements keep newer messages throttled. The silent flag also suppresses desktop notifications and alwaysPlaySound can duplicate Phoenix audio |

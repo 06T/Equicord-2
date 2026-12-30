@@ -424,6 +424,14 @@ fn no_server_emojis_limits_suggestions_to_the_active_guild() {
     assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([23]));
     extensions::record_active_channel(300000000000000013);
     assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([21]));
+    state::ingest(
+        "THREAD_LIST_SYNC",
+        r#"{"guild_id":"300000000000000010","threads":[{"id":"300000000000000014","type":11,"parent_id":"300000000000000011"}]}"#,
+    );
+    extensions::record_active_channel(300000000000000014);
+    assert_eq!(Whitelist::current().unwrap().ids, BTreeSet::from([23]));
+    state::ingest("THREAD_DELETE", r#"{"id":"300000000000000014"}"#);
+    assert!(Whitelist::current().unwrap().ids.is_empty());
     extensions::clear_active_channel();
     assert!(Whitelist::current().unwrap().ids.is_empty());
     for key in [enabled, scope, whitelist] {
