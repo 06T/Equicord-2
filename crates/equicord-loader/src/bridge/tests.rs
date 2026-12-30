@@ -20064,7 +20064,9 @@ fn file_upload_uses_the_selected_host_and_shares_only_the_uploaded_path() {
             }, async (url, {method, headers, body} = {}) => {
                 if (url.startsWith("https://source.invalid/")) {
                     equicord.storage.set("calls", []);
-                    return {ok:true, bytes:async () => new Uint8Array([65,66,67])};
+                    const header = url.includes("wrong.") ? [71,73,70,56] : url.includes("anim.") ? [137,80,78,71,97,99,84,76] : [65,66,67];
+                    return {ok:true, bytes:async () => new Uint8Array(header),
+                        headers:{get: () => url.includes(".bin") ? "Image/JPEG; charset=binary" : null}};
                 }
                 const text = typeof body === "string" ? body : new TextDecoder().decode(body);
                 const calls = equicord.storage.get("calls");
@@ -20099,7 +20101,11 @@ fn file_upload_uses_the_selected_host_and_shares_only_the_uploaded_path() {
     assert_eq!(request["headers"]["Authorization"], "example");
     assert!(request["text"].as_str().unwrap().contains("filename=\"a b.png\""));
     assert_eq!(pixel["copied"], "https://media.invalid/item");
+    assert!(request["text"].as_str().unwrap().contains("Content-Type: image/png\r\n"));
     for (segment, expected) in [
+        ("wrong.bin", "wrong.gif"),
+        ("photo.bin", "photo.jpg"),
+        ("anim.png", "anim.apng"),
         ("a%20b.png", "a b.png"),
         ("a%2520b.png", "a%20b.png"),
         ("bad%xx.png", "bad%xx.png"),
