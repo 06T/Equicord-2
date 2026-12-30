@@ -3696,9 +3696,13 @@ fn ignoring_one_call_only_stops_the_current_local_ring() {
     rig.builtin("IgnoreCalls");
     rig.after("READY", r#"{"user":{"id":"5"}}"#);
     let call =
-        json!({"channel_id":"12","message_id":"1","region":"us-east","ringing":["5","6"],"ongoing_rings":["5","7"]});
+        json!({"channel_id":"12","message_id":"1","region":"us-east","ringing":["5","6"],"ongoing_rings":["5","7"],"voice_states":[]});
     assert!(matches!(
         rig.before("CALL_CREATE", &call.to_string()),
+        Some(Verdict::Pass)
+    ));
+    assert!(matches!(
+        rig.before("CALL_UPDATE", r#"{"channel_id":"12","region":"us-west"}"#),
         Some(Verdict::Pass)
     ));
     let menu = json!({"navId":"gdm-context","navIds":["gdm-context"],"channelId":"12","children":[]}).to_string();
@@ -3718,7 +3722,7 @@ fn ignoring_one_call_only_stops_the_current_local_ring() {
     assert_eq!(event["t"], "CALL_UPDATE");
     assert_eq!(
         event["d"],
-        json!({"channel_id":"12","message_id":"1","region":"us-east","ringing":["6"],"ongoing_rings":["7"]})
+        json!({"channel_id":"12","message_id":"1","region":"us-west","ringing":["6"],"ongoing_rings":["7"]})
     );
     assert!(matches!(
         rig.before("CALL_UPDATE", &call.to_string()),
@@ -3726,7 +3730,8 @@ fn ignoring_one_call_only_stops_the_current_local_ring() {
     ));
     assert!(matches!(
         rig.before("CALL_UPDATE", r#"{"channel_id":"12","ongoing_rings":["5","7"]}"#),
-        Some(Verdict::Replace(data)) if serde_json::from_str::<Value>(&data).unwrap()["ongoing_rings"] == json!(["7"])
+        Some(Verdict::Replace(data)) if serde_json::from_str::<Value>(&data).unwrap() ==
+            json!({"channel_id":"12","message_id":"1","region":"us-east","ringing":["6"],"ongoing_rings":["7"]})
     ));
     assert!(matches!(
         rig.before("CALL_CREATE", r#"{"channel_id":"12","message_id":"2","ringing":["5"]}"#),
