@@ -514,6 +514,7 @@ gpui.platform.open_url_offset = 0xf0
 gpui.platform.reveal_path_offset = 0x120
 gpui.platform.vtable = 0x1a68ef80
 gpui.platform.write = 0xb927a80
+gpui.selectable.child = 0x37b5b56
 guild_badge.guild_id_offset = 0xf8
 guild_badge.tile = 0x26b0a9e
 header_bar.clickable_into_any = 0xb060660

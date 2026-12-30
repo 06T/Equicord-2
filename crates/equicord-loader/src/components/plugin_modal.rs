@@ -1442,6 +1442,10 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
                 }
                 block = g.child(block, row);
             }
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            if node["selectable"] == true {
+                return g.selectable(block);
+            }
             block
         }
         "markdown" => {

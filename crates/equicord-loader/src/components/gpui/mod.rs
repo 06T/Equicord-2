@@ -11,6 +11,8 @@ mod modal;
 #[cfg(any(all(any(windows, target_os = "linux"), target_arch = "x86_64"), target_os = "macos"))]
 mod mouse_layout;
 pub mod platform;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod selectable;
 mod scroll_offset;
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
@@ -1537,6 +1539,10 @@ pub fn prepare(image: &Image) -> Result<(), String> {
         && let Some(controls) = CONTROLS.get()
     {
         artwork::ready(controls.builders.allocate);
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if let Some(child) = selectable::locate(image) {
+            let _ = selectable::CHILD.set(child);
+        }
         #[cfg(any(
             all(windows, target_arch = "aarch64"),
             all(target_os = "macos", target_arch = "x86_64")

@@ -28248,6 +28248,7 @@ fn menu_rows_use_only_the_current_role_or_expression() {
             "s",
         ),
         ("InRole", "dev-context", "vc-view-inrole", "roleId", "r"),
+        ("ViewRaw", "dev-context", "vc-view-role-raw", "roleId", "r"),
         ("BetterRoleContext", "dev-context", "vc-copy-role-color", "roleId", "r"),
         ("ShowRolesInChat", "dev-context", "vc-toggle-role-chat", "roleId", "r"),
     ] {
@@ -33545,6 +33546,78 @@ fn server_info_opens_profiles_and_lists_shared_guild_icons() {
         r#"{"guild_id":"1","members":[{"user":{"id":"44","username":"Bob"}}]}"#,
     );
     assert_eq!(rig.storage(plugin)["friends"], json!(["user:42", "user:44"]));
+}
+
+#[test]
+fn view_raw_uses_the_selected_role_cached_profile_and_forwarded_copy() {
+    let mut rig = Rig::new();
+    let plugin = "ViewRaw";
+    settings_model::set("plugins.ViewRaw.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ViewRaw\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
+    })({...equicord,stores:{...equicord.stores,
+        guild:()=>({roles:[{id:"1",name:"first"},{id:"2",name:"second"}]}),
+        profile:(id,guild)=>guild==="10"?{guild_member_profile:{bio:"server"}}:
+            {user_profile:{bio:"global"},premium_since:"2025-06-01T00:00:00Z"},
+        message:(_,id)=>({id,content:"outer",messageSnapshots:[{message:{content:"inner"}}]})},
+        native:{...equicord.native,copyToClipboard:text=>equicord.storage.set("copied",text),showToast:()=>{}},
+        ui:{...equicord.ui,modals:{...equicord.ui.modals,open:opts=>equicord.storage.set("body",opts.body)}}});
+    "#,
+        ]
+        .concat(),
+    );
+    for (nav, row, guild, key, value) in [
+        (
+            "guild-settings-role-context",
+            "vc-view-role-raw",
+            "10",
+            "name",
+            "second",
+        ),
+        (
+            "user-profile-overflow-menu",
+            "vc-view-profile-raw",
+            "10",
+            "bio",
+            "server",
+        ),
+        (
+            "user-profile-overflow-menu",
+            "vc-view-profile-raw",
+            "11",
+            "bio",
+            "global",
+        ),
+    ] {
+        let menu = json!({
+            "navId":nav,"guildId":guild,"roleId":"2","userId":"3",
+            "rows":[{"owner":plugin,"target":nav,"id":row}],"answers":{}
+        });
+        let _ = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string());
+        rig.click("context_menu", plugin, row, json!({"target":nav}));
+        let body = &rig.storage(plugin)["body"]["children"][0];
+        assert_eq!(body["selectable"], true);
+        let data: Value = serde_json::from_str(body["text"].as_str().unwrap()).unwrap();
+        assert_eq!(data[key], value);
+        if guild == "11" {
+            assert_eq!(data["premiumSince"], "2025-06-01T00:00:00.000Z");
+        }
+    }
+    let event = json!({"slot":"message_popover","owner":plugin,"id":"view-raw","channelId":"4","messageId":"5"});
+    rig.click("message_popover", plugin, "view-raw", event.clone());
+    assert_eq!(rig.storage(plugin)["body"]["children"][1]["text"], "outer");
+    assert_eq!(rig.storage(plugin)["body"]["children"][1]["selectable"], true);
+    rig.after("equicord:extension-context", &event.to_string());
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["copied"], "inner");
 }
 
 #[test]
