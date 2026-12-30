@@ -6,7 +6,7 @@ use super::locate::{functions_referencing, x86_entry};
 use crate::api::settings_model;
 use crate::utils::flow::{self, Value};
 use crate::utils::hook::replace_direct_call;
-use crate::utils::image::Image;
+use crate::utils::image::{Image, Slots};
 use crate::utils::ops::{Op, Target};
 
 const MENUS: [(&str, &[u32], &[u32]); 3] = [
@@ -55,7 +55,11 @@ fn locate_menus(image: &Image) -> Result<(usize, Vec<Menu>), String> {
                 && image.read(label, id.len()) == Some(id.as_bytes())
                 && let Value::Address(options) = state.argument(5)
                 && let Value::Constant(count @ 1..=64) = state.argument(6)
-                && matches!(state.argument(8), Value::Address(_))
+                && match state.argument(8) {
+                    Value::Address(_) => true,
+                    Value::Static(slot) => image.slot(slot, Slots::InCode).is_some(),
+                    _ => false,
+                }
                 && matches!(state.argument(10), Value::Address(_))
             {
                 matches.push((ins.at, target, options, count as usize));
@@ -131,7 +135,7 @@ unsafe extern "C-unwind" fn dropdown(
     } else {
         (options, count)
     };
-    // SAFETY: the three calls share a verified Win64 builder. MENUS_READY owns the u32 slices for the process lifetime.
+    // SAFETY: the three calls share a verified builder. MENUS_READY owns the u32 slices for the process lifetime.
     unsafe {
         let build: Dropdown = std::mem::transmute(BUILDER.load(Ordering::Acquire));
         build(
@@ -225,12 +229,14 @@ fn clip_dropdown_only_substitutes_known_options_while_enabled() {
 
 #[test]
 fn locates_clip_settings() {
-    let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
-        return;
-    };
-    let (builder, menus) = locate_menus(&image).unwrap();
-    let mut pins = crate::utils::pins::Pins::open(&image, "clips_enhancements");
-    pins.address("dropdown", builder);
-    pins.addresses("menu", menus.iter().map(|menu| menu.site));
-    pins.addresses("options", menus.iter().map(|menu| menu.original));
+    for var in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
+        let Some((_memory, image)) = crate::utils::image::testing::load(var) else {
+            continue;
+        };
+        let (builder, menus) = locate_menus(&image).unwrap_or_else(|e| panic!("{var}: {e}"));
+        let mut pins = crate::utils::pins::Pins::open(&image, "clips_enhancements");
+        pins.address("dropdown", builder);
+        pins.addresses("menu", menus.iter().map(|menu| menu.site));
+        pins.addresses("options", menus.iter().map(|menu| menu.original));
+    }
 }
