@@ -17048,7 +17048,7 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
     static PICKERS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
     plugins::natives::register("openGoLive", |args| {
         PICKERS.lock().unwrap().push(args[0].clone());
-        Ok(Value::Bool(true))
+        Ok(Value::Bool(args[0] != "vc-refused"))
     });
     crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-stream","type":3}"#);
     crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-moved","type":3}"#);
@@ -17067,6 +17067,13 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
         rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);
     }
     assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
+    crate::api::state::ingest("CHANNEL_CREATE", r#"{"id":"vc-refused","type":3}"#);
+    for _ in 0..2 {
+        rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"vc-refused"}"#);
+    }
+    assert_eq!(std::mem::take(&mut *PICKERS.lock().unwrap()), ["vc-refused"]);
+    assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen", "mute"]);
+    rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);
     settings_model::set("plugins.InstantScreenshare.instantScreenshare", false);
     settings_model::set("plugins.InstantScreenshare.keybindScreenshare", true);
     settings_model::set("plugins.InstantScreenshare.focusDiscord", false);
@@ -17107,7 +17114,7 @@ fn batch5_voice_automation_plugins_follow_wait_rejoin_and_screenshare() {
         assert_eq!(stop["d"]["stream_key"], key);
         assert!(PICKERS.lock().unwrap().is_empty());
     }
-    assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen"]);
+    assert_eq!(*TOGGLES.lock().unwrap(), ["mute", "deafen", "mute"]);
     settings_model::set("plugins.InstantScreenshare.keybindScreenshare", false);
     settings_model::set("plugins.InstantScreenshare.focusDiscord", true);
     settings_model::put("plugins.InstantScreenshare.shortcut", json!(""));
