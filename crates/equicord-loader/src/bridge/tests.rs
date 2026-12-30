@@ -5438,75 +5438,86 @@ fn split_large_messages_keeps_emoji_whole_and_restores_failed_parts() {
         .unwrap();
     settings_model::set("plugins.SplitLargeMessages.enabled", true);
     settings_model::put("plugins.SplitLargeMessages.splitMode", json!("characters"));
-    rig.load(plugin,&["((equicord)=>{\n",code,r#"
+    rig.load(
+        plugin,
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
         })({...equicord,
-            stores:{...equicord.stores,activeChannelId:()=>"1",me:()=>({premium_type:0})},
-            composer:{getDraft:()=>equicord.storage.get("restored")||"",insertText:text=>equicord.storage.set("restored",text)},
-            native:{...equicord.native,copyToClipboard:text=>equicord.storage.set("copied",text)},
-            RestAPI:{...equicord.RestAPI,post:async()=>{throw new Error("offline")}},
+            stores:{...equicord.stores,channel:id=>({id}),activeChannelId:()=>"1",me:()=>({premium_type:0})},
+            composer:{insertText:text=>equicord.storage.set("restored",text)},
+            native:{...equicord.native,insertText:()=>{},copyToClipboard:text=>equicord.storage.set("copied",text)},
+            RestAPI:{...equicord.RestAPI,post:async({body})=>{
+                if (equicord.storage.get("first")) throw new Error("offline");
+                equicord.storage.set("first",body.content);
+            }},
         });
-    "#].concat());
+    "#,
+        ]
+        .concat(),
+    );
     let prefix = "x".repeat(1999);
     let suffix = format!("🌿{}", "y".repeat(2090));
-    assert_eq!(rig.send(&format!("{prefix}{suffix}")), prefix);
+    let message = json!({"channelId":"1", "content":format!("{prefix}{suffix}")});
+    assert!(matches!(
+        rig.before("equicord:send", &message.to_string()),
+        Some(Verdict::Drop)
+    ));
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["first"], prefix);
+    assert!(rig.storage(plugin)["restored"].is_null());
     rig.engine.fire_all_timers();
     rig.pump();
     assert_eq!(rig.storage(plugin)["restored"], suffix);
-    let second = format!("{prefix}🌿another");
-    assert_eq!(rig.send(&second), prefix);
-    rig.engine.fire_all_timers();
+    let second = json!({"channelId":"2", "content":format!("{prefix}🌿another")});
+    assert!(matches!(
+        rig.before("equicord:send", &second.to_string()),
+        Some(Verdict::Drop)
+    ));
     rig.pump();
     assert_eq!(rig.storage(plugin)["restored"], suffix);
-    assert_eq!(rig.storage(plugin)["copied"], "🌿another");
-    assert_eq!(rig.send(&format!("{prefix}z   ")), format!("{prefix}z"));
-    rig.engine.fire_all_timers();
-    rig.pump();
-    assert_eq!(rig.storage(plugin)["copied"], "🌿another");
+    assert_eq!(rig.storage(plugin)["copied"], second["content"]);
     settings_model::write_quiet("plugins.SplitLargeMessages.splitMode", None);
 }
 
 #[test]
 fn split_large_messages_splits_on_boundaries_and_respects_slowmode() {
+    use crate::api::state;
+
     let mut rig = Rig::new();
     let rest = rig.record_rest();
     settings_model::put("plugins.SplitLargeMessages.splitMode", json!("newlines"));
     settings_model::set("plugins.SplitLargeMessages.splitInSlowmode", false);
+    state::reset();
+    state::ingest("CHANNEL_CREATE", r#"{"id":"1","type":1}"#);
+    state::ingest("CHANNEL_CREATE", r#"{"id":"2","rate_limit_per_user":10}"#);
     rig.builtin("SplitLargeMessages");
-    rig.after(
-        "READY",
-        &json!({
-            "user": { "id": "100", "premium_type": 0 },
-            "guilds": [{ "channels": [{ "id": "slow", "rate_limit_per_user": 10 }] }]
-        })
-        .to_string(),
-    );
 
-    // Short message passes unchanged and fires no REST calls
     assert_eq!(rig.send("hello"), "hello");
+    let content = format!("/{}\n{}", "a".repeat(1499), "b".repeat(800));
+    for channel in ["2", "3"] {
+        let payload = json!({"channelId":channel, "content":content}).to_string();
+        assert!(matches!(rig.before("equicord:send", &payload), Some(Verdict::Drop)));
+    }
     assert!(rest.lock().unwrap().is_empty());
 
-    // Oversized message splits on newline boundary: chunk 1 goes inline, chunk 2+ via RestAPI.post
-    let part2 = "b".repeat(800);
-    let long_msg = format!("{}\n{}", "a".repeat(1500), part2);
-    let first_chunk = rig.send(&long_msg);
-    assert_eq!(first_chunk.len(), 1501);
-    assert!(first_chunk.ends_with('\n'));
+    state::ingest("USER_UPDATE", r#"{"id":"100","premium_type":2}"#);
+    assert_eq!(rig.send(&content), content);
+    state::ingest("USER_UPDATE", r#"{"id":"100","premium_type":0}"#);
+    let payload = json!({"channelId":"1", "content":content}).to_string();
+    assert!(matches!(rig.before("equicord:send", &payload), Some(Verdict::Drop)));
+    rig.pump();
+    assert_eq!(rest.lock().unwrap().len(), 1);
     rig.engine.fire_all_timers();
     rig.pump();
     let calls = rest.lock().unwrap().clone();
-    assert_eq!(calls.len(), 1);
+    assert_eq!(calls.len(), 2);
     assert_eq!(calls[0]["method"], "POST");
     assert_eq!(calls[0]["path"], "/channels/1/messages");
-    assert_eq!(calls[0]["body"]["content"], part2);
-
-    // Slowmode channel cancels when splitInSlowmode is false
-    let slow_payload =
-        json!({ "channelId": "slow", "content": "x".repeat(2500), "nonce": "9", "flags": 0 }).to_string();
-    assert!(matches!(
-        rig.before("equicord:send", &slow_payload),
-        Some(Verdict::Drop)
-    ));
-
+    assert_eq!(calls[0]["body"]["content"], &content[..1501]);
+    assert_eq!(calls[1]["body"]["content"], &content[1501..]);
+    state::reset();
     plugins::unregister("SplitLargeMessages");
 }
 
