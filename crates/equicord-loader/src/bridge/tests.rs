@@ -2139,20 +2139,44 @@ fn theme_library_filters_previews_and_toggles_only_the_selected_link() {
         name,
         &[
             r#"
-        const local = {themeLinks:["keep"],enabledThemeLinks:["keep"]};
+        const local = {themeLinks:["keep"],enabledThemeLinks:["keep"],plugins:{ThemeAttributes:{enabled:false}}};
+        let token, liked = false, count = 0;
+        let prompt;
+        equicord.gateway.on("test:confirm", () => prompt.onConfirm());
         equicord.gateway.on("test:links", () => equicord.storage.set("links",local));
         const rows = Array.from({length:14},(_,i)=>({
             id:String(i+1), name:"Theme " + i, description:"Description", release_date:"2024-01-01",
             author:[{discord_name:"Creator " + i}], tags:[i === 13 ? "dark" : "light"], likes:i,
+            content:i === 0 ? "" : i === 13 ? "LyoqIEBzb3VyY2UgaHR0cHM6Ly9leGFtcGxlLmludmFsaWQvdGhlbWUgKi8=" : "YQ==",
+            requiresThemeAttributes:i === 13,
             thumbnail_url:"https://example.invalid/thumb.png"
         }));
         ((equicord,fetch) => {
         "#,
             code,
             r#"
-        })({...equicord,Settings:local,ui:{...equicord.ui,modals:{...equicord.ui.modals,
+        })({...equicord,Settings:local,native:{...equicord.native,openExternal(url){equicord.storage.set("url",url)}},
+        stores:{...equicord.stores,me:()=>({id:"42"})},
+        dataStore:{...equicord.dataStore,get:async()=>token,set:async(key,value)=>{token=value}},
+        RestAPI:{post:async({query})=>{
+            equicord.storage.set("scope",query.scope);
+            return {body:{location:query.redirect_uri+"?code=mock"}};
+        }},
+        ui:{...equicord.ui,modals:{...equicord.ui.modals,
+            confirm(options) { prompt = options; equicord.storage.set("prompt",options.confirmText); },
             open(options) { equicord.storage.set("details",options.body.text); return {}; }
-        }}},async () => ({ok:true,json:async () => rows}));
+        }}},async (url, options) => {
+            if (url.endsWith("/user/auth?code=mock")) return {ok:true,json:async()=>({token:"fixture"})};
+            if (url.endsWith("/likes/get")) return {ok:true,json:async()=>({likes:[{themeId:14,likes:liked?15:14,hasLiked:liked}]})};
+            if (url.includes("/likes/")) {
+                if (options.headers.Authorization !== "Bearer fixture" || JSON.parse(options.body).themeId !== "14") return {ok:false};
+                equicord.storage.set("vote",[url.split("/").pop(),++count]);
+                if (count === 3) return {ok:false};
+                liked = url.endsWith("/add");
+                return {ok:true};
+            }
+            return {ok:true,json:async () => rows};
+        });
         "#,
         ]
         .concat(),
@@ -2179,8 +2203,40 @@ fn theme_library_filters_previews_and_toggles_only_the_selected_link() {
     );
     rig.ui_action(name, "$tab", "info:13", None);
     assert!(rig.storage(name)["details"].as_str().unwrap().contains("Creator 13"));
+    rig.ui_action(name, "$tab", "like:13", None);
+    rig.pump();
+    assert_eq!(rig.storage(name)["prompt"], "Authorize");
+    assert!(rig.storage(name)["scope"].is_null());
+    rig.after("test:confirm", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(name)["scope"], "identify connections");
+    assert!(rig.storage(name)["vote"].is_null());
+    rig.ui_action(name, "$tab", "like:13", None);
+    rig.pump();
+    assert_eq!(rig.storage(name)["vote"], json!(["add", 1]));
+    assert!(rig.render_ui(name, "$tab").unwrap().to_string().contains("Unlike (15)"));
+    rig.ui_action(name, "$tab", "like:13", None);
+    rig.pump();
+    assert_eq!(rig.storage(name)["vote"], json!(["remove", 2]));
+    rig.ui_action(name, "$tab", "like:13", None);
+    rig.pump();
+    assert_eq!(rig.storage(name)["vote"], json!(["add", 3]));
+    assert!(rig.render_ui(name, "$tab").unwrap().to_string().contains("Like (14)"));
+    rig.ui_action(name, "$tab", "source:1", None);
+    assert_eq!(rig.storage(name)["url"], "https://themes.equicord.org/api/2");
+    rig.ui_action(name, "$tab", "source:13", None);
+    assert_eq!(rig.storage(name)["url"], "https://example.invalid/theme");
+    rig.ui_action(name, "$tab", "toggle:0", None);
     rig.ui_action(name, "$tab", "toggle:13", None);
     rig.after("test:links", "{}");
+    assert_eq!(rig.storage(name)["links"]["themeLinks"], json!(["keep"]));
+    assert_eq!(rig.storage(name)["prompt"], "Enable Plugin");
+    rig.after("test:confirm", "{}");
+    rig.after("test:links", "{}");
+    assert_eq!(
+        rig.storage(name)["links"]["plugins"]["ThemeAttributes"]["enabled"],
+        true
+    );
     assert_eq!(
         rig.storage(name)["links"]["themeLinks"],
         json!(["keep", "https://themes.equicord.org/api/14"])
