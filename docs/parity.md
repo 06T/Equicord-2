@@ -159,7 +159,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | newGuildSettings | Applies defaults on join, on approval or from the server and folder menus. Folder actions process joined servers 250 ms apart. Missing automatic voice name hiding. |
 | newPluginsManager | Reads Electron's saved setting pairs, skips the enabled switch and lists required cards last. Includes the sponsor link, immediate opt-out and restart tracking. Missing dependency-based locks and the Electron card grid. |
 | noBlockedMessages | Checks overrides for both the author and the user behind a bot reply or interaction. Reads cached and gateway reply references and clears deleted authors. Thread regrouping, keyword unread behavior and deep history remain open. |
-| noMosaic | The native layout stacks attachments and limits their widths to the chat column. The inlineVideo option is unused. |
+| noMosaic | Uses the same width limits for single attachments and stacked rows. The inlineVideo option is unused. |
 | noPendingCount | Hides friend and message request badges independently on Windows and Linux x64 without removing requests. Needs live checks and arm64 support. Premium offer filtering still suppresses the offers themselves. |
 | noProfileThemes | Filters gateway themes and hides other users' theme colors in cached profile responses read by plugins. The native profile renderer still needs a patch. |
 | noReplyMention | Checks listed users and roles from member events, merged members, cached messages and reply targets. Role deletions clear cached memberships. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
