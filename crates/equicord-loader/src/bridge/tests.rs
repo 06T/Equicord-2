@@ -22744,6 +22744,13 @@ fn quick_reply_navigates_eligible_messages_and_only_edits_our_own() {
         }));
         equicord.gateway.on("test:action", ({action,value}) => active?.onAction(action,value));
         equicord.gateway.on("test:guild", () => { guild = "20"; });
+        equicord.gateway.on("test:commands", () => {
+            messages.push(
+                {id:"6", type:0, author:{id:"17", username:"Search"}, embeds:[{title:"Spoiler"}]},
+                {id:"7", type:0, author:{id:"18", username:"Slash", bot:true}, interaction_metadata:{user:{id:"13"}}},
+                {id:"8", type:19, author:{id:"19", username:"Prefix", bot:true}, messageReference:{message_id:"4"}}
+            );
+        });
         ((equicord) => {
         "#,
             code,
@@ -22810,6 +22817,26 @@ fn quick_reply_navigates_eligible_messages_and_only_edits_our_own() {
     rig.before("equicord:keydown", up);
     rig.after("MESSAGE_DELETE_BULK", r#"{"channel_id":"100","ids":["1","2"]}"#);
     assert_eq!(rig.storage("QuickReply")["title"], "closed");
+    settings_model::set("plugins.NoBlockedMessages.enabled", true);
+    settings_model::set("plugins.NoBlockedMessages.alsoHideIgnoredUsers", true);
+    settings_model::set("plugins.BlockKeywords.enabled", true);
+    settings_model::put("plugins.BlockKeywords.blockedWords", json!("spoiler"));
+    rig.after("test:commands", "{}");
+    rig.before("equicord:keydown", up);
+    assert_eq!(rig.storage("QuickReply")["title"], "Reply to Other");
+    rig.after("equicord:channel-select", "{}");
+    settings_model::set("plugins.BlockKeywords.ignoreBlockedMessages", false);
+    rig.before("equicord:keydown", up);
+    assert_eq!(rig.storage("QuickReply")["title"], "Reply to Search");
+    rig.after("equicord:channel-select", "{}");
+    settings_model::set("plugins.NoBlockedMessages.alsoHideIgnoredUsers", false);
+    rig.before("equicord:keydown", up);
+    assert_eq!(rig.storage("QuickReply")["title"], "Reply to Prefix");
+    settings_model::remove("plugins.BlockKeywords.ignoreBlockedMessages");
+    settings_model::remove("plugins.BlockKeywords.blockedWords");
+    settings_model::remove("plugins.BlockKeywords.enabled");
+    settings_model::remove("plugins.NoBlockedMessages.alsoHideIgnoredUsers");
+    settings_model::remove("plugins.NoBlockedMessages.enabled");
     settings_model::remove("plugins.NoReplyMention.roleList");
     settings_model::remove("plugins.NoReplyMention.shouldPingListed");
     settings_model::remove("plugins.NoReplyMention.enabled");
