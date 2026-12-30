@@ -30186,11 +30186,15 @@ fn fake_profile_themes_copy_the_colors_shown_on_each_card() {
             code,
             r#"
             })({...equicord,
-                RestAPI: {get: () => new Promise(resolve => { finish = resolve; })},
+                RestAPI: {get: () => new Promise(resolve => {
+                    equicord.storage.set("loads", (equicord.storage.get("loads") || 0) + 1);
+                    finish = resolve;
+                })},
                 stores: {...equicord.stores,
                     me: () => ({id:"848339671629299742"}),
                     activeChannelId: () => "11",
                     profile() {
+                        if (!finish) return null;
                         const tags = value => Array.from(value, c => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
                         return {
                             user_profile:{bio:tags("[#112233,#445566]")},
@@ -30207,6 +30211,16 @@ fn fake_profile_themes_copy_the_colors_shown_on_each_card() {
         .concat(),
     );
     let user = 848339671629299742;
+    for _ in 0..2 {
+        let picker = rig.render_ui(plugin, "").unwrap();
+        assert_eq!(picker["children"][4]["children"][0]["value"], "#000000");
+    }
+    assert_eq!(rig.storage(plugin)["loads"], 1);
+    rig.after("test:theme", "{}");
+    rig.pump();
+    let picker = rig.render_ui(plugin, "").unwrap();
+    assert_eq!(picker["children"][4]["children"][0]["value"], "#aabbcc");
+    assert_eq!(picker["children"][4]["children"][1]["value"], "#ddeeff");
     test_sections(user, false);
     rig.pump();
     let global = test_sections(user, false)[0].2.clone();
