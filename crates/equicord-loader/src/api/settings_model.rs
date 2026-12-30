@@ -540,6 +540,11 @@ pub(crate) mod tests {
     // Every test that uses the settings store shares the cached store and EQUICORD_HOME.
     pub(crate) static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    pub(crate) fn swap_store(values: &mut BTreeMap<String, Value>) {
+        let _writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+        std::mem::swap(values, &mut *store().write().unwrap());
+    }
+
     pub(crate) struct Home {
         path: PathBuf,
         previous: Option<std::ffi::OsString>,
