@@ -10297,6 +10297,116 @@ fn message_link_tooltips_retry_server_errors_and_follow_compact_mode() {
 }
 
 #[test]
+fn linked_previews_follow_rich_links_only_and_recheck_the_path_on_click() {
+    use crate::api::state;
+    static OPENED: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+    let mut rig = Rig::new();
+    let plugin = "MessageLinkEmbeds";
+    OPENED.lock().unwrap().clear();
+    plugins::natives::register("openChannel", |args| {
+        OPENED.lock().unwrap().push(args.clone());
+        Ok(json!(true))
+    });
+    let rest = rig.record_rest();
+    const CHANNEL: u64 = 100000000000000010;
+    const SOURCE: u64 = 100000000000000100;
+    state::reset();
+    state::ingest("CHANNEL_CREATE", r#"{"id":"100000000000000010","type":1}"#);
+    let link = |id| format!("https://discord.com/channels/@me/{CHANNEL}/{id}");
+    for (offset, name) in [(1, "Alice"), (2, "Bob"), (3, "Carol"), (4, "Dave")] {
+        state::ingest(
+            "MESSAGE_CREATE",
+            &json!({
+                "id": (SOURCE + offset).to_string(), "channel_id": CHANNEL.to_string(),
+                "content": format!("{} {}", link(SOURCE), link(SOURCE + offset + 1)),
+                "author":{"id": offset.to_string(), "username":name}
+            })
+            .to_string(),
+        );
+    }
+    let source = json!({"content":link(SOURCE + 1), "author":{"id":"10"}});
+    rig.builtin(plugin);
+    let view = rig.message_accessory(plugin, CHANNEL, SOURCE, source.clone());
+    assert_valid_ui_node(&view, plugin);
+    let first = &view["children"][0];
+    let second = &first["children"][2];
+    let third = &second["children"][2];
+    assert_eq!(first["children"][0]["children"][1]["text"], "Alice");
+    assert_eq!(second["children"][0]["children"][1]["text"], "Bob");
+    assert_eq!(third["children"][0]["children"][1]["text"], "Carol");
+    assert!(!view.to_string().contains("Dave"));
+    let event = json!({
+        "slot":"message_accessory","owner":plugin,"id":plugin,
+        "channelId":CHANNEL.to_string(),"messageId":SOURCE.to_string(),
+        "action": third["children"][2]["action"]
+    })
+    .to_string();
+    rig.after("equicord:extension-action", &event);
+    assert_eq!(
+        OPENED.lock().unwrap().as_slice(),
+        &[json!([CHANNEL.to_string(), null, (SOURCE + 3).to_string()])]
+    );
+    let key = "plugins.MessageLinkEmbeds.idList";
+    settings_model::put(key, json!("1"));
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    rig.after("equicord:extension-action", &event);
+    let filtered = rig.message_accessory(plugin, CHANNEL, SOURCE, source.clone());
+    assert!(!filtered.to_string().contains("Bob"));
+    settings_model::remove(key);
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    let key = "plugins.MessageLinkEmbeds.automodEmbeds";
+    settings_model::put(key, json!("always"));
+    rig.engine.handle(Task::Setting(key.to_owned()));
+    rig.after("equicord:extension-action", &event);
+    let compact = rig.message_accessory(plugin, CHANNEL, SOURCE, source);
+    assert!(!compact.to_string().contains("Bob"));
+    settings_model::remove(key);
+    assert_eq!(OPENED.lock().unwrap().len(), 1);
+    assert!(rest.lock().unwrap().is_empty());
+}
+
+#[test]
+fn linked_previews_refresh_the_root_when_a_nested_request_succeeds() {
+    use crate::api::state;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const CHANNEL: u64 = 100000000000000010;
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("CHANNEL_CREATE", r#"{"id":"100000000000000010","type":1}"#);
+    state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"100000000000000011","channel_id":"100000000000000010","author":{"id":"2","username":"Alice"},
+        "content":"https://discord.com/channels/@me/100000000000000010/100000000000000012"}"#,
+    );
+    crate::api::rest::set_test_mock(Some(|_: &Value| {
+        let attempt = CALLS.fetch_add(1, Ordering::Relaxed);
+        let text = json!([{
+            "id":"100000000000000012","channel_id":CHANNEL.to_string(),
+            "author":{"id":"3","username":"Bob"},"content":"nested message"
+        }])
+        .to_string();
+        Ok(crate::api::rest::Response {
+            status: if attempt < 2 { 503 } else { 200 },
+            headers: Default::default(),
+            bytes: text.as_bytes().to_vec(),
+            text,
+        })
+    }));
+    let plugin = "MessageLinkEmbeds";
+    rig.builtin(plugin);
+    let source = json!({
+        "author":{"id":"1"},
+        "content":"https://discord.com/channels/@me/100000000000000010/100000000000000011"
+    });
+    let initial = rig.message_accessory(plugin, CHANNEL, 111, source.clone());
+    assert!(initial.to_string().contains("Alice"));
+    let updated = rig.message_accessory(plugin, CHANNEL, 111, source);
+    assert!(updated.to_string().contains("nested message"), "{updated}");
+    assert_eq!(CALLS.load(Ordering::Relaxed), 3);
+}
+
+#[test]
 fn linked_previews_share_requests_and_respect_source_edits() {
     use crate::plugin_api::{extensions, message_accessories};
     use std::sync::atomic::{AtomicUsize, Ordering};
