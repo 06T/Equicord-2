@@ -1006,6 +1006,9 @@ pub fn ingest(event: &str, data_json: &str) {
     };
     crate::plugin_api::user_settings::ingest(event, &data);
     crate::plugin_api::frecency::ingest(event, &data);
+    if matches!(event, "READY" | "MESSAGE_ACK" | "CHANNEL_DELETE" | "THREAD_DELETE") {
+        crate::patches::better_backreading::ingest(event, &data);
+    }
     if event == "READY"
         && let Some(map) = HYDRATED_CHANNELS.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
     {

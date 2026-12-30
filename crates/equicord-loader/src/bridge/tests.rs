@@ -26843,6 +26843,70 @@ fn batch15_animalese_client_theme_font_loader_keyboard_sounds_and_media_plugins(
 }
 
 #[test]
+fn better_backreading_syncs_history_for_the_current_account() {
+    use crate::api::{datastore, state};
+    use crate::patches::better_backreading::position;
+
+    let _rig = Rig::new();
+    let key = "BetterBackreading:positions:v1:848339671629299742";
+    let ready = r#"{"user":{"id":"848339671629299742","username":"thororen"}}"#;
+    state::ingest("READY", ready);
+    let manual = r#"{"channel_id":"11","message_id":"42","manual":true}"#;
+    settings_model::set("plugins.BetterBackreading.enabled", false);
+    state::ingest("MESSAGE_ACK", manual);
+    assert!(datastore::get(None, key).is_none());
+    settings_model::set("plugins.BetterBackreading.enabled", true);
+    state::ingest("MESSAGE_ACK", manual);
+    let mut saved = datastore::get(None, key).unwrap();
+    assert_eq!(saved["version"], 1);
+    assert_eq!(saved["channels"]["11"]["readThroughMessageId"], "42");
+    let view = json!({"messageId":"38","offset":-3.5});
+    saved["channels"]["11"]["view"] = view.clone();
+    datastore::set(None, key.to_owned(), saved.clone()).unwrap();
+    assert_eq!(position(11, 0).view, Some(38));
+    assert_eq!(position(11, 0).read_through, 42);
+    state::ingest("MESSAGE_ACK", r#"{"channel_id":"11","message_id":"41"}"#);
+    state::ingest("MESSAGE_ACK", r#"{"channel_id":"11","message_id":"55","ack_type":1}"#);
+    state::ingest("READY", r#"{"user":{"id":"1","username":"nobody"}}"#);
+    assert_eq!(position(11, 0), Default::default());
+    state::ingest("CHANNEL_DELETE", r#"{"id":"11"}"#);
+    assert_eq!(datastore::get(None, key), Some(saved));
+    state::ingest("READY", ready);
+    state::ingest("MESSAGE_ACK", r#"{"channel_id":"11","message_id":"42"}"#);
+    let record = &datastore::get(None, key).unwrap()["channels"]["11"];
+    assert_eq!(record["view"], view);
+    assert!(record.get("readThroughMessageId").is_none());
+    state::ingest("MESSAGE_ACK", manual);
+    assert!(
+        datastore::get(None, key).unwrap()["channels"]["11"]
+            .get("view")
+            .is_none()
+    );
+    state::ingest("THREAD_DELETE", r#"{"id":"11"}"#);
+    assert!(datastore::get(None, key).is_none());
+    assert_eq!(position(11, 0), Default::default());
+    state::ingest("MESSAGE_ACK", manual);
+    state::ingest("MESSAGE_ACK", r#"{"channel_id":"11","message_id":"43"}"#);
+    assert!(datastore::get(None, key).is_none());
+    let newer = json!({"version":2,"channels":{"11":{"updatedAt":0}}});
+    datastore::set(None, key.to_owned(), newer.clone()).unwrap();
+    state::ingest("READY", ready);
+    state::ingest("MESSAGE_ACK", manual);
+    assert_eq!(position(11, 0), Default::default());
+    assert_eq!(datastore::get(None, key), Some(newer));
+    datastore::set(
+        None,
+        key.to_owned(),
+        json!({"version":1,"channels":{"11":{"updatedAt":0,"view":null}}}),
+    )
+    .unwrap();
+    state::ingest("READY", ready);
+    assert!(datastore::get(None, key).is_none());
+    settings_model::remove("plugins.BetterBackreading.enabled");
+    state::reset();
+}
+
+#[test]
 fn better_backreading_selects_the_opening_mode_and_limits_only_history_requests() {
     let mut rig = Rig::new();
     let plugin = "BetterBackreading";
