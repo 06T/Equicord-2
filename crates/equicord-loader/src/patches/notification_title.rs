@@ -1,10 +1,6 @@
-use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use serde_json::{Value as Json, json};
-
-use crate::api::gateway::{self, Verdict};
 use crate::patches::locate::functions_referencing;
 use crate::utils::flow::{self, Value};
 use crate::utils::image::{Callees, Image};
@@ -13,24 +9,6 @@ use crate::utils::ops::{Op, Operand};
 const EVENT: &str = "equicord:notification-title";
 const CONTENT_SIZE: u64 = 176;
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-
-thread_local! {
-    static CURRENT: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
-}
-
-pub(super) struct Scope(Option<(u64, u64)>);
-
-impl Scope {
-    pub(super) fn enter(channel: u64, message: u64) -> Self {
-        Self(CURRENT.replace(Some((channel, message))))
-    }
-}
-
-impl Drop for Scope {
-    fn drop(&mut self) {
-        CURRENT.set(self.0);
-    }
-}
 
 fn locate(image: &Image) -> Option<(usize, usize)> {
     let formatters = functions_referencing(image, b"NOTIFICATION_BODY_ATTACHMENT");
@@ -109,8 +87,7 @@ extern "C-unwind" fn format(
     let original: Format = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     let result = original(out, state, message, context, flags);
     let _ = std::panic::catch_unwind(|| {
-        let Some((channel, id)) = CURRENT.get() else { return };
-        if out.is_null() || result != out || !gateway::has_before(EVENT) {
+        if out.is_null() || result != out {
             return;
         }
         // SAFETY: only the first word is initialized when the formatter returns None.
@@ -123,11 +100,7 @@ extern "C-unwind" fn format(
         if ptr == 0 || len > capacity {
             return;
         }
-        let data = json!({"channelId":channel.to_string(),"messageId":id.to_string()});
-        let Some(Verdict::Replace(raw)) = gateway::local(EVENT, data.to_string()) else {
-            return;
-        };
-        let Ok(data) = serde_json::from_str::<Json>(&raw) else {
+        let Some(data) = super::message_alerts::current::request(EVENT) else {
             return;
         };
         let Some(title) = data["title"].as_str().filter(|s| !s.is_empty() && !s.contains('\0')) else {
@@ -154,6 +127,10 @@ pub(crate) fn install(image: &Image) -> String {
 
 #[test]
 fn notification_title_only_uses_the_current_message_alert() {
+    use super::message_alerts::current::Scope;
+    use crate::api::gateway::{self, Verdict};
+    use serde_json::{Value as Json, json};
+
     extern "C-unwind" fn original(
         out: *mut [usize; 3],
         state: usize,

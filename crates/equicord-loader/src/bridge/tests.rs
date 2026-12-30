@@ -7969,118 +7969,77 @@ fn clean_channel_name_one_ping_per_dm_and_voice_join_messages() {
     settings_model::put("plugins.CleanChannelName.ignoredChannels", json!(""));
     plugins::unregister("CleanChannelName");
 
-    // OnePingPerDM
     rig.builtin("OnePingPerDM");
-    rig.after(
-        "READY",
-        r#"{"user":{"id":"100"},"private_channels":[{"id":"dm1","type":1}]}"#,
-    );
-    let dm_msg = |id: &str| {
-        json!({ "id": id, "channel_id": "dm1", "author": { "id": "200" }, "content": "hey", "flags": 0 }).to_string()
+    let ready =
+        r#"{"user":{"id":"848339671629299742","username":"thororen"},"private_channels":[{"id":"999","type":1}]}"#;
+    rig.after("READY", ready);
+    let ping = |rig: &mut Rig, channel: &str, id: &str, extra: Value| {
+        let mut message = json!({"id":id,"channel_id":channel,"author":{"id":"1","username":"nobody"},"flags":0});
+        message
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert!(matches!(
+            rig.before("MESSAGE_CREATE", &message.to_string()),
+            Some(Verdict::Pass)
+        ));
+        let data = json!({"channelId":channel,"messageId":id}).to_string();
+        match rig.before("equicord:notification-sound", &data) {
+            Some(Verdict::Pass) => None,
+            Some(Verdict::Replace(raw)) => {
+                Some(serde_json::from_str::<Value>(&raw).unwrap()["play"].as_bool().unwrap())
+            }
+            _ => panic!("unexpected notification sound verdict"),
+        }
     };
-    // 1st unread DM passes normally
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &dm_msg("m1")),
-        Some(Verdict::Pass)
-    ));
-    // 2nd unread DM gets SILENT_FLAG (4096)
-    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &dm_msg("m2")) else {
-        panic!("expected OnePingPerDM silent flag");
-    };
-    assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["flags"], 4096);
-    // MESSAGE_ACK resets unread state -> next DM passes normally again
-    rig.after("MESSAGE_ACK", r#"{"channel_id":"dm1"}"#);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &dm_msg("m3")),
-        Some(Verdict::Pass)
-    ));
-    // Another repeat gets silenced, then REST ack resets it
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &dm_msg("m4")),
-        Some(Verdict::Replace(_))
-    ));
-    let ack = json!({ "method": "POST", "url": "/channels/dm1/messages/m4/ack", "body": {} }).to_string();
-    let _ = rig.before("equicord:rest-before", &ack);
-    // Numeric channel IDs match REST ack regex; verify numeric channel too
-    rig.after("CHANNEL_CREATE", r#"{"id":"999","type":1}"#);
-    let num_dm = |id: &str| {
-        json!({ "id": id, "channel_id": "999", "author": { "id": "200" }, "content": "hi", "flags": 0 }).to_string()
-    };
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("10")),
-        Some(Verdict::Pass)
-    ));
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("11")),
-        Some(Verdict::Replace(_))
-    ));
-    let num_ack = json!({ "method": "POST", "url": "/channels/999/messages/11/ack", "body": {} }).to_string();
-    let _ = rig.before("equicord:rest-before", &num_ack);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("12")),
-        Some(Verdict::Pass)
-    ));
-    let ready = r#"{"user":{"id":"100"},"private_channels":[{"id":"999","type":1,"last_message_id":"15"}],"read_state":{"entries":[{"id":"999","last_message_id":"12"},{"id":"888","last_message_id":"17"}]}}"#;
+    assert_eq!(ping(&mut rig, "999", "10", json!({})), None);
+    assert_eq!(ping(&mut rig, "999", "11", json!({})), Some(false));
+    let ack = json!({"method":"POST","url":"/channels/999/messages/11/ack","body":{}}).to_string();
+    rig.before("equicord:rest-before", &ack);
+    assert_eq!(ping(&mut rig, "999", "12", json!({})), None);
+    let ready = r#"{"user":{"id":"848339671629299742","username":"thororen"},"private_channels":[{"id":"999","type":1,"last_message_id":"15"}],"read_state":{"entries":[{"id":"999","last_message_id":"12"},{"id":"888","last_message_id":"17"}]}}"#;
     crate::api::state::ingest("READY", ready);
     rig.after("READY", ready);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("16")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "16", json!({})), Some(false));
     let more = r#"{"lazy_private_channels":[{"id":"888","type":3,"last_message_id":"18"}]}"#;
     crate::api::state::ingest("READY_SUPPLEMENTAL", more);
     rig.after("READY_SUPPLEMENTAL", more);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("19").replace("999", "888")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "888", "19", json!({})), Some(false));
     rig.after("MESSAGE_ACK", r#"{"channel_id":"999"}"#);
     settings_model::put("plugins.OnePingPerDM.allowEveryone", json!(true));
-    assert!(matches!(
-        rig.before(
-            "MESSAGE_CREATE",
-            r#"{"id":"20","channel_id":"999","author":{"id":"200"},"mention_everyone":true}"#
-        ),
-        Some(Verdict::Pass)
-    ));
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("21")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "20", json!({"mention_everyone":true})), None);
+    assert_eq!(ping(&mut rig, "999", "21", json!({})), Some(false));
     settings_model::remove("plugins.OnePingPerDM.allowEveryone");
     rig.after("MESSAGE_ACK", r#"{"channel_id":"999","message_id":"20"}"#);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("22")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "22", json!({})), Some(false));
     rig.after(
         "MESSAGE_ACK",
         r#"{"channel_id":"999","message_id":"22","read_state_type":1}"#,
     );
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("23")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "23", json!({})), Some(false));
     let old_ack = json!({"method":"POST","url":"/channels/999/messages/22/ack","body":{}}).to_string();
     rig.before("equicord:rest-before", &old_ack);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("24")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "24", json!({})), Some(false));
     let bulk = json!({"method":"POST","url":"/read-states/ack-bulk","body":{"read_states":[
         {"channel_id":"999","message_id":"24","read_state_type":0},
         {"channel_id":"888","message_id":"18","read_state_type":0}
     ]}})
     .to_string();
     rig.before("equicord:rest-before", &bulk);
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("25")),
-        Some(Verdict::Pass)
-    ));
-    assert!(matches!(
-        rig.before("MESSAGE_CREATE", &num_dm("26").replace("999", "888")),
-        Some(Verdict::Replace(_))
-    ));
+    assert_eq!(ping(&mut rig, "999", "25", json!({})), None);
+    assert_eq!(ping(&mut rig, "888", "26", json!({})), Some(false));
+    settings_model::put("plugins.OnePingPerDM.alwaysPlaySound", json!(true));
+    settings_model::put("plugins.OnePingPerDM.allowMentions", json!(true));
+    assert_eq!(
+        ping(&mut rig, "999", "27", json!({"mentions":[{"id":"848339671629299742"}]})),
+        Some(true)
+    );
+    assert_eq!(ping(&mut rig, "999", "28", json!({})), Some(false));
+    rig.after("MESSAGE_ACK", r#"{"channel_id":"999","message_id":"28"}"#);
+    assert_eq!(ping(&mut rig, "999", "29", json!({})), Some(true));
+    assert_eq!(ping(&mut rig, "999", "30", json!({"flags":4096})), None);
+    settings_model::remove("plugins.OnePingPerDM.allowMentions");
+    settings_model::remove("plugins.OnePingPerDM.alwaysPlaySound");
     plugins::unregister("OnePingPerDM");
 
     // VoiceJoinMessages
