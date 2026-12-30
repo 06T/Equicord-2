@@ -7,6 +7,7 @@ export const anonymisedUploads = equicord.native.anonymisedUploads?.bind(equicor
 export const mediaHoverBlur = equicord.native.mediaHoverBlur?.bind(equicord.native);
 export const setChannelBadges = equicord.native.setChannelBadges?.bind(equicord.native);
 export const setChannelTyping = equicord.native.setChannelTyping?.bind(equicord.native);
+export const setChannelUnread = equicord.native.setChannelUnread?.bind(equicord.native);
 export const setCharacterCounter = equicord.native.setCharacterCounter?.bind(equicord.native);
 export const selfVideo = equicord.native.selfVideo?.bind(equicord.native);
 export const toggleSelfVideo = equicord.native.toggleSelfVideo?.bind(equicord.native);

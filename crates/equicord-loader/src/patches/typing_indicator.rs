@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Instant;
 
@@ -9,25 +8,12 @@ use crate::components::gpui::{Div, Gpui, surface_hooks};
 use crate::plugin_api::notifications;
 
 static CHANNELS: RwLock<Option<BTreeMap<u64, Arc<Indicator>>>> = RwLock::new(None);
-static VIEW: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Indicator {
     tooltip: String,
     dots: bool,
     avatars: Vec<(u64, String, String)>,
-}
-
-pub(super) fn observe_view() -> bool {
-    let channels = CHANNELS.read().unwrap_or_else(|e| e.into_inner());
-    let Some(rows) = channels.as_ref() else { return false };
-    let active = !rows.is_empty();
-    drop(channels);
-    let view = surface_hooks::current_draw_view();
-    if view != 0 {
-        VIEW.store(view, Ordering::Relaxed);
-    }
-    active
 }
 
 pub(super) fn for_channel(id: u64) -> Option<Arc<Indicator>> {
@@ -72,10 +58,7 @@ pub(super) fn update(args: &Value) -> Result<Value, String> {
     if *channels != next {
         *channels = next;
         drop(channels);
-        let _ = notifications::on_app(|app| {
-            Gpui::notify_view(app, VIEW.load(Ordering::Relaxed));
-            Gpui::notify_current_view(app);
-        });
+        super::channel_badges::redraw();
     }
     Ok(Value::Null)
 }
@@ -177,5 +160,5 @@ fn typing_indicator_replaces_rows_and_limits_avatars() {
     assert!(for_channel(11).is_none());
     assert!(for_channel(12).is_none());
     update(&json!([null])).unwrap();
-    assert!(!observe_view());
+    assert!(CHANNELS.read().unwrap().is_none());
 }

@@ -235,6 +235,35 @@ impl Default for ClientState {
 }
 
 impl ClientState {
+    fn unread_messages(&self, cached: Vec<[u64; 3]>) -> HashMap<String, HashSet<String>> {
+        let mut unread = HashMap::<String, HashSet<String>>::new();
+        for (channel, messages) in &self.messages {
+            if !self.channels.get(channel).is_some_and(|(guild, _)| guild.is_some()) {
+                continue;
+            }
+            let Ok(id) = channel.parse() else { continue };
+            let Some((acked, _)) = self.read_states.message_bounds(id) else {
+                continue;
+            };
+            for message in messages {
+                if acked != 0 && message.id.parse::<u64>().is_ok_and(|id| id > acked) {
+                    unread.entry(channel.clone()).or_default().insert(message.id.clone());
+                }
+            }
+        }
+        for [channel, message, ack] in cached {
+            let key = channel.to_string();
+            if !self.channels.get(&key).is_some_and(|(guild, _)| guild.is_some()) {
+                continue;
+            }
+            let live = self.read_states.message_bounds(channel).map_or(0, |(acked, _)| acked);
+            if message > live.max(ack) {
+                unread.entry(key).or_default().insert(message.to_string());
+            }
+        }
+        unread
+    }
+
     fn message(&self, channel: &str, id: &str) -> Option<&CachedMessage> {
         self.messages
             .get(channel)
@@ -474,6 +503,9 @@ fn cache_channel(state: &mut ClientState, id: &str, ch: &Value, resolved_guild: 
     });
     if let Some(gid) = resolved_guild {
         entry["guild_id"] = Value::String(gid.to_owned());
+    }
+    if let Some(member) = ch.get("member") {
+        entry["member"] = member.clone();
     }
     let existing_ch: Option<Value> = state
         .channels
@@ -1314,7 +1346,16 @@ pub fn ingest(event: &str, data_json: &str) {
                 }
             }
         }
-        "THREAD_MEMBER_UPDATE" => state.read_states.joined_thread(&data["id"], true),
+        "THREAD_MEMBER_UPDATE" => {
+            state.read_states.joined_thread(&data["id"], true);
+            if let Some(id) = data["id"].as_str()
+                && let Some((_, raw)) = state.channels.get_mut(id)
+                && let Ok(mut channel) = serde_json::from_str::<Value>(raw)
+            {
+                channel["member"] = data;
+                *raw = compact(&channel);
+            }
+        }
         "CHANNEL_UNREAD_UPDATE" | "PASSIVE_UPDATE_V1" | "PASSIVE_UPDATE_V2" => {
             if let Some(guild) = data["guild_id"].as_str() {
                 let field = match event {
@@ -1498,6 +1539,21 @@ pub fn query_json(op: &str, arg1: &str, arg2: &str) -> String {
                 })
                 .collect();
             serde_json::to_string(&entries).unwrap_or_else(|_| "[]".to_owned())
+        }
+        "cachedUnreadMessages" => {
+            let Some(user) = current_user_id() else {
+                return "{}".to_owned();
+            };
+            let rows = user
+                .parse()
+                .ok()
+                .and_then(crate::sqlite::Db::cache)
+                .and_then(|db| ReadStates::cached_unread_messages(&db))
+                .unwrap_or_default();
+            let unread = with_state(|s| (s.me_id.as_ref() == Some(&user)).then(|| s.unread_messages(rows)))
+                .flatten()
+                .unwrap_or_default();
+            serde_json::to_string(&unread).unwrap_or_else(|_| "{}".to_owned())
         }
         "unreadChannels" => {
             // Phoenix can send only changes at READY. Read the local snapshot once per click,
@@ -3079,6 +3135,28 @@ mod tests {
         assert_eq!(server_trace(), ["first", "second"]);
         ingest("READY", "{}");
         assert!(server_trace().is_empty());
+    }
+
+    #[test]
+    fn unread_count_badge_merges_cache_with_newer_live_acks() {
+        let mut client = ClientState::default();
+        client
+            .read_states
+            .ready(&json!({"read_state":[{"id":"11","last_message_id":"9"}]}));
+        record_channel(
+            &mut client,
+            &json!({"id":"11","type":0,"last_message_id":"12"}),
+            Some("10"),
+        );
+        record_channel(&mut client, &json!({"id":"13","type":1,"last_message_id":"12"}), None);
+        record_message(&mut client, &json!({"id":"12","channel_id":"11","author":{"id":"22"}}));
+        let cached = vec![[11, 10, 9], [11, 11, 9], [11, 12, 9], [13, 12, 9]];
+        client.read_states.ack(&json!({"channel_id":"11","message_id":"10"}));
+        let expected = HashMap::from([("11".into(), HashSet::from(["11".into(), "12".into()]))]);
+        assert_eq!(client.unread_messages(cached.clone()), expected);
+        assert_eq!(client.unread_messages(vec![]).get("11").unwrap().len(), 1);
+        client.read_states.ack(&json!({"channel_id":"11","message_id":"12"}));
+        assert!(client.unread_messages(cached).is_empty());
     }
 
     #[test]

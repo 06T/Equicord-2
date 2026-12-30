@@ -860,6 +860,7 @@ declare namespace Equicord {
         mediaHoverBlur?(): boolean;
         setChannelBadges?(badges: Record<string, { text: string; color: string; }> | null, single?: boolean): boolean;
         setChannelTyping?(channels: Record<string, ChannelTypingIndicator> | null): void;
+        setChannelUnread?(counts: Record<string, number> | null, limit?: boolean): void;
         setCharacterCounter?(colorEffects: boolean | null): boolean;
         /** Whether your camera is on, null before Phoenix has a voice client. */
         selfVideo?(): boolean | null;
@@ -1711,6 +1712,7 @@ declare const equicord: {
         channel(id: string): Record<string, any> | undefined;
         channels(guildId?: string): Record<string, any>[];
         cachedDmSummaries(): { channel_id: string; id: string; authorId: string; hasQuestion: boolean; isBot: boolean; group: boolean; }[];
+        cachedUnreadMessages(): Record<string, string[]>;
         /** Snapshot unread message channels, or recheck an earlier batch before sending it. */
         unreadChannels(batch?: readonly Equicord.ChannelAck[]): Equicord.ChannelAck[];
         activeChannelId(): string | null;
