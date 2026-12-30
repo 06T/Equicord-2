@@ -6078,6 +6078,7 @@ fn keyword_notify_matches_entries_injects_mention_and_manages_ui() {
     rig.ui_action("KeywordNotify", "keywords", "add", None);
     rig.ui_action("KeywordNotify", "keywords", "regex:0", Some("phoenix"));
     rig.ui_action("KeywordNotify", "keywords", "ignoreCase:0", Some("true"));
+    crate::plugin_api::notifications::clear_log();
 
     let msg = json!({
         "id": "k1",
@@ -6092,6 +6093,14 @@ fn keyword_notify_matches_entries_injects_mention_and_manages_ui() {
     };
     let parsed: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(parsed["mentions"][0]["id"], "100");
+    let Some(Verdict::Replace(edited)) = rig.before("MESSAGE_UPDATE", &out) else {
+        panic!("expected KeywordNotify to preserve the existing mention");
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&edited).unwrap()["mentions"],
+        json!([{"id":"100"}])
+    );
+    assert_eq!(crate::plugin_api::notifications::log_entries(), json!([]));
 
     let tree = rig.render_ui("KeywordNotify", "keywords").expect("keywords UI");
     assert_valid_ui_node(&tree, "KeywordNotify.keywords");
