@@ -7026,10 +7026,53 @@ fn on_before_rest_request_hooks_mutate_and_cancel_requests() {
 }
 
 #[test]
-fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
+fn no_reply_mention_keeps_manual_overrides_and_shows_dm_controls() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest(
+        "READY",
+        r#"{"user":{"id":"100"},"private_channels":[{"id":"10","type":1},{"id":"11","type":3}]}"#,
+    );
+    rig.builtin("NoReplyMention");
+    let toggle = |rig: &mut Rig, channel: &str, author: &str, show: bool| {
+        let reply = json!({
+            "channelId": channel, "messageId": "99", "authorId": author, "shiftKey": false, "showMentionToggle": show
+        });
+        let Some(Verdict::Replace(out)) = rig.before("equicord:pending-reply", &reply.to_string()) else {
+            panic!("missing reply defaults");
+        };
+        serde_json::from_str::<Value>(&out).unwrap()["showMentionToggle"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(toggle(&mut rig, "10", "200", false));
+    assert!(toggle(&mut rig, "11", "200", false));
+    assert!(!toggle(&mut rig, "10", "100", false));
+    assert!(!toggle(&mut rig, "12", "200", false));
+    settings_model::set("plugins.NoReplyMention.dmMentionToggle", false);
+    assert!(!toggle(&mut rig, "11", "200", false));
+    assert!(toggle(&mut rig, "10", "200", true));
+    for ping in [true, false] {
+        let request = json!({
+            "method":"POST", "url":"/channels/10/messages",
+            "body":{"message_reference":{"message_id":"99"},"allowed_mentions":{"replied_user":ping}}
+        });
+        assert!(matches!(
+            rig.before("equicord:rest-before", &request.to_string()),
+            Some(Verdict::Pass)
+        ));
+    }
+    settings_model::set("plugins.NoReplyMention.dmMentionToggle", true);
+    rig.disable("NoReplyMention");
+    state::reset();
+}
+
+#[test]
+fn no_reply_mention_sets_pending_defaults() {
     let mut rig = Rig::new();
 
-    // NoReplyMention
     settings_model::put("plugins.NoReplyMention.userList", json!("200"));
     settings_model::put("plugins.NoReplyMention.roleList", json!("900"));
     settings_model::put("plugins.NoReplyMention.shouldPingListed", json!(true));
@@ -7046,85 +7089,62 @@ fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
     rig.after("MESSAGE_CREATE", r#"{"id":"m2","guild_id":"g1","author":{"id":"300"}}"#);
     rig.after("MESSAGE_CREATE", r#"{"id":"m3","guild_id":"g1","author":{"id":"400"}}"#);
 
-    let reply_to = |rig: &mut Rig, msg_id: &str| -> Value {
-        let req = json!({
-            "method": "POST",
-            "url": "/channels/10/messages",
-            "body": { "content": "yo", "message_reference": { "message_id": msg_id } }
-        })
-        .to_string();
-        let Some(Verdict::Replace(out)) = rig.before("equicord:rest-before", &req) else {
-            panic!("expected NoReplyMention to set allowed_mentions for {msg_id}");
+    let reply_to = |rig: &mut Rig, msg_id: &str, shift: bool| -> Value {
+        let author = match msg_id {
+            "m1" => "200",
+            "m2" => "300",
+            "m3" => "400",
+            "m4" => "500",
+            "m5" => "600",
+            "m7" => "1",
+            _ => unreachable!(),
         };
-        serde_json::from_str(&out).unwrap()
+        let reply = json!({
+            "channelId": "10", "messageId": msg_id, "authorId": author, "shiftKey": shift, "showMentionToggle": true
+        });
+        let Some(Verdict::Replace(out)) = rig.before("equicord:pending-reply", &reply.to_string()) else {
+            panic!("missing reply settings for {msg_id}");
+        };
+        let mut value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["showMentionToggle"], true);
+        value["shouldMention"].take()
     };
 
-    // Listed user (200) -> pinged; listed role (300) -> pinged; unlisted (400) -> NOT pinged
-    assert_eq!(
-        reply_to(&mut rig, "m1")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
-    assert_eq!(
-        reply_to(&mut rig, "m2")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
-    assert_eq!(
-        reply_to(&mut rig, "m3")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
+    assert_eq!(reply_to(&mut rig, "m1", false), true);
+    assert_eq!(reply_to(&mut rig, "m2", false), true);
+    assert_eq!(reply_to(&mut rig, "m3", false), false);
+    assert_eq!(reply_to(&mut rig, "m1", true), false);
+    assert_eq!(reply_to(&mut rig, "m3", true), false);
+    settings_model::set("plugins.NoReplyMention.inverseShiftReply", true);
+    assert_eq!(reply_to(&mut rig, "m1", true), false);
+    assert_eq!(reply_to(&mut rig, "m3", true), true);
+    settings_model::set("plugins.NoReplyMention.inverseShiftReply", false);
 
     rig.after("MESSAGE_CREATE", r#"{"id":"m4","guild_id":"g1","author":{"id":"500"}}"#);
-    assert_eq!(
-        reply_to(&mut rig, "m4")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
+    assert_eq!(reply_to(&mut rig, "m4", false), true);
     rig.after("MESSAGE_UPDATE", r#"{"id":"m4","member":{"roles":[]}}"#);
-    assert_eq!(
-        reply_to(&mut rig, "m4")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
+    assert_eq!(reply_to(&mut rig, "m4", false), false);
     crate::api::state::ingest(
         "MESSAGE_CREATE",
         r#"{"channel_id":"10","id":"m5","guild_id":"g1","author":{"id":"600"},"member":{"roles":["900"]}}"#,
     );
-    assert_eq!(
-        reply_to(&mut rig, "m5")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
+    assert_eq!(reply_to(&mut rig, "m5", false), true);
     rig.after("GUILD_MEMBER_REMOVE", r#"{"guild_id":"g1","user":{"id":"600"}}"#);
-    assert_eq!(
-        reply_to(&mut rig, "m5")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
+    assert_eq!(reply_to(&mut rig, "m5", false), false);
 
     rig.after(
         "MESSAGE_CREATE",
         r#"{"id":"m6","guild_id":"g1","author":{"id":"400"},"referenced_message":{"id":"m7","author":{"id":"1"},"member":{"roles":["900"]}}}"#,
     );
-    assert_eq!(
-        reply_to(&mut rig, "m7")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
+    assert_eq!(reply_to(&mut rig, "m7", false), true);
     rig.after("GUILD_ROLE_DELETE", r#"{"guild_id":"g1","role_id":"900"}"#);
-    assert_eq!(
-        reply_to(&mut rig, "m7")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
-    assert_eq!(
-        reply_to(&mut rig, "m2")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
+    assert_eq!(reply_to(&mut rig, "m7", false), false);
+    assert_eq!(reply_to(&mut rig, "m2", false), false);
 
     // Flip mode to "Do not ping listed"
     settings_model::put("plugins.NoReplyMention.shouldPingListed", json!(false));
-    assert_eq!(
-        reply_to(&mut rig, "m1")["body"]["allowed_mentions"]["replied_user"],
-        false
-    );
-    assert_eq!(
-        reply_to(&mut rig, "m3")["body"]["allowed_mentions"]["replied_user"],
-        true
-    );
+    assert_eq!(reply_to(&mut rig, "m1", false), false);
+    assert_eq!(reply_to(&mut rig, "m3", false), true);
 
     settings_model::put(
         "plugins.NoReplyMention.userList",
@@ -7136,8 +7156,11 @@ fn no_reply_mention_and_invite_defaults_mutate_rest_requests() {
     );
     settings_model::put("plugins.NoReplyMention.shouldPingListed", json!(true));
     plugins::unregister("NoReplyMention");
+}
 
-    // InviteDefaults
+#[test]
+fn invite_defaults_edits_requests() {
+    let mut rig = Rig::new();
     settings_model::put("plugins.InviteDefaults.inviteDuration", json!(3600));
     settings_model::put("plugins.InviteDefaults.maxUses", json!(5));
     settings_model::set("plugins.InviteDefaults.temporaryMembership", true);

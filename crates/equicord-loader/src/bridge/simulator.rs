@@ -336,6 +336,20 @@ impl PhoenixMirror {
         });
         if let Some(ref_id) = reply_to {
             body["message_reference"] = json!({ "channel_id": channel_id, "message_id": ref_id });
+            if let Some(message) = self
+                .client_messages
+                .get(channel_id)
+                .and_then(|messages| messages.iter().find(|message| message["id"] == ref_id))
+            {
+                let reply = json!({
+                    "channelId": channel_id, "messageId": ref_id, "authorId": message["author"]["id"],
+                    "shiftKey": false, "showMentionToggle": true
+                });
+                if let Some(Verdict::Replace(out)) = gateway::local("equicord:pending-reply", reply.to_string()) {
+                    body["allowed_mentions"] =
+                        json!({"replied_user": serde_json::from_str::<Value>(&out).unwrap()["shouldMention"]});
+                }
+            }
         }
 
         let url = format!("/channels/{channel_id}/messages");

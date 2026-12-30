@@ -161,7 +161,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | noBlockedMessages | Checks overrides for both the author and the user behind a bot reply or interaction. Reads cached and gateway reply references and clears deleted authors. Thread regrouping, keyword unread behavior and deep history remain open. |
 | noMosaic | Uses the same width limits for single attachments and stacked rows. The inlineVideo option is unused. |
 | noProfileThemes | Windows x64 uses the native default palette for other users in profile popouts and modals. Other platforms still need the native palette hook. |
-| noReplyMention | Checks listed users and roles from member events, merged members, cached messages and reply targets. Role deletions clear cached memberships. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
+| noReplyMention | Windows x64 sets the initial reply ping and DM toggle in the native reply bar. Manual changes are preserved. Other platforms still need the pending reply hook. |
 | noServerEmojis | Windows x64 filters autocomplete by Unicode, current server or all emoji before ranking. The current server uses cached channel and guild data. Gateway emoji lists stay intact. Other platforms and live suggestion checks remain open. |
 | noSystemBadge | only the macOS Dock badge is suppressed; Windows taskbar overlay and tray icon badge and Linux badge not handled |
 | notificationTitle | Skips focused, silent, muted and disabled guild alerts. Reply titles use cached targets when omitted and skip explicitly deleted targets. Adds a separate notification after a Phoenix alert, so duplicates remain possible. Reply titles are English only |
