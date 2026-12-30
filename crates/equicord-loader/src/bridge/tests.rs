@@ -19328,7 +19328,7 @@ fn mpv_menu_only_offers_the_selected_video() {
 }
 
 #[test]
-fn notification_titles_skip_focused_muted_and_disabled_alerts() {
+fn notification_titles_change_only_the_native_message_title() {
     use crate::api::state;
     use crate::plugin_api::notifications::{CARDS, card};
 
@@ -19336,57 +19336,60 @@ fn notification_titles_skip_focused_muted_and_disabled_alerts() {
     state::reset();
     state::ingest(
         "READY",
-        r#"{"user":{"id":"100"},"guilds":[{"id":"12","name":"Club","channels":[{"id":"34","name":"chat","type":0}]}]}"#,
-    );
-    state::ingest(
-        "MESSAGE_CREATE",
-        r#"{"id":"56","channel_id":"34","guild_id":"12","content":"hi","author":{"id":"78","username":"Amy"}}"#,
+        &json!({
+            "user": {"id":"848339671629299742","username":"thororen"},
+            "guilds":[{"id":"12","name":"Club","channels":[
+                {"id":"34","name":"chat","type":0,"guild_id":"12"},
+                {"id":"35","name":"Topic","type":11,"guild_id":"12","parent_id":"34"}
+            ]}],
+            "private_channels":[{"id":"36","type":1}]
+        })
+        .to_string(),
     );
     rig.builtin("NotificationTitle");
     settings_model::put("notifications.useNative", json!("never"));
     CARDS.store(true, std::sync::atomic::Ordering::Relaxed);
     card::drain();
-    for (focused, mut entry) in [
-        (true, json!({})),
-        (false, json!({"muted":true})),
-        (false, json!({"message_notifications":2})),
-        (
-            false,
-            json!({"muted":true,"mute_config":{"end_time":"2000-01-01T00:00:00Z"}}),
-        ),
+    for (channel, id, expected) in [
+        ("34", "56", "thororen\n(#chat, Club)"),
+        ("34", "57", "nobody replying to thororen\n(#chat, Club)"),
+        ("34", "58", "nobody\n(#chat, Club)"),
+        ("35", "59", "nobody\n(\"Topic\" in #chat, Club)"),
+        ("36", "60", "nobody"),
     ] {
-        entry["channel_id"] = json!("34");
-        state::ingest(
-            "USER_GUILD_SETTINGS_UPDATE",
-            &json!({"guild_id":"12","channel_overrides":[entry]}).to_string(),
-        );
-        rig.after(
-            "equicord:notification",
-            &json!({"channelId":"34","messageId":"56","focused":focused}).to_string(),
-        );
-    }
-    for (id, deleted) in [("57", false), ("58", true)] {
-        let mut reply = json!({
-            "id":id,"channel_id":"34","type":19,"author":{"id":"1","username":"nobody"},
-            "message_reference":{"message_id":"56"},"content":"hello"
+        let mut message = json!({
+            "id":id, "channel_id":channel, "type":0, "content":"Hello",
+            "author":{"id":"1","username":"nobody"}
         });
-        if deleted {
-            reply["referenced_message"] = Value::Null;
+        if id == "56" {
+            message["author"] = json!({"id":"848339671629299742","username":"thororen"});
         }
-        state::ingest("MESSAGE_CREATE", &reply.to_string());
-        rig.after(
-            "equicord:notification",
-            &json!({"channelId":"34","messageId":id,"focused":false}).to_string(),
-        );
+        if channel != "36" {
+            message["guild_id"] = json!("12");
+        }
+        if matches!(id, "57" | "58") {
+            message["type"] = json!(19);
+            message["message_reference"] = json!({"message_id":"56"});
+        }
+        if id == "58" {
+            message["referenced_message"] = Value::Null;
+        }
+        state::ingest("MESSAGE_CREATE", &message.to_string());
+        let data = json!({"channelId":channel,"messageId":id,"focused":false}).to_string();
+        let Some(Verdict::Replace(raw)) = rig.before("equicord:notification-title", &data) else {
+            panic!("missing title for {id}");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), json!({"title":expected}));
+        rig.after("equicord:notification", &data);
     }
+    assert!(!matches!(
+        rig.before("equicord:notification-title", r#"{"channelId":"34","messageId":"61"}"#),
+        Some(Verdict::Replace(_))
+    ));
     CARDS.store(false, std::sync::atomic::Ordering::Relaxed);
     settings_model::remove("notifications.useNative");
     state::reset();
-    let cards = card::drain();
-    assert_eq!(cards.len(), 3);
-    assert_eq!(cards[0].title, "AMY\n(#CHAT, CLUB)");
-    assert_eq!(cards[1].title, "NOBODY REPLYING TO AMY\n(#CHAT, CLUB)");
-    assert_eq!(cards[2].title, "NOBODY\n(#CHAT, CLUB)");
+    assert!(card::drain().is_empty());
 }
 
 #[test]

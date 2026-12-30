@@ -335,6 +335,8 @@ fn on_attach() {
         status.push(patches::font_loader::install(host));
         status.extend(patches::native_audio::install(host));
         status.push(patches::message_alerts::install(host));
+        #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+        status.push(patches::notification_title::install(host));
         status.push(patches::open_channel::install(host));
         status.push(patches::authorize_page::install(host));
         status.push(patches::account_panel_server_profile::install(host));

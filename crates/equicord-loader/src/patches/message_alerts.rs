@@ -127,7 +127,11 @@ extern "C-unwind" fn detour(
 ) -> *mut [u8; 2] {
     // SAFETY: set before the entry is patched.
     let original: Alert = unsafe { std::mem::transmute(TRAMPOLINE.load(Ordering::Acquire)) };
-    let result = original(out, channel, message, notify, session, app);
+    let result = {
+        #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+        let _scope = super::notification_title::Scope::enter(channel, message);
+        original(out, channel, message, notify, session, app)
+    };
     // SAFETY: the alert just wrote its result there.
     if unsafe { out.read() } == [0, 1] {
         announce(channel, message, session, app);
