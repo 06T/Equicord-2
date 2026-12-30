@@ -25,7 +25,6 @@ pub mod better_role_dot;
 pub mod better_search;
 pub mod better_sessions;
 pub mod better_upload_button;
-#[cfg(target_arch = "x86_64")]
 pub mod better_youtube_embeds;
 pub mod block_krisp;
 pub mod blur_nsfw;
