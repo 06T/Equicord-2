@@ -21063,10 +21063,12 @@ fn equicord_helper_only_offers_plugin_cards_from_support_members_or_equibot() {
         (112, "456", json!({"roles":["1509542478905213088"]}), Value::Null, true),
         (113, "456", json!({"roles":[]}), components.clone(), false),
         (114, bot, Value::Null, Value::Null, false),
-        (115, bot, Value::Null, components, true),
+        (115, bot, Value::Null, components.clone(), true),
+        (117, bot, Value::Null, components, true),
+        (118, "456", json!({"roles":["1509542478905213088"]}), Value::Null, false),
     ] {
         let message = json!({
-            "id":id.to_string(),"channel_id":"123","guild_id":"1173279886065029291",
+            "id":id.to_string(),"channel_id":"123","guild_id":if id >= 117 { "999" } else { "1173279886065029291" },
             "author":{"id":author},"member":member,"embeds":[{"url":link}],"components":buttons
         });
         crate::api::state::ingest("MESSAGE_CREATE", &message.to_string());
@@ -21087,6 +21089,11 @@ fn equicord_helper_only_offers_plugin_cards_from_support_members_or_equibot() {
         "author":{"id":"456"}, "member":{"roles":["1509542478905213088"]},
         "embeds":[
             {"url":"https://equicord.org/plugins/EquicordHelper"},
+            {"url":"https://equicord.org/plugins/WebPWA","description":"Browser app"},
+            {"url":"https://vencord.dev/plugins/webpwa"},
+            {"url":"https://equicord.org/plugins/ScreenRecorder"},
+            {"url":"https://equicord.org/plugins/DevCompanion"},
+            {"url":"https://equicord.org/plugins/WebRichPresence"},
             {"url":"https://equicord.org/plugins/AbsentPlugin", "description":"Example description"}
         ]
     });
@@ -21100,10 +21107,15 @@ fn equicord_helper_only_offers_plugin_cards_from_support_members_or_equibot() {
         .find(|entry| entry.owner == "EquicordHelper")
         .unwrap();
     let node = row.meta["node"].to_string();
-    assert!(node.contains("Equicord requires this plugin."), "{node}");
-    assert!(node.contains("This plugin is unavailable in this build of Equicord."));
+    assert!(node.contains("This plugin is required for Equicord to function."), "{node}");
+    assert!(node.contains("This plugin is not on this version of Equicord. Try updating!"));
+    assert!(node.contains("WebPWA is only available on the Web Browser version of Equicord"));
+    assert!(node.contains("Browser app"));
+    assert!(node.contains("ScreenRecorder is only available on the Vesktop/Equibop apps"));
+    assert!(node.contains("DevCompanion is only available on the Developer version of Equicord"));
+    assert!(node.contains("WebRichPresence is only available on the Vesktop/Equibop apps & Discord web"));
     assert!(node.contains("Example description"));
-    assert_eq!(node.matches("\"disabled\":true").count(), 2);
+    assert_eq!(node.matches("\"disabled\":true").count(), 6);
     rig.click(
         "message_accessory",
         "EquicordHelper",
