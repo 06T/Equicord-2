@@ -32057,6 +32057,45 @@ fn character_counter_keeps_selection_on_refresh_and_clears_it_on_switch() {
 }
 
 #[test]
+fn preview_message_uses_the_current_author_and_ignores_stale_channels() {
+    use crate::api::{gateway, state};
+
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("READY", r#"{"user":{"id":"42","username":"Ada"}}"#);
+    plugins::natives::register("getDraft", |args| {
+        Ok(json!(if args[0] == "3" { "hello" } else { "other" }))
+    });
+    gateway::enable_local();
+    rig.builtin("PreviewMessage");
+    rig.after("equicord:channel-select", r#"{"channelId":"3"}"#);
+    rig.pump();
+    rig.click(
+        "chat_button",
+        "PreviewMessage",
+        "preview-message",
+        json!({"channelId":"2"}),
+    );
+    assert!(!gateway::has_local_frames());
+    rig.click(
+        "chat_button",
+        "PreviewMessage",
+        "preview-message",
+        json!({"channelId":"3"}),
+    );
+    let frame = gateway::next_local_frame().unwrap();
+    let event: Value = serde_json::from_slice(&frame.bytes).unwrap();
+    assert_eq!(event["d"]["channel_id"], "3");
+    assert_eq!(event["d"]["content"], "hello");
+    assert_eq!(event["d"]["author"]["id"], "42");
+    assert_eq!(event["d"]["author"]["bot"], false);
+    assert!(!gateway::has_local_frames());
+    rig.disable("PreviewMessage");
+    gateway::disable_local();
+    state::reset();
+}
+
+#[test]
 fn preview_message_shows_its_button_only_while_the_draft_has_text() {
     let mut rig = Rig::new();
     plugins::natives::register("getDraft", |args| Ok(json!(if args[0] == "3" { "saved" } else { "" })));
