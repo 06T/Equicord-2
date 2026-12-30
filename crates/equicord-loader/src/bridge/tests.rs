@@ -8366,6 +8366,81 @@ fn vc_narrator_groups_installed_voices_and_warns_when_english_is_missing() {
 }
 
 #[test]
+fn exit_sounds_waits_for_playback_and_cancels_stale_disconnects() {
+    let mut rig = Rig::new();
+    let plugin = "ExitSounds";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ExitSounds\n"))
+        .unwrap();
+    settings_model::set("plugins.ExitSounds.enabled", true);
+    settings_model::put("plugins.ExitSounds.soundId", json!("55"));
+    settings_model::put("plugins.ExitSounds.soundGuildId", json!("77"));
+    rig.load(plugin, &[
+        r#"
+        const pending = [];
+        equicord.gateway.on("test:finish", ({failed}) => {
+            const {resolve, reject} = pending.shift();
+            if (failed) reject(new Error("test failure"));
+            else resolve({});
+        });
+        ((equicord) => {
+        "#,
+        code,
+        r#"
+        })({...equicord,
+            stores:{...equicord.stores,me:()=>({id:"100"}),voiceState:()=>null},
+            native:{...equicord.native,showToast: text=>equicord.storage.set("error",text)},
+            RestAPI:{post:()=>new Promise((resolve,reject)=>{
+                pending.push({resolve,reject});
+                equicord.storage.set("requests",(equicord.storage.get("requests") || 0) + 1);
+            })},
+            gateway:{...equicord.gateway,send:(op,d)=>equicord.storage.set("sent",[
+                ...(equicord.storage.get("sent") || []),{op,d}
+            ])}
+        });
+        "#,
+    ].concat());
+    rig.pump();
+    let leave = r#"{"op":4,"name":"VOICE_STATE_UPDATE","d":{"channel_id":null,"guild_id":"77","self_mute":true}}"#;
+    let join = r#"{"user_id":"100","channel_id":"11"}"#;
+    let left = r#"{"user_id":"100","channel_id":null}"#;
+    rig.after("VOICE_STATE_UPDATE", join);
+    for _ in 0..2 {
+        assert!(matches!(rig.before("equicord:out:VOICE_STATE_UPDATE", leave), Some(Verdict::Drop)));
+    }
+    assert_eq!(rig.storage(plugin)["requests"], 1);
+    assert!(rig.storage(plugin)["sent"].is_null());
+    rig.after("test:finish", "{}");
+    rig.pump();
+    let frame = json!({"op":4,"d":{"channel_id":null,"guild_id":"77","self_mute":true}});
+    assert_eq!(rig.storage(plugin)["sent"], json!([frame]));
+    assert!(matches!(
+        rig.before("equicord:out:VOICE_STATE_UPDATE", leave),
+        Some(Verdict::Replace(_))
+    ));
+    rig.after("VOICE_STATE_UPDATE", left);
+    rig.after("VOICE_STATE_UPDATE", join);
+    rig.before("equicord:out:VOICE_STATE_UPDATE", leave);
+    rig.after("test:finish", r#"{"failed":true}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["error"], "Oops! Something went wrong.");
+    assert_eq!(rig.storage(plugin)["sent"], json!([frame, frame]));
+    rig.after("VOICE_STATE_UPDATE", left);
+    rig.after("VOICE_STATE_UPDATE", join);
+    rig.before("equicord:out:VOICE_STATE_UPDATE", leave);
+    rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"22"}"#);
+    rig.after("VOICE_STATE_UPDATE", join);
+    rig.after("test:finish", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["requests"], 3);
+    assert_eq!(rig.storage(plugin)["sent"], json!([frame, frame]));
+    rig.disable(plugin);
+    settings_model::remove("plugins.ExitSounds.soundId");
+    settings_model::remove("plugins.ExitSounds.soundGuildId");
+}
+
+#[test]
 fn moyai_vc_narrator_exit_sounds_and_hop_on_drive_os_natives() {
     let mut rig = Rig::new();
     static SPOKEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -8455,7 +8530,6 @@ fn moyai_vc_narrator_exit_sounds_and_hop_on_drive_os_natives() {
     assert!(lines.contains(&"Me joined".to_owned()), "{lines:?}");
     plugins::unregister("VcNarrator");
 
-    // ExitSounds: leaving VC triggers POST /channels/*/send-soundboard-sound + playAudio
     played();
     let rest = rig.record_rest();
     rig.builtin("ExitSounds");
@@ -8512,6 +8586,15 @@ fn moyai_vc_narrator_exit_sounds_and_hop_on_drive_os_natives() {
     rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"vc1"}"#);
     rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":null}"#);
     rig.pump();
+    assert!(rest.lock().unwrap().is_empty());
+    rig.after("VOICE_STATE_UPDATE", r#"{"user_id":"100","channel_id":"vc1"}"#);
+    crate::api::gateway::drain_queued_sends();
+    assert!(matches!(
+        rig.before("equicord:out:VOICE_STATE_UPDATE", leave),
+        Some(Verdict::Drop)
+    ));
+    rig.pump();
+    assert_eq!(crate::api::gateway::drain_queued_sends().len(), 1);
     {
         let calls = rest.lock().unwrap();
         assert_eq!(calls.len(), 1);
