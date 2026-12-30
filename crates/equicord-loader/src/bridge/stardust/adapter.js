@@ -40,8 +40,8 @@ for (const name of [
 ]) {
     hostApi[name] = (...args) => invoke(name, ...args);
 }
-hostApi.saveBytes = (id, defaultName, bytes, openText) =>
-    invoke("saveBytes", id, defaultName, toB64(bytes), Boolean(openText));
+hostApi.saveBytes = (id, defaultName, bytes, openText, reveal) =>
+    invoke("saveBytes", id, defaultName, toB64(bytes), Boolean(openText), Boolean(reveal));
 hostApi.takeUploadChunk = id => Uint8Array.fromBase64(invoke("takeUploadChunk", id) || "");
 hostApi.zip = (names, files, level) =>
     Uint8Array.fromBase64(invoke("zip", names, files.map(toB64), level));

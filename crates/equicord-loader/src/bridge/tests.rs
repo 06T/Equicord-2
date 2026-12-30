@@ -21267,7 +21267,7 @@ fn export_messages_reads_all_contact_groups_when_enabled_after_ready() {
 }
 
 #[test]
-fn export_messages_respects_the_open_text_setting() {
+fn export_messages_reveals_the_file_only_when_requested() {
     let mut rig = Rig::new();
     crate::api::state::reset();
     crate::api::state::ingest(
@@ -21287,8 +21287,8 @@ fn export_messages_respects_the_open_text_setting() {
             r#"
         })({
             ...equicord,
-            files: {...equicord.files, saveBytes(name, bytes, options) {
-                equicord.storage.set("saved", [name, new TextDecoder().decode(bytes), options.openText]);
+            files: {...equicord.files, saveBytes(name, bytes, reveal) {
+                equicord.storage.set("saved", [name, new TextDecoder().decode(bytes), reveal]);
                 return false;
             }}
         });"#,
@@ -21296,8 +21296,8 @@ fn export_messages_respects_the_open_text_setting() {
         .concat(),
     );
     rig.pump();
-    for open in [true, false] {
-        settings_model::set("plugins.ExportMessages.openFileAfterExport", open);
+    for reveal in [true, false] {
+        settings_model::set("plugins.ExportMessages.openFileAfterExport", reveal);
         let menu = json!({"navId":"message","navIds":["message"],"channelId":"456","messageId":"123","children":[]});
         rig.before("equicord:context-menu-patch", &menu.to_string());
         rig.click(
@@ -21312,7 +21312,7 @@ fn export_messages_respects_the_open_text_setting() {
         assert_eq!(saved[0], "message-123-2024-01-01.txt");
         let text = saved[1].as_str().unwrap();
         assert!(text.contains("héllo") && !text.contains("1704110400000"), "{text}");
-        assert_eq!(saved[2], open);
+        assert_eq!(saved[2], reveal);
     }
     rig.disable("ExportMessages");
     crate::api::state::reset();
