@@ -11,9 +11,9 @@ mod modal;
 #[cfg(any(all(any(windows, target_os = "linux"), target_arch = "x86_64"), target_os = "macos"))]
 mod mouse_layout;
 pub mod platform;
+mod scroll_offset;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod selectable;
-mod scroll_offset;
 #[cfg(any(
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
