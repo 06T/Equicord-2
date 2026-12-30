@@ -10540,7 +10540,6 @@ fn invisible_chat_fake_nitro_message_link_embeds_valid_user_valid_reply_and_show
     rig.builtin("MessageLinkEmbeds");
     rig.builtin("ValidUser");
     rig.builtin("ValidReply");
-    // 1st message triggers prefetches; pump resolves them; 2nd message gets hydrated immediately
     let linked_msg = json!({
         "id": "100000000000000100",
         "channel_id": "100000000000000010",
@@ -10552,6 +10551,10 @@ fn invisible_chat_fake_nitro_message_link_embeds_valid_user_valid_reply_and_show
     })
     .to_string();
     let _ = rig.before("MESSAGE_CREATE", &linked_msg);
+    rig.before(
+        "MESSAGE_CREATE",
+        r#"{"id":"100000000000000099","channel_id":"100000000000000010","content":"original linked msg"}"#,
+    );
     rig.pump();
     let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &linked_msg) else {
         panic!("expected hydrated user mention and reply");
@@ -10868,6 +10871,14 @@ fn valid_reply_fetches_history_on_hover_and_remembers_deleted_targets() {
     }));
     rig.builtin(plugin);
     let message = json!({"message_reference":{"message_id":"100000000000000099"}});
+    let mut live = message.clone();
+    live["channel_id"] = json!(channel.to_string());
+    live["id"] = json!(parent.to_string());
+    for event in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
+        rig.before(event, &live.to_string());
+        rig.pump();
+        assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    }
     let node = rig.message_accessory(plugin, channel, parent, message.clone());
     assert_valid_ui_node(&node, plugin);
     assert_eq!(node["children"][0]["hoverMessageId"], parent.to_string());
