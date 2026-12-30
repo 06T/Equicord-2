@@ -14437,6 +14437,7 @@ fn friend_codes_require_confirmation_before_revoking_invites() {
                             click("create");
                             await Promise.resolve();
                             click("copy:0");
+                            equicord.storage.set("feedback", equicord.storage.get("last").children[2].children[2].label);
                             click("revoke");
                             click("cancel");
                             click("confirm");
@@ -14466,6 +14467,7 @@ fn friend_codes_require_confirmation_before_revoking_invites() {
     assert_eq!(state["calls"], json!([["get", path], ["post", path], ["del", path]]));
     assert_eq!(state["afterCancel"], 2);
     assert_eq!(state["copied"], "https://discord.gg/synthetic");
+    assert_eq!(state["feedback"], "Copied!");
     assert!(state["last"].to_string().contains("no friend codes"));
     rig.disable("FriendCodes");
 }
@@ -32088,6 +32090,11 @@ fn friend_codes_retries_on_refresh_and_marks_only_the_copied_link() {
     assert_eq!(panel["children"][2]["children"][0]["children"][1]["label"], "Copied!");
     rig.ui_action(plugin, "", "copy:missing", None);
     assert_eq!(rig.storage(plugin)["copied"], "https://discord.gg/beta");
+    rig.ui_action(plugin, "", "copy:alpha", None);
+    let panel = rig.render_ui(plugin, "").unwrap();
+    for card in &panel["children"].as_array().unwrap()[1..] {
+        assert_eq!(card["children"][0]["children"][1]["label"], "Copied!");
+    }
     rig.disable(plugin);
 }
 
