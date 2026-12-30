@@ -12652,7 +12652,14 @@ fn show_hidden_things_displays_cached_details_without_changing_roles() {
     );
     let slot = "message_decoration";
     let render = |id| message_accessories::resolve_nodes(slot, 23, id, extensions::visible_for_slot(slot));
-    for (id, active) in [(50, true), (51, false)] {
+    for (id, active) in [
+        (50, true),
+        (51, false),
+        (52, true),
+        (53, false),
+        (54, true),
+        (55, false),
+    ] {
         crate::api::state::ingest(
             "MESSAGE_CREATE",
             &json!({"id":id.to_string(),"channel_id":"23","guild_id":"222","author":{"id":"111"}}).to_string(),
@@ -12660,10 +12667,26 @@ fn show_hidden_things_displays_cached_details_without_changing_roles() {
         render(id);
         rig.pump();
         assert_eq!(!render(id).is_empty(), active);
-        rig.after(
-            "GUILD_MEMBER_UPDATE",
-            r#"{"guild_id":"222","user":{"id":"111"},"communication_disabled_until":null}"#,
-        );
+        let member = json!({"user":{"id":"111"},"communication_disabled_until":"2099-01-01T00:00:00Z"});
+        match id {
+            51 => rig.after(
+                "GUILD_MEMBERS_CHUNK",
+                &json!({"guild_id":"222","members":[member]}).to_string(),
+            ),
+            52 => rig.after(
+                "GUILD_MEMBER_LIST_UPDATE",
+                r#"{"guild_id":"222","ops":[{"item":{"member":{"user_id":"111","communication_disabled_until":null}}}]}"#,
+            ),
+            53 => rig.after(
+                "GUILD_MEMBER_LIST_UPDATE",
+                &json!({"guild_id":"222","ops":[{"items":[{"member":member}]}]}).to_string(),
+            ),
+            54 => rig.after("GUILD_MEMBER_REMOVE", r#"{"guild_id":"222","user":{"id":"111"}}"#),
+            _ => rig.after(
+                "GUILD_MEMBER_UPDATE",
+                r#"{"guild_id":"222","user":{"id":"111"},"communication_disabled_until":null}"#,
+            ),
+        }
     }
     rig.after("GUILD_UPDATE", r#"{"id":"222","features":[]}"#);
     assert!(badges().is_empty());
