@@ -37,6 +37,7 @@ export const setIrcColors = equicord.native.setIrcColors?.bind(equicord.native);
 export const setEditUserColors = equicord.native.setEditUserColors?.bind(equicord.native);
 export const setContentWarnings = equicord.native.setContentWarnings?.bind(equicord.native);
 export const setUserAvatars = equicord.native.setUserAvatars?.bind(equicord.native);
+export const cacheMentionUser = equicord.native.cacheMentionUser?.bind(equicord.native);
 export const usrbgBanner = equicord.native.usrbgBanner?.bind(equicord.native);
 export const setUsrbgBanners = equicord.native.setUsrbgBanners?.bind(equicord.native);
 export const profileBanners = equicord.native.profileBanners?.bind(equicord.native);

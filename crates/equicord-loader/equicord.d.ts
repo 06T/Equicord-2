@@ -971,6 +971,7 @@ declare namespace Equicord {
         setUsrbgBanners?(list: string | null): boolean;
         setContentWarnings?(words: readonly string[] | null, click: boolean): boolean;
         setUserAvatars?(urls: Record<string, string> | null): boolean;
+        cacheMentionUser?(user: Record<string, unknown>, badges: Record<string, string>[]): void;
         usrbgBanner?(userId: string): string | undefined;
         /** The banner hashes of the profiles the current account has cached, keyed by user id. */
         profileBanners?(): Record<string, { banner: string; fetchedAt: number; }>;

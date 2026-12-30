@@ -138,6 +138,7 @@ struct ClientState {
     self_activities: Box<str>,
     session_platforms: Option<Box<str>>,
     users: HashMap<String, Box<str>>,
+    mention_profiles: HashMap<String, Box<str>>,
     user_order: VecDeque<String>,
     mention_names: HashMap<u64, String>,
     guilds: HashMap<String, Box<str>>,
@@ -208,6 +209,7 @@ impl Default for ClientState {
             self_activities: "[]".into(),
             session_platforms: None,
             users: HashMap::new(),
+            mention_profiles: HashMap::new(),
             user_order: VecDeque::new(),
             mention_names: HashMap::new(),
             guilds: HashMap::new(),
@@ -445,6 +447,30 @@ pub fn reset() {
     crate::plugin_api::composer::clear_account();
 }
 
+pub(crate) fn cache_mention_user(args: &Value) -> Result<Value, String> {
+    let user = &args[0];
+    let id = user["id"].as_str().ok_or("missing user id")?;
+    if !crate::plugin_api::extensions::is_snowflake(id.parse().unwrap_or_default())
+        || user["username"].as_str().is_none_or(str::is_empty)
+        || !args[1].is_array()
+    {
+        return Err("invalid mention user or badges".into());
+    }
+    with_state_mut(|state| {
+        if state.me_id.as_deref() == Some(id) {
+            return;
+        }
+        record_user(state, user);
+        let profile = json!({
+            "user_profile": {"accent_color": user["accent_color"], "banner": user["banner"]},
+            "badges": args[1],
+            "premium_type": user["premium_type"]
+        });
+        state.mention_profiles.insert(id.to_owned(), compact(&profile));
+    });
+    Ok(Value::Null)
+}
+
 fn record_user(state: &mut ClientState, user: &Value) {
     let Some(id) = user.get("id").and_then(Value::as_str) else {
         return;
@@ -457,6 +483,7 @@ fn record_user(state: &mut ClientState, user: &Value) {
                     continue;
                 }
                 if state.users.remove(&oldest).is_some() {
+                    state.mention_profiles.remove(&oldest);
                     if let Ok(id) = oldest.parse::<u64>() {
                         state.mention_names.remove(&id);
                     }
@@ -999,6 +1026,7 @@ pub fn ingest(event: &str, data_json: &str) {
                 .collect();
             state.read_states.ready(&data);
             state.users.clear();
+            state.mention_profiles.clear();
             state.user_order.clear();
             state.mention_names.clear();
             state.guilds.clear();
@@ -1668,7 +1696,9 @@ pub fn query_json(op: &str, arg1: &str, arg2: &str) -> String {
                 .into_iter()
                 .filter(|entry| entry["key"][0] == arg1 && guild.is_none_or(|guild| entry["key"][1] == guild))
                 .max_by_key(|entry| entry["fetched_at_ms"].as_u64())
-                .map_or_else(|| "null".to_owned(), |entry| entry["value"].to_string())
+                .map(|entry| entry["value"].to_string())
+                .or_else(|| with_state(|s| s.mention_profiles.get(arg1).map(|value| value.to_string())).flatten())
+                .unwrap_or_else(|| "null".to_owned())
         }
         "profilePronouns" => profile_pronouns(phoenix_cache(phoenix_profiles).unwrap_or_default()).to_string(),
         "profileBanners" => profile_banners(|id| phoenix_profiles(&crate::sqlite::Db::cache(id)?)).to_string(),

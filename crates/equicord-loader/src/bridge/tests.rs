@@ -10551,6 +10551,13 @@ fn invisible_chat_fake_nitro_message_link_embeds_valid_user_valid_reply_and_show
     })
     .to_string();
     let _ = rig.before("MESSAGE_CREATE", &linked_msg);
+    rig.message_accessory(
+        "ValidUser",
+        100000000000000010,
+        100000000000000100,
+        serde_json::from_str(&linked_msg).unwrap(),
+    );
+    rig.after("equicord:mention-hover", r#"{"userId":"777777777777777777"}"#);
     rig.before(
         "MESSAGE_CREATE",
         r#"{"id":"100000000000000099","channel_id":"100000000000000010","content":"original linked msg"}"#,
@@ -10801,13 +10808,17 @@ fn valid_user_resolves_one_mention_across_history_and_skips_edited_messages() {
     let mut rig = Rig::new();
     state::reset();
     let plugin = "ValidUser";
+    plugins::natives::register("cacheMentionUser", state::cache_mention_user);
+    state::ingest("USER_UPDATE", r#"{"id":"100000000000000001","username":"me"}"#);
     let channel = 100000000000000010;
     let id = 100000000000000101;
     let user = "777777777777777773";
     crate::api::rest::set_test_mock(Some(|request: &Value| {
         assert_eq!(request["path"], "/users/777777777777777773");
         CALLS.fetch_add(1, Ordering::Relaxed);
-        let text = json!({"id":"777777777777777773","username":"resolved"}).to_string();
+        let text = json!({"id":"777777777777777773","username":"resolved","public_flags":65,
+            "banner":"banner","accent_color":1234,"premium_type":2})
+        .to_string();
         Ok(crate::api::rest::Response {
             status: 200,
             headers: Default::default(),
@@ -10817,6 +10828,11 @@ fn valid_user_resolves_one_mention_across_history_and_skips_edited_messages() {
     }));
     rig.builtin(plugin);
     let message = json!({"content":format!("<@{user}> <@!{user}>"),"mentions":[{"id":user}]});
+    for event in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
+        rig.before(event, &message.to_string());
+        rig.pump();
+        assert_eq!(CALLS.load(Ordering::Relaxed), 0);
+    }
     for parent in [id, id + 1] {
         let node = rig.message_accessory(plugin, channel, parent, message.clone());
         assert_valid_ui_node(&node, plugin);
@@ -10831,15 +10847,92 @@ fn valid_user_resolves_one_mention_across_history_and_skips_edited_messages() {
     rig.after("equicord:mention-hover", &json!({"userId":user}).to_string());
     rig.pump();
     assert_eq!(CALLS.load(Ordering::Relaxed), 1);
+    assert_eq!(state::current_user_id().as_deref(), Some("100000000000000001"));
+    let resolved = state::query("user", user, "");
+    assert_eq!(resolved["username"], "resolved");
+    let profile = state::query("profile", user, "");
+    assert_eq!(profile["user_profile"]["banner"], "banner");
+    assert_eq!(profile["user_profile"]["accent_color"], 1234);
+    assert_eq!(profile["premium_type"], 2);
+    assert_eq!(profile["badges"][0]["id"], "staff");
+    assert_eq!(profile["badges"][1]["id"], "hypesquad_house_1");
+    assert_eq!(profile["badges"][2]["id"], "premium");
     assert_eq!(
         state::query("message", &channel.to_string(), &id.to_string())["mentions"],
-        json!([{"id":user,"username":"resolved"}])
+        json!([resolved])
     );
     assert_eq!(
         state::query("message", &channel.to_string(), &(id + 1).to_string())["mentions"],
         json!([])
     );
+    state::ingest("READY", r#"{"user":{"id":"100000000000000002"}}"#);
+    assert!(state::query("profile", user, "").is_null());
     state::reset();
+}
+
+#[test]
+fn valid_user_retries_after_rate_limits_and_prioritizes_the_last_five_hovers() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    let plugin = "ValidUser";
+    settings_model::set("plugins.ValidUser.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ValidUser\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            r#"
+            const calls = [], delays = [], timers = new Map();
+            equicord.gateway.on("test:tick", () => {
+                const first = timers.entries().next().value;
+                if (!first) return;
+                timers.delete(first[0]);
+                first[1]();
+            });
+            ((equicord, setTimeout, clearTimeout) => {
+            "#,
+            code,
+            r#"
+            })({...equicord, RestAPI: { async get({url}) {
+                const id = url.split("/").pop();
+                calls.push(id.slice(-1));
+                equicord.storage.set("calls", calls.join(""));
+                if (calls.length === 1) throw {status:429, body:{retry_after:2}};
+                return {body:{id, username:"test"}};
+            }}}, (fn, ms) => {
+                const id = delays.push(ms);
+                equicord.storage.set("delays", delays);
+                timers.set(id, fn);
+                return id;
+            }, id => timers.delete(id));
+            "#,
+        ]
+        .concat(),
+    );
+    for i in 0..7 {
+        let id = format!("88888888888888888{i}");
+        rig.message_accessory(
+            plugin,
+            100000000000000020,
+            100000000000000201 + i,
+            json!({"content":format!("<@{id}>")}),
+        );
+        rig.after("equicord:mention-hover", &json!({"userId":id}).to_string());
+        rig.pump();
+    }
+    assert_eq!(rig.storage(plugin)["calls"], "0");
+    assert_eq!(rig.storage(plugin)["delays"], json!([2000]));
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["delays"], json!([2000, 300]));
+    for _ in 0..6 {
+        rig.after("test:tick", "{}");
+        rig.pump();
+    }
+    assert_eq!(rig.storage(plugin)["calls"], "006543");
+    rig.disable(plugin);
+    crate::api::state::reset();
 }
 
 #[test]
