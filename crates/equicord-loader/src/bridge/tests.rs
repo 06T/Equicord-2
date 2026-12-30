@@ -5235,7 +5235,16 @@ fn no_blocked_messages_filters_blocked_ignored_replies_and_overrides() {
         ),
         Some(Verdict::Pass)
     ));
-    // AutoMod message (type 24) bypasses filtering
+    let bot = r#"{"id":"bot","author":{"id":"400","bot":true},"messageReference":{"message_id":"m3"}}"#;
+    let interaction = r#"{"author":{"id":"400"},"interaction":{"user":{"id":"300"}}}"#;
+    for message in [bot, interaction] {
+        assert!(matches!(rig.before("MESSAGE_CREATE", message), Some(Verdict::Drop)));
+    }
+    settings_model::put("plugins.NoBlockedMessages.overrideUsers", json!("300, 400"));
+    for message in [bot, interaction] {
+        assert!(matches!(rig.before("MESSAGE_CREATE", message), Some(Verdict::Pass)));
+    }
+    settings_model::put("plugins.NoBlockedMessages.overrideUsers", json!("300"));
     assert!(matches!(
         rig.before(
             "MESSAGE_CREATE",
@@ -5274,6 +5283,8 @@ fn no_blocked_messages_filters_blocked_ignored_replies_and_overrides() {
         "referenced_message":{"author":{"id":"500"},"embeds":[{"title":"Spoiler"}]}
     })
     .to_string();
+    let unknown = r#"{"id":"309","author":{"id":"400"},"referenced_message":{"content":"spoiler"}}"#;
+    assert!(matches!(rig.before("MESSAGE_CREATE", unknown), Some(Verdict::Drop)));
     assert!(matches!(rig.before("MESSAGE_CREATE", &reply), Some(Verdict::Drop)));
     crate::api::state::ingest(
         "MESSAGE_CREATE",
