@@ -2567,12 +2567,12 @@ const OUTSIDE_CODE_CALLS: Callees = Callees {
 static ROLE_CALLBACKS: std::sync::OnceLock<Vec<usize>> = std::sync::OnceLock::new();
 static EDIT_ROLE_CALLBACK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 
-#[cfg(target_arch = "x86_64")]
 fn locate_edit_role_callback(image: &Image, item_new: usize) -> Result<usize, String> {
     use crate::patches::locate::functions_referencing;
 
     let menus = functions_referencing(image, b"ROLE_MENTION_OPEN_IN_SERVER_SETTINGS");
     let copy = functions_referencing(image, b"COPY_ID_ROLE");
+    let first = usize::from(!image.arm64);
     let called = |op| match op {
         Op::Call(Target::Direct(at)) => Some(at),
         Op::Call(Target::Slot(slot)) => image.slot(slot, Slots::InCode),
@@ -2585,12 +2585,12 @@ fn locate_edit_role_callback(image: &Image, item_new: usize) -> Result<usize, St
         };
         let mut builders = Vec::new();
         let mut copies_role = false;
-        flow::walk::<()>(image, start, end, |ins, state| {
+        flow::walk_with_output::<()>(image, start, end, |ins, state| {
             if let Some(callee) = called(ins.op) {
-                if copy.contains(&callee) && state.argument(1) == Value::Argument(3) {
+                if copy.contains(&callee) && state.argument(first) == Value::Argument(2) {
                     copies_role = true;
                 }
-                if state.argument(4) == Value::Argument(2) && state.argument(5) == Value::Argument(3) {
+                if state.argument(first + 3) == Value::Argument(1) && state.argument(first + 4) == Value::Argument(2) {
                     builders.push(callee);
                 }
             }
@@ -2608,25 +2608,38 @@ fn locate_edit_role_callback(image: &Image, item_new: usize) -> Result<usize, St
             }
             let mut captures = None;
             let mut stored = false;
-            flow::walk::<()>(image, from, to, |ins, state| {
+            flow::walk_with_output::<()>(image, from, to, |ins, state| {
                 match ins.op {
                     Op::Call(_)
-                        if state.argument(0) == Value::Argument(4) && state.argument(1) == Value::Argument(5) =>
+                        if state.argument(0) == Value::Argument(3) && state.argument(1) == Value::Argument(4) =>
                     {
                         captures = called(ins.op);
                     }
-                    Op::Store { mem, src, size: 8, .. }
-                        if mem.base.is_some_and(|reg| state.value(reg) == Value::Argument(0)) =>
-                    {
-                        let value = state.operand(src);
-                        if mem.accessed() == 16 && captures.is_some() && value == Value::Returned(captures) {
-                            stored = true;
-                        }
-                        if stored
-                            && mem.accessed() == 24
-                            && let Value::Address(vt) = value
-                        {
-                            candidates.insert(vt);
+                    Op::Store {
+                        mem,
+                        src,
+                        pair,
+                        size: 8,
+                    } => {
+                        for (src, extra) in [(Some(src), 0), (pair.map(Operand::Reg), 8)] {
+                            let Some(src) = src else { continue };
+                            let Value::Offset {
+                                from: Holder::Output,
+                                offset,
+                            } = state.address(mem, extra)
+                            else {
+                                continue;
+                            };
+                            let value = state.operand(src);
+                            if offset == 16 {
+                                stored = captures.is_some() && value == Value::Returned(captures);
+                            }
+                            if stored
+                                && offset == 24
+                                && let Value::Address(vt) = value
+                            {
+                                candidates.insert(vt);
+                            }
                         }
                     }
                     _ => {}
@@ -2639,29 +2652,38 @@ fn locate_edit_role_callback(image: &Image, item_new: usize) -> Result<usize, St
         return Err("no unique Edit Role callback".into());
     };
     let call = image.slot(vt + 40, Slots::InCode).ok_or("missing Edit Role handler")?;
+    let once = image
+        .slot(vt + 24, Slots::InCode)
+        .ok_or("missing Edit Role FnOnce handler")?;
     if image.read_uint(vt, 8) != Some(0)
         || image.read_uint(vt + 8, 8) != Some(16)
         || image.read_uint(vt + 16, 8) != Some(8)
-        || image.slot(vt + 24, Slots::InCode) != Some(call)
+        || (!image.arm64 && once != call)
         || image.slot(vt + 32, Slots::InCode) != Some(call)
     {
         return Err("unexpected Edit Role capture layout".into());
     }
-    let (start, end) = image.function_bounds(call).ok_or("missing Edit Role bounds")?;
-    let verified = flow::walk(image, start, end, |ins, state| {
-        if let Op::Call(_) | Op::Jump(Target::Slot(_)) = ins.op {
-            return ControlFlow::Break([0, 8].into_iter().enumerate().all(|(i, offset)| {
+    let handler = |at| {
+        let (start, end) = image.function_bounds(at)?;
+        flow::walk(image, start, end, |ins, state| {
+            let target = match ins.op {
+                Op::Call(target) | Op::Jump(target @ Target::Slot(_)) => target,
+                Op::Jump(target @ Target::Direct(_)) if image.arm64 => target,
+                _ => return ControlFlow::Continue(()),
+            };
+            let verified = [0, 8].into_iter().enumerate().all(|(i, offset)| {
                 state.argument(i + 1)
                     == Value::Loaded {
                         from: Holder::Argument(0),
                         offset,
                         size: 8,
                     }
-            }));
-        }
-        ControlFlow::Continue(())
-    });
-    if verified != Some(true) {
+            });
+            ControlFlow::Break(verified.then_some(target))
+        })?
+    };
+    let target = handler(call).ok_or("unrecognized Edit Role handler")?;
+    if once != call && handler(once) != Some(target) {
         return Err("unrecognized Edit Role handler".into());
     }
     Ok(vt)
@@ -3827,6 +3849,12 @@ pub fn install(image: &Image) -> String {
             let _ = ROLE_CALLBACKS.set(callbacks);
         }
         Err(err) => hooked.push(format!("role menu off: {err}")),
+    }
+    match locate_edit_role_callback(image, targets.menu_item_new) {
+        Ok(callback) => {
+            let _ = EDIT_ROLE_CALLBACK.set(callback);
+        }
+        Err(err) => hooked.push(format!("Edit Role off: {err}")),
     }
     for (label, target, detour, tramp) in [
         (
@@ -5374,6 +5402,9 @@ mod tests {
         pins.address("rows.join_menu_groups", found.join_menu_groups);
         pins.address("rows.grow_one", found.grow_one);
         pins.address("rows.menu_item_new", found.menu_item_new);
+        let edit = locate_edit_role_callback(&image, found.menu_item_new).unwrap();
+        pins.address("edit_role_callback", edit);
+        assert!(locate_edit_role_callback(&image, found.menu_from_entries).is_err());
         for (i, callback) in locate_role_callbacks(&image, found.menu_item_new)
             .unwrap()
             .into_iter()
