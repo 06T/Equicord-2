@@ -2171,6 +2171,9 @@
             const profileSectionSlot = makeSlot("profile_section");
             const profileSections = Object.freeze({
                 ...profileSectionSlot,
+                refresh(userId, id = manifest.name) {
+                    host.extensionOp("refreshProfileSection", JSON.stringify({ userId, id }));
+                },
                 addProfileSection(id, render, priority = 0, includeModal = false) {
                     if (typeof render !== "function") return profileSectionSlot.add(...arguments);
                     id = String(id);

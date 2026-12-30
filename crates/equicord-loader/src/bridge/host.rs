@@ -963,11 +963,15 @@ pub(super) fn extension_op(owner: &str, op: &str, payload: &str) -> String {
         "profileTabSelected" => json!({
             "ok": crate::plugin_api::profile_sections::tab_selected(owner, &payload)
         }),
-        "refreshProfileTab" => {
+        "refreshProfileTab" | "refreshProfileSection" => {
             if let Some(user) = payload["userId"].as_str().and_then(|id| id.parse().ok())
                 && let Some(id) = payload["id"].as_str()
             {
-                crate::plugin_api::profile_sections::refresh_tab(user, owner, id, None);
+                if op == "refreshProfileSection" {
+                    crate::plugin_api::profile_sections::refresh_section(user, owner, id);
+                } else {
+                    crate::plugin_api::profile_sections::refresh_tab(user, owner, id, None);
+                }
             }
             Value::Null
         }

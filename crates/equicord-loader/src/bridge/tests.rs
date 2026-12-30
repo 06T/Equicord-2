@@ -30833,6 +30833,57 @@ fn github_repos_retries_a_failed_tab_without_reloading_on_each_render() {
 }
 
 #[test]
+fn show_connections_displays_accounts_while_github_organizations_load() {
+    use crate::plugin_api::profile_sections::{test_modal_sections, test_sections};
+    let mut rig = Rig::new();
+    let plugin = "ShowConnections";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ShowConnections\n"))
+        .unwrap();
+    settings_model::set("plugins.ShowConnections.enabled", true);
+    settings_model::set("plugins.ShowConnections.showOnModal", true);
+    settings_model::set("plugins.ShowConnections.showGithubOrgs", true);
+    rig.load(
+        plugin,
+        &[
+            "((equicord,fetch)=>{\n",
+            code,
+            r#"
+        })({...equicord,stores:{...equicord.stores,profile:()=>({
+            connected_accounts:[{type:"github",name:"dev"},{type:"twitch",name:"viewer"}]
+        })}},url=>new Promise(resolve=>{
+            equicord.storage.set("calls",(equicord.storage.get("calls")??0)+1);
+            equicord.gateway.on("TEST_ORGS",()=>resolve({ok:true,json:async()=>[{login:"example"}]}));
+        }));
+    "#,
+        ]
+        .concat(),
+    );
+    let user = 848339671629299742;
+    test_sections(user, false);
+    test_sections(user, true);
+    test_modal_sections(user);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["calls"], 1);
+    let initial = &test_sections(user, false)[0].2["children"];
+    assert_eq!(initial[0]["action"], "https://github.com/dev");
+    assert_eq!(initial[1]["action"], "https://www.twitch.tv/viewer");
+    rig.after("TEST_ORGS", "{}");
+    rig.pump();
+    for sections in [
+        test_sections(user, false),
+        test_sections(user, true),
+        test_modal_sections(user),
+    ] {
+        let children = &sections[0].2["children"];
+        assert_eq!(children[1]["action"], "https://github.com/example");
+        assert_eq!(children[2]["action"], "https://www.twitch.tv/viewer");
+    }
+    assert_eq!(rig.storage(plugin)["calls"], 1);
+}
+
+#[test]
 fn show_connections_keeps_modal_visibility_separate_from_popouts() {
     use crate::plugin_api::profile_sections::{test_modal_sections, test_sections};
     let mut rig = Rig::new();

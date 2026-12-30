@@ -1363,6 +1363,7 @@ declare namespace Equicord {
     type ProfileSectionFactory = (props: ProfileSectionProps) => ProfileSection | Promise<ProfileSection>;
 
     interface ProfileSectionRegistry extends UiSlotRegistry {
+        refresh(userId: string, id?: string): void;
         /** Higher priorities render first. The default is zero. */
         addProfileSection(id: string, render: ProfileSectionFactory, priority?: number, includeModal?: boolean): void;
         addProfileSection(id: string, meta?: UiSlotMeta, target?: string): () => void;

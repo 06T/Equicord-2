@@ -421,6 +421,35 @@ pub(crate) fn dispatch_tab_action(
     refresh_tab(user, owner, &id, Some(payload));
 }
 
+pub(crate) fn refresh_section(user: u64, owner: &str, id: &str) {
+    let mut registry = REGISTRY.lock().unwrap_or_else(|error| error.into_inner());
+    let key = Key {
+        owner: owner.to_owned(),
+        id: id.to_owned(),
+        kind: Kind::Section,
+    };
+    let Some(factory) = registry.factories.iter().find(|factory| factory.key == key) else {
+        return;
+    };
+    let modal = factory.modal;
+    let request = registry.next_request;
+    let mut views = Vec::new();
+    for view in [View::Card(false), View::Card(true), View::Modal] {
+        if view == View::Modal && !modal {
+            continue;
+        }
+        if let Some(profile) = registry.profiles.get_mut(&(user, view)) {
+            profile.pending.insert(key.clone(), request);
+            views.push(view);
+        }
+    }
+    registry.next_request += 1;
+    drop(registry);
+    for view in views {
+        dispatch_render(user, view, request, vec![(key.clone(), false)]);
+    }
+}
+
 pub(crate) fn refresh_tab(user: u64, owner: &str, id: &str, click: Option<Json>) {
     let mut registry = REGISTRY.lock().unwrap_or_else(|error| error.into_inner());
     let request = registry.next_request;
