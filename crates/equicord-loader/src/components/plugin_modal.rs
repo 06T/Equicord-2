@@ -793,7 +793,13 @@ pub(super) fn box_background(node: &Value) -> Option<[f32; 4]> {
 
 pub(super) fn apply_box_style(g: &Gpui, mut div: Div, node: &Value) -> (Div, Option<[f32; 4]>) {
     let active = node["active"].as_bool() == Some(true);
-    let background = box_background(node);
+    let background = box_background(node).map(|color| {
+        if active {
+            color
+        } else {
+            node_text_color(g, node["background"].as_str(), color)
+        }
+    });
     let hover = node["hover"].as_bool() == Some(true) || node["action"].as_str().is_some();
 
     div = g.style(div, |style| {
@@ -834,6 +840,17 @@ pub(super) fn apply_box_style(g: &Gpui, mut div: Div, node: &Value) -> (Div, Opt
         if let Some(py) = node["paddingY"].as_f64() {
             style.px::<1>(style.layout.padding, py as f32);
             style.px::<1>(style.layout.padding + 16, py as f32);
+        }
+        if let Some(left) = node["paddingLeft"].as_f64() {
+            style.px::<1>(style.layout.padding + 24, left as f32);
+        }
+        if let Some(margin) = style.layout.margin {
+            if let Some(top) = node["marginTop"].as_f64() {
+                style.px::<1>(margin, top as f32);
+            }
+            if let Some(left) = node["marginLeft"].as_f64() {
+                style.px::<1>(margin + 24, left as f32);
+            }
         }
         if let Some(r) = node["radius"].as_f64() {
             style.px::<4>(style.layout.corner_radii, r as f32);

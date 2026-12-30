@@ -12625,8 +12625,16 @@ fn better_forwards_shows_private_channel_icons_and_names() {
         6,
         json!({"message_reference":{"type":1,"guild_id":"100","channel_id":"24","message_id":"1200000000000000000"}}),
     );
-    assert_eq!(footer["children"][0]["children"][0]["text"], "CC");
+    assert_eq!(footer["marginTop"], 3);
+    assert_eq!(footer["marginLeft"], -2);
+    let server = &footer["children"][0];
+    assert_eq!(server["action"], "server:100");
+    assert_eq!(server["children"][0]["children"][0]["text"], "CC");
+    assert_eq!(server["children"][0]["background"], "theme:background-base-lower");
+    assert_eq!(footer["children"][1]["children"][0]["icon"], "icons/Text.svg");
     assert_eq!(footer["children"][1]["children"][1]["text"], "unknown channel");
+    assert!(footer["children"][2]["action"].is_null());
+    assert!(footer["children"][2]["children"][0]["text"].is_string());
     for (kind, icon) in [(2, "VoiceNormal"), (5, "Announcements"), (11, "Thread"), (15, "Forum")] {
         let channel = json!({"id":"24","guild_id":"100","name":"events","type":kind});
         state::ingest("CHANNEL_CREATE", &channel.to_string());
@@ -12646,7 +12654,7 @@ fn better_forwards_shows_private_channel_icons_and_names() {
     }
     for (channel, label, image) in [
         (
-            json!({"id":"21","type":1,"recipient_ids":["8"]}),
+            json!({"id":"21","type":1,"recipient_ids":["99","8"]}),
             "Av",
             "/avatars/8/a_pic.gif",
         ),
@@ -12673,8 +12681,29 @@ fn better_forwards_shows_private_channel_icons_and_names() {
         );
         let row = &footer["children"][0];
         assert_eq!(row["action"], format!(":{id}:1200000000000000000"));
+        assert_eq!(row["paddingLeft"], 2);
+        assert_eq!(row["paddingY"], 1);
+        assert_eq!(row["radius"], 4);
+        assert_eq!(row["children"][1]["color"], "theme:text-muted");
         assert_eq!(row["children"][1]["text"], label);
         assert!(row["children"][0]["src"].as_str().unwrap().contains(image));
+    }
+    state::ingest("CHANNEL_CREATE", r#"{"id":"25","type":1,"recipient_ids":["99"]}"#);
+    state::ingest("CHANNEL_CREATE", r#"{"id":"26","type":3,"name":"Team"}"#);
+    for (id, text) in [("25", "Direct message"), ("26", "Team"), ("27", "Unknown User")] {
+        let footer = rig.message_accessory(
+            "BetterForwards",
+            2,
+            id.parse().unwrap(),
+            json!({"message_reference":{"type":1,"channel_id":id,"message_id":"1200000000000000000"}}),
+        );
+        let row = &footer["children"][0]["children"];
+        if id == "27" {
+            assert_eq!(row[0]["icon"], "icons/At.svg");
+            assert_eq!(row[1]["text"], text);
+        } else {
+            assert_eq!(row[0]["text"], text);
+        }
     }
     rig.disable("BetterForwards");
     state::reset();

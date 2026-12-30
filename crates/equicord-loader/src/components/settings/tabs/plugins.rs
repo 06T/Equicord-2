@@ -1606,7 +1606,7 @@ fn render_extension_tree(
                 row(g, gap, justify)
             };
             let mut background = None;
-            if matches!(slot, "profile_tab" | "member_list") || full_width {
+            if matches!(slot, "profile_tab" | "member_list" | "message_accessory") {
                 (container, background) = crate::components::plugin_modal::apply_box_style(g, container, node);
                 if full_width && node["background"] == "theme:deleted" {
                     let mut color = g.theme_color("text-danger").unwrap_or(RED);
@@ -1616,7 +1616,10 @@ fn render_extension_tree(
                 if full_width && kind == "row" && node["align"] == "start" {
                     container = g.style(container, |style| style.put(style.layout.align_items, START));
                 }
-            } else if kind == "row"
+            }
+            if !matches!(slot, "profile_tab" | "member_list")
+                && !full_width
+                && kind == "row"
                 && let Some(width) = node["width"].as_f64()
             {
                 container = g.style(container, |style| {
