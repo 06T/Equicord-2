@@ -428,8 +428,12 @@ fn more_stickers_pages_packs_and_preserves_drafts() {
         })({
             ...equicord,
             stores: {...equicord.stores,activeChannelId: () => "41"},
-            composer: {getDraft: () => equicord.storage.get("inserted") ? "" : "typed",
-                insertText: text => equicord.storage.set("inserted",text)},
+            composer: {getDraft: () => equicord.storage.get("staged") ? "" : "typed"},
+            files: {...equicord.files,async attachImage(channel,bytes) {
+                const count = equicord.storage.get("staged")?.[0] ?? 0;
+                equicord.storage.set("staged",[count+1,channel,...bytes]);
+                return count !== 2;
+            }},
             dataStore: {...equicord.dataStore,
                 get: async key => {
                     if (key === "MoreStickers:Packs") return [{id:"p",title:"Test"}];
@@ -471,8 +475,18 @@ fn more_stickers_pages_packs_and_preserves_drafts() {
     rig.pump();
     let data = rig.storage(plugin);
     assert_eq!(data["page"]["children"][1]["children"][0]["action"], "sticker-20");
-    assert_eq!(data["inserted"], " https://example.com/20.png");
+    assert_eq!(data["staged"], json!([1, "41", 40, 70]));
     assert!(data["upload"].is_null());
+    settings_model::set("plugins.MoreStickers.promptToUpload", true);
+    for count in [2, 3] {
+        rig.click("chat_button", plugin, "more-stickers", json!({"channelId":"41"}));
+        rig.pump();
+        let data = rig.storage(plugin);
+        assert_eq!(data["staged"], json!([count, "41", 40, 70]));
+        assert!(data["upload"].is_null());
+        assert!(data["bytes"].is_null());
+    }
+    settings_model::set("plugins.MoreStickers.promptToUpload", false);
     rig.click("chat_button", plugin, "more-stickers", json!({"channelId":"41"}));
     rig.pump();
     let data = rig.storage(plugin);
