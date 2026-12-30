@@ -615,7 +615,7 @@ declare namespace Equicord {
 
     type Request = <T = any>(options: RequestOptions | string) => Promise<Response<T>>;
 
-    type SurfaceId = "base" | "sidebar" | "guildBar" | "channelList" | "membersList" | "titleBar" | "headerBar" | "userArea";
+    type SurfaceId = "base" | "sidebar" | "guildBar" | "channelList" | "membersList" | "titleBar" | "headerBar" | "userArea" | "gifPicker";
 
     interface SurfaceElement {
         readonly id: string;

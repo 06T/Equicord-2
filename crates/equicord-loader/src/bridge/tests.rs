@@ -22882,11 +22882,84 @@ fn declutter_updates_boost_and_account_rows_independently() {
 }
 
 #[test]
+fn equi_tweaks_types_only_while_the_gif_picker_is_open_in_the_original_channel() {
+    use crate::plugin_api::surface_classes;
+
+    let mut rig = Rig::new();
+    let plugin = "EquiTweaks";
+    let key = "plugins.EquiTweaks.gifPickerTyping";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name EquiTweaks\n"))
+        .unwrap();
+    settings_model::set(key, true);
+    settings_model::set("plugins.EquiTweaks.enabled", true);
+    rig.load(
+        plugin,
+        &[
+            r#"
+            let channel = "123";
+            const timers = new Map();
+            let seq = 0;
+            equicord.gateway.on("test:tick", () => { for (const fn of timers.values()) fn(); });
+            equicord.gateway.on("test:switch", () => channel = "456");
+            ((equicord, setInterval, clearInterval) => {
+            "#,
+            code,
+            r#"
+            })({...equicord,
+                stores: {...equicord.stores, activeChannelId: () => channel},
+                RestAPI: { async post({url}) {
+                    equicord.storage.set("posts", [...(equicord.storage.get("posts") || []), url]);
+                } }
+            }, (fn, delay) => {
+                equicord.storage.set("delay", delay);
+                timers.set(++seq, fn);
+                return seq;
+            }, id => timers.delete(id));
+            "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    let picker = surface_classes::surface_name("gif-picker-tab-panel").unwrap();
+    let frame = |open: bool| Task::SurfaceFrame {
+        window: 1,
+        elements: if open {
+            json!([{"id":"1","surface":picker,"nativeId":"gif-picker-tab-panel","bounds":[0,0,320,240]}]).to_string()
+        } else {
+            "[]".into()
+        },
+    };
+    let first = "/channels/123/typing";
+    rig.engine.handle(frame(true));
+    rig.engine.handle(frame(true));
+    assert_eq!(rig.storage(plugin)["posts"], json!([first]));
+    assert_eq!(rig.storage(plugin)["delay"], 8000);
+    rig.after("test:tick", "{}");
+    rig.engine.handle(frame(false));
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["posts"], json!([first, first]));
+    rig.engine.handle(frame(true));
+    rig.after("test:switch", "{}");
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["posts"], json!([first, first, first]));
+    rig.engine.handle(frame(false));
+    rig.engine.handle(frame(true));
+    assert_eq!(rig.storage(plugin)["posts"][3], "/channels/456/typing");
+    rig.disable(plugin);
+    assert!(!surface_classes::ref_owners().contains(plugin));
+    settings_model::set(key, false);
+}
+
+#[test]
 fn equi_tweaks_skips_onboarding_for_our_merged_member_only() {
     let mut rig = Rig::new();
     let key = "plugins.EquiTweaks.noOnboarding";
     settings_model::set(key, true);
     rig.builtin("EquiTweaks");
+    rig.pump();
+    assert!(!crate::plugin_api::surface_classes::ref_owners().contains("EquiTweaks"));
     let ready = json!({
         "user":{"id":"848339671629299742"},
         "guilds":[{"features":["ONBOARDING","COMMUNITY"]},{"properties":{"features":["ONBOARDING"]}}],
