@@ -26924,6 +26924,53 @@ fn better_role_dot_copies_rendered_colors_and_respects_the_profile_option() {
 }
 
 #[test]
+fn member_count_renders_each_counter_with_its_own_tooltip() {
+    use crate::api::state;
+    let mut rig = Rig::new();
+    state::reset();
+    state::ingest("USER_UPDATE", r#"{"id":"100"}"#);
+    let guild = r#"{"id":"123","owner_id":"100","member_count":25,"approximate_presence_count":7,
+        "channels":[{"id":"456","type":2},{"id":"789","type":13}]}"#;
+    state::ingest("GUILD_CREATE", guild);
+    rig.builtin("MemberCount");
+    rig.after("GUILD_CREATE", guild);
+    rig.after("equicord:channel-select", r#"{"guildId":"123","channelId":"888"}"#);
+    rig.after(
+        "THREAD_MEMBER_LIST_UPDATE",
+        r#"{"guild_id":"123","thread_id":"888","members":[]}"#,
+    );
+    let counters = || {
+        crate::plugin_api::extensions::visible_for_slot("member_list")
+            .into_iter()
+            .find(|item| item.id == "member-count-123")
+            .unwrap()
+            .meta["node"]["children"]
+            .clone()
+    };
+    let row = counters();
+    assert_eq!(row.as_array().unwrap().len(), 2);
+    assert_eq!(row[0]["tooltip"], "7 online in this channel");
+    assert_eq!(row[0]["children"][0]["type"], "dot");
+    assert_eq!(row[0]["children"][1]["text"], "7");
+    assert_eq!(row[1]["tooltip"], "25 total server members");
+    assert_eq!(row[1]["children"][0]["border"], true);
+    for (user, channel) in [("200", "456"), ("300", "789")] {
+        let event = json!({"guild_id":"123","user_id":user,"channel_id":channel}).to_string();
+        state::ingest("VOICE_STATE_UPDATE", &event);
+        rig.after("VOICE_STATE_UPDATE", &event);
+    }
+    let row = counters();
+    assert_eq!(row[2]["tooltip"], "2 members in voice");
+    assert_eq!(row[2]["children"][1]["text"], "2");
+    for user in ["200", "300"] {
+        let event = json!({"guild_id":"123","user_id":user,"channel_id":null}).to_string();
+        state::ingest("VOICE_STATE_UPDATE", &event);
+        rig.after("VOICE_STATE_UPDATE", &event);
+    }
+    assert_eq!(counters().as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn member_count_follows_the_selected_channel_without_overwriting_guild_counts() {
     let mut rig = Rig::new();
     crate::api::state::reset();

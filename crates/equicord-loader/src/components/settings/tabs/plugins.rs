@@ -1592,7 +1592,7 @@ fn render_extension_tree(
                 row(g, gap, justify)
             };
             let mut background = None;
-            if slot == "profile_tab" || full_width {
+            if matches!(slot, "profile_tab" | "member_list") || full_width {
                 (container, background) = crate::components::plugin_modal::apply_box_style(g, container, node);
                 if full_width && node["background"] == "theme:deleted" {
                     let mut color = g.theme_color("text-danger").unwrap_or(RED);
