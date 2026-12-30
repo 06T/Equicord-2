@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use iced_x86::{Mnemonic, OpKind, Register};
 
 use super::locate::{functions_referencing, x86_body, x86_entry};
+use super::typing_indicator;
 use crate::api::{SharedString, state, styles};
 use crate::components::gpui::{self, Gpui};
 use crate::utils::flow::{self, Holder, Value};
@@ -268,7 +269,7 @@ unsafe fn channel_id(element: *const u8) -> Option<u64> {
 unsafe extern "C-unwind" fn convert_name(out: *mut [u64; 4], tooltip: *mut u8, location: usize) -> *mut [u64; 4] {
     let sites = SITES.get().unwrap();
     let config = CONFIG.read().ok().and_then(|v| v.clone());
-    let id = if config.is_some() && gpui::is_ready() {
+    let id = if gpui::is_ready() && (typing_indicator::observe_view() || config.is_some()) {
         // SAFETY: the name constructors copy the five-word ElementId into this tooltip before conversion.
         unsafe { channel_id(tooltip.add(sites.element_id)) }
     } else {
@@ -278,12 +279,13 @@ unsafe extern "C-unwind" fn convert_name(out: *mut [u64; 4], tooltip: *mut u8, l
     let original: unsafe extern "C-unwind" fn(*mut [u64; 4], *mut u8, usize) -> *mut [u64; 4] =
         unsafe { std::mem::transmute(sites.convert) };
     let result = unsafe { original(out, tooltip, location) };
-    let (Some(id), Some(config)) = (id, config) else {
+    let Some(id) = id else {
         return result;
     };
     let _ = std::panic::catch_unwind(|| {
-        let items = config.for_channel(id);
-        if items.is_empty() {
+        let items = config.as_ref().map(|cfg| cfg.for_channel(id)).unwrap_or_default();
+        let typing = typing_indicator::for_channel(id);
+        if items.is_empty() && typing.is_none() {
             return;
         }
         let g = Gpui;
@@ -305,6 +307,9 @@ unsafe extern "C-unwind" fn convert_name(out: *mut [u64; 4], tooltip: *mut u8, l
             });
             let label = g.text_shared(SharedString::owned(&badge.text), 12.0, 700.0, [0.0, 0.0, 1.0, 1.0]);
             badges = g.child(badges, g.child(pill, label));
+        }
+        if let Some(indicator) = typing {
+            badges = g.child(badges, indicator.render(&g));
         }
         let line = g.style(g.flex(g.div()), |style| {
             style.put(style.layout.align_items, 4u8);
@@ -338,6 +343,7 @@ pub fn install(image: &Image) -> String {
             return format!("ChannelBadges: {e}");
         }
     }
+    crate::plugins::natives::register("setChannelTyping", typing_indicator::update);
     crate::plugins::natives::register("setChannelBadges", |args| {
         let config = args[0].as_object().map(|entries| {
             let mut badges = BTreeMap::new();

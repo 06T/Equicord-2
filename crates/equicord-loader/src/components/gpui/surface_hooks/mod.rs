@@ -13,6 +13,7 @@ mod header_cache;
 mod locate;
 mod panel_mount;
 mod sidebar_width_probe;
+pub(crate) use sidebar_width_probe::{animation_frame, current_draw_view};
 pub(super) use sidebar_width_probe::schedule_motion_frame;
 pub(super) mod surface_focus;
 pub(super) mod surface_input;

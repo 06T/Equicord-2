@@ -834,6 +834,12 @@ declare namespace Equicord {
         detail: number;
     }
 
+    interface ChannelTypingIndicator {
+        tooltip: string;
+        dots: boolean;
+        avatars: { id: string; name: string; url: string; }[];
+    }
+
     /** Rust functions registered with plugins::natives. Missing when the patch behind one failed. */
     interface Natives {
         replaceLastInDraft?(replacement: string, channelId: string, draft: string, match: string): void;
@@ -853,6 +859,7 @@ declare namespace Equicord {
         anonymisedUploads?(): boolean[];
         mediaHoverBlur?(): boolean;
         setChannelBadges?(badges: Record<string, { text: string; color: string; }> | null, single?: boolean): boolean;
+        setChannelTyping?(channels: Record<string, ChannelTypingIndicator> | null): void;
         setCharacterCounter?(colorEffects: boolean | null): boolean;
         /** Whether your camera is on, null before Phoenix has a voice client. */
         selfVideo?(): boolean | null;

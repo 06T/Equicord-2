@@ -3285,12 +3285,103 @@ fn typing_indicator_filters_channels_and_expires_each_user() {
     let row = node().unwrap();
     assert_valid_ui_node(&row, plugin);
     assert_eq!(row["children"][0]["text"], "#chat");
-    assert_eq!(row["children"][0]["tooltip"], "A, B are typing...");
+    assert_eq!(row["children"][0]["tooltip"], "A and B are typing...");
     assert_eq!(row["children"][1]["userId"], "204");
     rig.after("MESSAGE_CREATE", r#"{"channel_id":"13","author":{"id":"204"}}"#);
     assert_eq!(node().unwrap()["children"][0]["tooltip"], "B is typing...");
     rig.engine.fire_all_timers();
     assert!(node().is_none());
+    state::reset();
+}
+
+#[test]
+fn typing_indicator_targets_sidebar_rows_and_clears_threads() {
+    use crate::api::state;
+    use crate::plugin_api::extensions;
+
+    let mut rig = Rig::new();
+    let plugin = "TypingIndicator";
+    let mode = "plugins.TypingIndicator.indicatorMode";
+    let current = "plugins.TypingIndicator.includeCurrentChannel";
+    let ready = json!({
+        "user":{"id":"100"},
+        "relationships":[{"id":"201","type":2},{"id":"202","type":0,"user_ignored":true}],
+        "user_guild_settings":[{"guild_id":"10","channel_overrides":{
+            "12":{"muted":true},"13":{"muted":true,"mute_config":{"end_time":"2020-01-01T00:00:00Z"}}
+        }}],
+        "guilds":[{"id":"10","channels":[{"id":"11","type":0},{"id":"12","type":0}],
+            "threads":[{"id":"13","type":11,"parent_id":"11"}]}],
+        "private_channels":[{"id":"14","type":1}]
+    })
+    .to_string();
+    state::ingest("READY", &ready);
+    settings_model::set("plugins.TypingIndicator.enabled", true);
+    settings_model::set(current, false);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name TypingIndicator\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord,native:{...equicord.native,setChannelTyping(rows) {
+            equicord.storage.set("rows", rows);
+        }}});
+        "#,
+        ]
+        .concat(),
+    );
+    rig.after("READY", &ready);
+    rig.after("equicord:channel-select", r#"{"channelId":"11"}"#);
+    let typing = |channel: &str, user: &str| {
+        json!({
+            "channel_id":channel, "user_id":user, "member":{"nick":user,"avatar":"guild_face"}
+        })
+        .to_string()
+    };
+    for (channel, user) in [
+        ("11", "203"),
+        ("12", "203"),
+        ("13", "100"),
+        ("13", "201"),
+        ("13", "202"),
+        ("14", "203"),
+    ] {
+        rig.after("TYPING_START", &typing(channel, user));
+    }
+    assert_eq!(rig.storage(plugin)["rows"], json!({}));
+    for id in ["204", "205", "206", "207"] {
+        rig.after("TYPING_START", &typing("13", id));
+    }
+    assert!(!extensions::all_entries().iter().any(|entry| entry.owner == plugin));
+    let rows = &rig.storage(plugin)["rows"];
+    assert_eq!(rows["13"]["tooltip"], "Several people are typing...");
+    assert_eq!(rows["13"]["avatars"].as_array().unwrap().len(), 3);
+    assert!(
+        rows["13"]["avatars"][0]["url"]
+            .as_str()
+            .unwrap()
+            .contains("/guilds/10/users/204/avatars/guild_face.")
+    );
+    assert_eq!(rows["13"]["dots"], true);
+    settings_model::put(mode, json!(1));
+    rig.engine.handle(Task::Setting(mode.into()));
+    assert_eq!(rig.storage(plugin)["rows"]["13"]["avatars"], json!([]));
+    settings_model::put(mode, json!(2));
+    rig.engine.handle(Task::Setting(mode.into()));
+    assert_eq!(rig.storage(plugin)["rows"]["13"]["dots"], false);
+    rig.after("THREAD_DELETE", r#"{"id":"13"}"#);
+    assert_eq!(rig.storage(plugin)["rows"], json!({}));
+    settings_model::set(current, true);
+    rig.engine.handle(Task::Setting(current.into()));
+    assert_eq!(rig.storage(plugin)["rows"]["11"]["tooltip"], "203 is typing...");
+    rig.disable(plugin);
+    assert!(rig.storage(plugin)["rows"].is_null());
+    settings_model::remove(current);
+    settings_model::remove(mode);
     state::reset();
 }
 

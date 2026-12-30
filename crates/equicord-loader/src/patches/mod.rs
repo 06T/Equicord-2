@@ -125,6 +125,8 @@ pub mod text_gamma;
 pub mod title;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod typing;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod typing_indicator;
 pub mod unlimited_accounts;
 pub mod unlocked_avatar_zoom;
 pub mod vc_double_click;
