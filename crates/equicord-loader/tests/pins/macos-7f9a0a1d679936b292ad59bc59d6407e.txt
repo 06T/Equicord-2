@@ -416,6 +416,7 @@ message_header.time_calls.1 = 0x3ae6934
 message_header.time_calls.count = 2
 message_header.time_label_call = 0x3a0dbc8
 message_header.time_label_setter = 0x7f03c50
+message_header.timeout_icon = 0x6776d04
 message_popover.bar_button = 0x66b969c
 message_popover.bar_message_offset = 0x10
 message_popover.hover_bar = 0x661f244

@@ -13052,9 +13052,10 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
         .into_iter()
         .find(|e| e.owner == "ShowTimeoutDuration")
         .unwrap();
-    let parts = &clock.meta["node"]["children"];
-    assert_eq!(parts[0]["tooltip"], parts[1]["text"]);
-    assert!(parts[1]["text"].as_str().unwrap().ends_with(" timeout remaining"));
+    let node = &clock.meta["node"];
+    assert_eq!(node["type"], "text");
+    let countdown = node["text"].as_str().unwrap().strip_suffix(" timeout remaining").unwrap();
+    assert_eq!(node["tooltip"], format!("alex has {countdown} remaining in timeout."));
     settings_model::put("plugins.ShowTimeoutDuration.displayStyle", json!("tooltip"));
     crate::plugin_api::message_accessories::refresh_decorations(None);
     decorations();
@@ -13063,7 +13064,8 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
         .into_iter()
         .find(|e| e.owner == "ShowTimeoutDuration")
         .unwrap();
-    assert_eq!(clock.meta["node"]["type"], "icon");
+    assert_eq!(clock.meta["node"]["text"], "");
+    assert!(clock.meta["node"]["tooltip"].as_str().unwrap().starts_with("alex has "));
     rig.after(
         "GUILD_MEMBER_UPDATE",
         r#"{"guild_id":"g1","user":{"id":"200"},"communication_disabled_until":null}"#,
