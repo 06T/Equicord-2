@@ -32871,13 +32871,16 @@ fn view_icons_opens_animated_profile_banners_and_group_icons_in_image_modals() {
     );
     let banner = rig.storage(plugin)["image"].clone();
     assert_eq!(banner["height"], 288);
+    assert_eq!(banner["animated"], true);
     assert_eq!(
         banner["src"],
         "https://cdn.discordapp.com/banners/248339671629299742/a_banner.webp?size=1024&animated=true"
     );
     rig.click("header_bar", plugin, plugin, json!({}));
     let icon = rig.storage(plugin)["image"].clone();
-    assert_eq!(icon["height"], 720);
+    assert_eq!(icon["animated"], false);
+    assert_eq!(icon["width"], 512);
+    assert_eq!(icon["height"], 512);
     assert_eq!(
         icon["src"],
         "https://cdn.discordapp.com/channel-icons/123/group.png?size=1024"
