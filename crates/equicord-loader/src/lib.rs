@@ -421,6 +421,10 @@ fn on_attach() {
     }
     #[cfg(target_os = "linux")]
     status.push(plugins::notrack::install());
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Some(host) = &host {
+        status.push(patches::title::linux::install(host));
+    }
     #[cfg(target_os = "linux")]
     status.push(host.as_ref().map_or_else(
         || "global shortcuts: host image not found".to_owned(),

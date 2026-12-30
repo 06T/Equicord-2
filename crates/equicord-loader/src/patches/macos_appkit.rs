@@ -194,7 +194,6 @@ extern "C" fn set_title_detour(this: Id, sel: Sel, title: Id) {
     if !title.is_null() && settings_model::get_or("plugins.Title.enabled", false) {
         let prefix = settings_model::value("plugins.Title.title")
             .and_then(|v| v.as_str().map(str::to_owned))
-            .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "Equicord".to_owned());
         let sel_utf8 = SEL_UTF8_STRING.load(Ordering::Relaxed) as Sel;
         let sel_mk = SEL_STRING_WITH_UTF8.load(Ordering::Relaxed) as Sel;
@@ -204,21 +203,13 @@ extern "C" fn set_title_detour(this: Id, sel: Sel, title: Id) {
         if !raw.is_null()
             && !ns_str_cls.is_null()
             && let Ok(cur) = unsafe { CStr::from_ptr(raw) }.to_str()
+            && let Some(next) = crate::patches::title::replace(cur, &prefix)
+            && let Ok(cstr) = CString::new(next)
         {
-            let replaced = if cur.starts_with(&prefix) {
-                None
-            } else if cur == "Discord" || cur == "Discord Development" {
-                Some(prefix.clone())
-            } else {
-                Some(format!("{prefix} | {cur}"))
-            };
-            if let Some(next) = replaced
-                && let Ok(cstr) = CString::new(next)
-            {
-                let ns = unsafe { msg_send_nsstring(ns_str_cls, sel_mk, cstr.as_ptr()) };
-                if !ns.is_null() {
-                    effective = ns;
-                }
+            // SAFETY: The NSString constructor copies the terminated UTF-8 string during the call.
+            let ns = unsafe { msg_send_nsstring(ns_str_cls, sel_mk, cstr.as_ptr()) };
+            if !ns.is_null() {
+                effective = ns;
             }
         }
     }
