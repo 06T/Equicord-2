@@ -303,12 +303,58 @@ pub fn accept(owner: &str, payload: &Json) -> bool {
     true
 }
 
+pub(crate) fn open_tab(owner: &str, payload: &Json) -> bool {
+    let Some(user) = payload["userId"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .filter(|&id| crate::plugin_api::extensions::is_snowflake(id))
+    else {
+        return false;
+    };
+    let Some(id) = payload["id"].as_str() else { return false };
+    if !cfg!(all(target_arch = "x86_64", any(windows, target_os = "linux"))) {
+        return false;
+    }
+    let owner = owner.to_owned();
+    let id = id.to_owned();
+    crate::plugin_api::notifications::run_on_app(move |app| {
+        let window = Gpui::main_window() as *mut std::ffi::c_void;
+        if window.is_null() {
+            return;
+        }
+        crate::patches::open_channel::update_workspace(app, |workspace, cx| {
+            if crate::patches::always_expand_profiles::open_profile(workspace, user, [0; 2], window, cx) {
+                start_tab(user, &owner, &id);
+            }
+        });
+    })
+}
+
+pub(crate) fn start_tab(user: u64, owner: &str, id: &str) {
+    let tab = Key {
+        owner: owner.to_owned(),
+        id: id.to_owned(),
+        kind: Kind::Tab,
+    };
+    resolve_with_tab(user, View::Tabs, Some(tab));
+}
+
 fn resolve(user: u64, view: View) -> Resolved {
+    resolve_with_tab(user, view, None)
+}
+
+fn resolve_with_tab(user: u64, view: View, initial: Option<Key>) -> Resolved {
     let mut registry = REGISTRY.lock().unwrap_or_else(|error| error.into_inner());
     if registry.factories.is_empty() || !crate::plugin_api::extensions::is_snowflake(user) {
         return Resolved::default();
     }
     let key = (user, view);
+    if let Some(tab) = &initial {
+        if !registry.factories.iter().any(|factory| &factory.key == tab) {
+            return Resolved::default();
+        }
+        registry.profiles.remove(&key);
+    }
     let profile = registry.profiles.get(&key);
     let mut factories: Vec<_> = registry
         .factories
@@ -359,7 +405,7 @@ fn resolve(user: u64, view: View) -> Resolved {
         .map(|factory| {
             (
                 factory.key.clone(),
-                profile.and_then(|p| p.selected.as_ref()) == Some(&factory.key),
+                initial.as_ref().or_else(|| profile.and_then(|p| p.selected.as_ref())) == Some(&factory.key),
             )
         })
         .collect();
@@ -387,7 +433,7 @@ fn resolve(user: u64, view: View) -> Resolved {
         requested_at: now,
         pending: HashMap::new(),
         nodes: HashMap::new(),
-        selected: None,
+        selected: initial,
     });
     profile.request = request;
     profile.requested_at = now;

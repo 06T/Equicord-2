@@ -2149,6 +2149,10 @@
                 stopRenderingProfileSections = undefined;
             }
             const profileTabs = Object.freeze({
+                open(userId, id = manifest.name) {
+                    return profileTabFactories.has(id)
+                        && JSON.parse(host.extensionOp("openProfileTab", JSON.stringify({ userId, id }))).ok;
+                },
                 refresh(userId, id = manifest.name) {
                     host.extensionOp("refreshProfileTab", JSON.stringify({ userId, id }));
                 },

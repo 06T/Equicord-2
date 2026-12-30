@@ -963,6 +963,9 @@ pub(super) fn extension_op(owner: &str, op: &str, payload: &str) -> String {
         "profileTabSelected" => json!({
             "ok": crate::plugin_api::profile_sections::tab_selected(owner, &payload)
         }),
+        "openProfileTab" => json!({
+            "ok": crate::plugin_api::profile_sections::open_tab(owner, &payload)
+        }),
         "refreshProfileTab" | "refreshProfileSection" => {
             if let Some(user) = payload["userId"].as_str().and_then(|id| id.parse().ok())
                 && let Some(id) = payload["id"].as_str()

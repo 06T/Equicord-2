@@ -1540,7 +1540,9 @@ fn render_extension_tree(
             let shown = previews.len().min(if count == 4 { 4 } else { 3 });
             let remaining = count.saturating_sub(shown as u64);
             let more = serde_json::json!({ "text": format!("+{remaining}") });
-            for preview in previews.iter().take(shown).chain((remaining > 0).then_some(&more)) {
+            let overflow = previews.get(shown).filter(|_| remaining > 0);
+            let last = (remaining > 0).then_some(overflow.unwrap_or(&more));
+            for (index, preview) in previews.iter().take(shown).chain(last).enumerate() {
                 let background = crate::components::plugin_modal::parse_color(
                     preview["background"].as_str(),
                     [0.0, 0.0, 0.08, 0.72],
@@ -1573,6 +1575,15 @@ fn render_extension_tree(
                     g.text(text, if text.len() > 3 { 10.0 } else { 12.0 }, 700.0, color)
                 };
                 tile = g.child(tile, content);
+                if index == shown && overflow.is_some() {
+                    let shade = g.style(row(g, 0.0, CENTER), |style| {
+                        style.put(style.layout.position, 1u8);
+                        style.px::<4>(style.layout.inset, 0.0);
+                        style.px::<4>(style.layout.corner_radii, 4.0);
+                        style.background([0.0, 0.0, 0.0, 0.65]);
+                    });
+                    tile = g.child(tile, g.child(shade, g.text(&format!("+{remaining}"), 12.0, 700.0, TEXT)));
+                }
                 tiles = g.child(tiles, tile);
             }
             collection = g.child(collection, tiles);

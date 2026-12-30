@@ -1381,6 +1381,7 @@ declare namespace Equicord {
     type ProfileTabFactory = (props: ProfileTabProps) => ProfileTabResult | Promise<ProfileTabResult>;
 
     interface ProfileTabRegistry {
+        open(userId: string, id?: string): boolean;
         refresh(userId: string, id?: string): void;
         addProfileTab(id: string, label: string, render: ProfileTabFactory, priority?: number, isVisible?: ProfileTabVisibility): void;
         removeProfileTab(id: string): boolean;

@@ -30440,7 +30440,7 @@ fn profile_collections_hide_empty_songs_and_system_only_reviews() {
 #[test]
 fn song_spotlight_limits_popout_cards_and_shows_the_full_profile_list() {
     use crate::components::settings::tabs::plugins::dispatch_ext_action;
-    use crate::plugin_api::profile_sections::{select_tab, test_modal_sections, test_sections, test_tabs};
+    use crate::plugin_api::profile_sections::{start_tab, test_modal_sections, test_sections, test_tabs};
     let mut rig = Rig::new();
     let plugin = "SongSpotlight";
     settings_model::set("plugins.SongSpotlight.enabled", true);
@@ -30481,12 +30481,19 @@ fn song_spotlight_limits_popout_cards_and_shows_the_full_profile_list() {
         children[1]["children"][2]["action"],
         "preview:https://music.apple.com/song/12"
     );
-    assert_eq!(children[2]["action"], user.to_string());
-    test_tabs(user);
+    assert_eq!(children[2]["label"], "Show 1 more");
+    test_sections(user, true);
+    rig.pump();
+    dispatch_ext_action("profile_section", plugin, plugin, children[2]["action"].as_str().unwrap(), None);
+    rig.pump();
+    assert_eq!(test_sections(user, false)[0].2["children"][2]["type"], "row");
+    assert_eq!(test_sections(user, true)[0].2["children"][2]["label"], "Show 1 more");
+    start_tab(user, plugin, plugin);
     rig.pump();
     assert!(test_modal_sections(user).is_empty());
-    select_tab(user, Some((plugin, plugin)));
-    rig.pump();
+    assert_eq!(test_tabs(user).1, Some(0));
+    start_tab(user, plugin, "missing");
+    assert_eq!(test_tabs(user).1, Some(0));
     let full = test_tabs(user).0;
     assert_eq!(full[0].0, "Song Spotlight");
     let cover = &full[0].1["children"][0]["children"][0];
@@ -30736,6 +30743,8 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
             r#"
             })({
                 ...equicord,
+                ui: {...equicord.ui, profileTabs: {...equicord.ui.profileTabs,
+                    open: user => equicord.storage.set("openedTab", user)}},
                 stores: {
                     ...equicord.stores,
                     profile: id => ({ connected_accounts: [{ type: "github", name: id === "123456789012345678" ? "orgonly" : "thororen" }] }),
@@ -30765,7 +30774,7 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
         .map(|(_, _, node, collection)| {
             assert!(*collection);
             assert_eq!(node["type"], "profile_collection");
-            let expected = if node["count"] == 4 { 4 } else { 3 };
+            let expected = if node["count"] == 4 || node["label"] == "Song Spotlight" { 4 } else { 3 };
             assert_eq!(node["previews"].as_array().unwrap().len(), expected);
             (node["label"].as_str().unwrap(), node["count"].as_u64().unwrap())
         })
@@ -30782,6 +30791,9 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
         "https://raw.githubusercontent.com/github/explore/main/topics/markdown/markdown.png"
     );
     assert_eq!(rows[2].2["previews"][0]["src"], "https://example.com/art.jpg");
+    assert_eq!(rows[2].2["previews"][3]["src"], "https://example.com/art.jpg");
+    rig.click("profile_collection", "SongSpotlight", "SongSpotlight", json!({"action":rows[2].2["action"]}));
+    assert_eq!(rig.storage("SongSpotlight")["openedTab"], user.to_string());
     let org_user = 123456789012345678;
     test_sections(org_user, false);
     rig.pump();
