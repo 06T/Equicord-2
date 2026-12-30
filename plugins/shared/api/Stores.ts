@@ -1,5 +1,5 @@
 import { PermissionsBits } from "@utils/constants";
-import { disconnectVoice, selfVoiceState, toggleSelfDeaf, toggleSelfMute } from "@utils/native";
+import { disconnectVoice, selfVoiceState, stopStream, toggleSelfDeaf, toggleSelfMute } from "@utils/native";
 
 const { stores } = equicord;
 
@@ -78,6 +78,7 @@ export const VoiceActions = Object.freeze({
     toggleSelfMute: () => toggleSelfMute?.() ?? false,
     toggleSelfDeaf: () => toggleSelfDeaf?.() ?? false,
     disconnect: () => disconnectVoice?.() ?? false,
+    stopStream: (channelId: string) => stopStream?.(channelId) ?? false,
 });
 
 const ALL_PERMISSIONS = (1n << 64n) - 1n;

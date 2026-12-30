@@ -13,6 +13,7 @@ use crate::utils::image::{Image, SMALL_CALLEE_MAX_BYTES, Slots};
 use crate::utils::ops::{Mem, Op, Operand, Reg, Target};
 
 mod disconnect;
+mod stream;
 
 // The source Phoenix's own ToggleMute and ToggleDeafen keybinds pass. It skips the button telemetry.
 const KEYBIND: u8 = 1;
@@ -26,6 +27,7 @@ static STATE: AtomicU8 = AtomicU8::new(0);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Voice {
     disconnect: Option<disconnect::Disconnect>,
+    stop_stream: Option<usize>,
     toggle_mute: usize,
     toggle_deafen: usize,
     global: usize,
@@ -227,6 +229,7 @@ pub fn locate(image: &Image) -> Result<Voice, String> {
     }
     Ok(Voice {
         disconnect: disconnect::locate(image, snapshot),
+        stop_stream: stream::locate(image, client, offset_returned),
         toggle_mute,
         toggle_deafen,
         global,
@@ -307,6 +310,15 @@ pub fn install(image: &Image) -> String {
             disconnect.run(voice, app)
         })))
     });
+    natives::register("stopStream", |args| {
+        let channel = args[0].as_str().ok_or("Expected a voice channel")?.to_owned();
+        let Some(voice) = VOICE.get().filter(|v| v.stop_stream.is_some()) else {
+            return Ok(Value::Bool(false));
+        };
+        Ok(Value::Bool(notifications::run_on_app(move |app| {
+            stream::stop(voice, app, &channel);
+        })))
+    });
     format!(
         "self voice: toggles at {:#x} and {:#x}",
         voice.toggle_mute - image.base,
@@ -327,11 +339,10 @@ mod tests {
             };
             let voice = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
             let mut pins = Pins::open(&image, "self_voice");
-            if !image.arm64 {
-                let disconnect = voice.disconnect.expect("voice disconnect");
-                pins.address("disconnect", disconnect.leave);
-                pins.address("drop_disconnect_result", disconnect.drop_result);
-            }
+            pins.address("stop_stream", voice.stop_stream.expect("stop stream"));
+            let disconnect = voice.disconnect.expect("voice disconnect");
+            pins.address("disconnect", disconnect.leave);
+            pins.address("drop_disconnect_result", disconnect.drop_result);
             pins.pin("toggle_mute", Some(Address(voice.toggle_mute - image.base)));
             pins.pin("toggle_deafen", Some(Address(voice.toggle_deafen - image.base)));
             pins.pin("global", Some(Address(voice.global - image.base)));

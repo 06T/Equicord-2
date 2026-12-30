@@ -1,5 +1,4 @@
 import * as DataStore from "@api/DataStore";
-import { sendGatewayPayload } from "@api/Gateway";
 import { connectWs } from "@api/LocalSocket";
 import { definePluginSettings, Settings } from "@api/Settings";
 import { ChannelStore, GuildStore, MessageStore, RelationshipStore, StreamerModeStore, UserStore, VoiceActions, VoiceStateStore } from "@api/Stores";
@@ -207,11 +206,9 @@ function handleIncoming(msg: Record<string, any>) {
             break;
         case "STOP_STREAM": {
             const me = UserStore.getCurrentUser()?.id;
-            if (!me || !currentChannelId) return;
-            const streamKey = currentGuildId
-                ? `guild:${currentGuildId}:${currentChannelId}:${me}`
-                : `call:${currentChannelId}:${me}`;
-            sendGatewayPayload(19, { stream_key: streamKey });
+            const channelId = me && VoiceStateStore.getVoiceStateForUser(me)?.channel_id;
+            if (!channelId || !ChannelStore.getChannel(channelId)) return;
+            VoiceActions.stopStream(channelId);
             break;
         }
         case "NAVIGATE": {

@@ -940,6 +940,7 @@ declare namespace Equicord {
         toggleSelfMute?(): boolean;
         toggleSelfDeaf?(): boolean;
         disconnectVoice?(): boolean;
+        stopStream?(channelId: string): boolean;
         /** Draws each user's banner behind their member list row, keyed by user id. Null takes them away. */
         setMemberBanners?(banners: Record<string, string> | null): boolean;
         setEditUserBanners?(banners: Record<string, string> | null): boolean;

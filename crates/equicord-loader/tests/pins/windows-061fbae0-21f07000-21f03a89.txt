@@ -764,6 +764,7 @@ self_voice.disconnect = 0xca01550
 self_voice.drop_disconnect_result = 0xa373a20
 self_voice.global = 0xa4063c0
 self_voice.mute_offset = 0x2418
+self_voice.stop_stream = 0x4afa196
 self_voice.toggle_deafen = 0x477e9e0
 self_voice.toggle_mute = 0x477e8e0
 server_list.badge_count_format = 0xb745320

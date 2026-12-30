@@ -19145,6 +19145,9 @@ fn orbolay_refreshes_voice_members_after_ready_and_clears_departed_channels() {
             native:{...equicord.native,showToast(){},disconnectVoice() {
                 equicord.storage.set("disconnects",equicord.storage.get("disconnects",0)+1);
                 return true;
+            },stopStream(channelId) {
+                equicord.storage.set("stops",[...equicord.storage.get("stops",[]),channelId]);
+                return true;
             }},
             localSocket:{...equicord.localSocket,connectWs: (_,events) => {
                 equicord.gateway.on("test:orbolay", data => events.onMessage(JSON.stringify(data)));
@@ -19186,11 +19189,21 @@ fn orbolay_refreshes_voice_members_after_ready_and_clears_departed_channels() {
     rig.after("test:orbolay", r#"{"cmd":"DISCONNECT"}"#);
     rig.pump();
     assert_eq!(rig.storage(plugin)["disconnects"], 1);
+    rig.after("test:orbolay", r#"{"cmd":"STOP_STREAM"}"#);
+    rig.pump();
+    assert!(rig.storage(plugin)["stops"].is_null());
+    state::ingest("CHANNEL_CREATE", r#"{"id":"600","guild_id":"500","type":2}"#);
+    rig.after("test:orbolay", r#"{"cmd":"STOP_STREAM"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["stops"], json!(["600"]));
     let empty = json!({"user":user,"guilds":[]}).to_string();
     state::ingest("READY", &empty);
     rig.after("READY", &empty);
     rig.pump();
     assert_eq!(rig.storage(plugin)["voice"][1]["cmd"], "CHANNEL_LEFT");
+    rig.after("test:orbolay", r#"{"cmd":"STOP_STREAM"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["stops"], json!(["600"]));
     rig.disable(plugin);
     state::reset();
 }

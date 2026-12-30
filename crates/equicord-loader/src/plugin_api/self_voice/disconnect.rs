@@ -17,9 +17,8 @@ pub(super) struct Disconnect {
 }
 
 pub(super) fn locate(image: &Image, snapshot: usize) -> Option<Disconnect> {
-    if image.arm64 {
-        return None;
-    }
+    let result_reg = flow::output_register(arguments::abi(image).ok()?);
+    let client_arg = usize::from(!image.arm64);
     let [owner] = functions_referencing(image, b"voice: another window joined a call; leaving ours")
         .into_iter()
         .collect::<Vec<_>>()[..]
@@ -85,12 +84,12 @@ pub(super) fn locate(image: &Image, snapshot: usize) -> Option<Disconnect> {
             && let value @ Value::Offset {
                 from: Holder::Argument(0),
                 ..
-            } = state.argument(1)
+            } = state.argument(client_arg)
         {
             client = Some(value);
-        } else if client == Some(state.argument(1))
+        } else if client == Some(state.argument(client_arg))
             && common.contains(&target)
-            && let Value::Stack(buffer) = state.argument(0)
+            && let Value::Stack(buffer) = state.value(result_reg)
         {
             output = Some((target, buffer));
         }
@@ -107,26 +106,33 @@ pub(super) fn locate(image: &Image, snapshot: usize) -> Option<Disconnect> {
         ControlFlow::Continue(())
     })?;
     let leave = disconnect.leave;
-    arguments::forwards(image, leave, 2).ok()?;
+    arguments::forwards(image, leave, client_arg + 1).ok()?;
     let mut writes = Vec::new();
     let mut returned = false;
-    flow::walk::<()>(image, leave, image.function_bounds(leave)?.1, |i, state| {
-        if let Op::Store { mem, size, .. } = i.op {
-            match state.address(mem, 0) {
-                Value::Argument(0) => writes.push((0, size)),
+    flow::walk_with_output::<()>(image, leave, image.function_bounds(leave)?.1, |i, state| {
+        if let Op::Store { mem, size, pair, .. } = i.op {
+            let offset = match state.address(mem, 0) {
+                Value::Output => 0,
                 Value::Offset {
-                    from: Holder::Argument(0),
+                    from: Holder::Output,
                     offset,
-                } => writes.push((offset, size)),
-                _ => {}
+                } => offset,
+                _ => return ControlFlow::Continue(()),
+            };
+            writes.push((offset, size));
+            if pair.is_some() {
+                writes.push((offset + i64::from(size), size));
             }
         }
-        returned |= matches!(i.op, Op::Return) && state.value(Reg(0)) == Value::Argument(0);
+        returned |= matches!(i.op, Op::Return) && (image.arm64 || state.value(Reg(0)) == Value::Output);
         ControlFlow::Continue(())
     });
     writes.sort_unstable();
     (returned && writes.into_iter().eq((0..8).map(|n| (n * 16, 16)))).then_some(disconnect)
 }
+
+#[repr(C, align(16))]
+struct LeaveResult([MaybeUninit<u32>; 32]);
 
 impl Disconnect {
     pub(super) fn run(self, voice: &Voice, app: *mut c_void) {
@@ -139,15 +145,13 @@ impl Disconnect {
             }
             base.byte_add(voice.client)
         };
-        let mut result = MaybeUninit::<[u128; 8]>::uninit();
         // SAFETY: the located call fills 128 bytes. Phoenix drops the result unless its first word is -1.
         unsafe {
-            let leave: extern "C" fn(*mut u128, *const c_void) -> *mut u128 = std::mem::transmute(self.leave);
-            let out = result.as_mut_ptr().cast::<u128>();
-            leave(out, client);
-            if out.cast::<u32>().read() != u32::MAX {
-                let drop_result: extern "C" fn(*mut u128) = std::mem::transmute(self.drop_result);
-                drop_result(out);
+            let leave: extern "C" fn(*const c_void) -> LeaveResult = std::mem::transmute(self.leave);
+            let mut result = leave(client);
+            if result.0[0].assume_init() != u32::MAX {
+                let drop_result: extern "C" fn(*mut LeaveResult) = std::mem::transmute(self.drop_result);
+                drop_result(&mut result);
             }
         }
     }
@@ -164,14 +168,15 @@ fn disconnect_uses_the_voice_client_and_releases_only_owned_results() {
         app
     }
 
-    extern "C" fn leave(out: *mut u128, client: *const c_void) -> *mut u128 {
+    extern "C" fn leave(client: *const c_void) -> LeaveResult {
         CALLS.fetch_add(1, Ordering::Relaxed);
-        // SAFETY: the fixture passes the second word of the mock global and a fresh result buffer.
-        unsafe { out.cast::<u32>().write(client.cast::<u32>().read()) };
+        let mut out = LeaveResult([MaybeUninit::uninit(); 32]);
+        // SAFETY: the fixture passes the second word of the mock global.
+        out.0[0].write(unsafe { client.cast::<u32>().read() });
         out
     }
 
-    extern "C" fn drop_result(_: *mut u128) {
+    extern "C" fn drop_result(_: *mut LeaveResult) {
         DROPS.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -181,6 +186,7 @@ fn disconnect_uses_the_voice_client_and_releases_only_owned_results() {
     };
     let voice = Voice {
         disconnect: Some(disconnect),
+        stop_stream: None,
         global: global as *const () as usize,
         client: size_of::<u32>(),
         mute: 0,
