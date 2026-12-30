@@ -954,6 +954,7 @@ declare namespace Equicord {
         setCursorBuddyOffset?(x: number, y: number): boolean;
         hasClipExperiments?(): boolean;
         setCustomUserColors?(colors: Record<string, string>): boolean;
+        getMentionColor?(userId: string, inGuild: boolean, hasRoleColor: boolean): string | null;
         setIrcColors?(settings: { seed: string; saturation: number; lightness: number; dmsOnly: boolean; keepRoles: boolean; members: boolean; me?: string } | null): boolean;
         setEditUserColors?(colors: Record<string, { color: string; overrideRoleColor?: boolean }> | null): boolean;
         /** Takes the answer of USRBG's `/users` as text. Null clears the shared profile and member list cache. */

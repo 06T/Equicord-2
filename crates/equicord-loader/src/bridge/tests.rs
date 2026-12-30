@@ -15501,6 +15501,12 @@ fn incoming_message_updates_replace_the_matching_local_visual_fields() {
 fn role_color_everywhere_shares_mention_colors_with_avatars() {
     use crate::plugin_api::{extensions, message_accessories};
     let mut rig = Rig::new();
+    plugins::natives::register("getMentionColor", |args| {
+        if args == &json!(["222", true, false]) || args[0] == "102" {
+            return Ok(json!("#ff55aa"));
+        }
+        Ok(Value::Null)
+    });
     crate::api::state::ingest(
         "GUILD_CREATE",
         r#"{"id":"300","roles":[
@@ -15520,13 +15526,15 @@ fn role_color_everywhere_shares_mention_colors_with_avatars() {
     let view = rig.message_accessory(plugin, 31, 441, message.clone());
     assert_valid_ui_node(&view, plugin);
     let rows = view["children"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     assert_eq!(rows[0]["children"][0]["color"], "#010000");
     assert_eq!(rows[1]["children"][0]["text"], "@Admin");
     assert_eq!(rows[1]["children"][0]["color"], "#0000ff");
+    assert_eq!(rows[2]["children"][0]["color"], "#ff55aa");
     rig.builtin("MentionAvatars");
     let view = rig.message_accessory("MentionAvatars", 31, 442, message.clone());
     assert_eq!(view["children"][0]["children"][1]["color"], "#010000");
+    assert_eq!(view["children"][2]["children"][1]["color"], "#ff55aa");
     let entries = extensions::visible_for_slot("message_accessory");
     let rows = message_accessories::resolve(31, 442, entries, || None);
     assert_eq!(rows.iter().filter(|child| child.entry.is_some()).count(), 1);
