@@ -12699,12 +12699,10 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     settings_model::set("plugins.UniversalMention.globalMention", false);
     plugins::unregister("UniversalMention");
 
-    // TidalEmbeds + BetterInvites (mocked HTTPS + REST)
     crate::api::rest::set_test_mock(Some(|req: &Value| {
         let path = req["path"].as_str().unwrap_or("");
-        let text = if path.starts_with("https://oembed.tidal.com/") {
-            json!({ "title": "Midnight City", "author_name": "M83", "thumbnail_url": "https://resources.tidal.com/img.jpg" }).to_string()
-        } else if path.starts_with("/invites/equicord") {
+        assert!(!path.contains("tidal.com"));
+        let text = if path.starts_with("/invites/equicord") {
             json!({
                 "code": "equicord", "guild": { "id": "777", "name": "Equicord", "description": "Test server" },
                 "approximate_member_count": 50, "approximate_presence_count": 12, "channel": {"name": "welcome"},
@@ -12741,17 +12739,28 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     rig.builtin("BetterInvites");
     let m = json!({ "content": "https://tidal.com/browse/track/12345 and https://DISCORD.GG/equicord", "embeds": [] })
         .to_string();
-    let _ = rig.before("MESSAGE_CREATE", &m);
-    rig.pump();
-    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &m) else {
-        panic!("expected TidalEmbeds embed");
-    };
-    let embeds = serde_json::from_str::<Value>(&out).unwrap()["embeds"]
-        .as_array()
-        .unwrap()
-        .clone();
-    assert_eq!(embeds.len(), 1);
-    assert_eq!(embeds[0]["title"], "Midnight City");
+    for event in ["MESSAGE_CREATE", "MESSAGE_UPDATE"] {
+        assert!(!matches!(rig.before(event, &m), Some(Verdict::Replace(_))));
+        rig.pump();
+    }
+    let track = rig.message_accessory(
+        "TidalEmbeds",
+        101,
+        104,
+        json!({
+            "content":"https://tidal.com/album/12",
+            "embeds":[
+                {"url":"https://listen.tidal.com/track/23"},
+                {"url":"https://tidal.com/browse/track/456?share=1","title":"Example"},
+                {"url":"https://tidal.com/album/78"}
+            ]
+        }),
+    );
+    assert_eq!(
+        track["action"],
+        "https://embed.tidal.com/tracks/456?disableAnalytics=true"
+    );
+    assert_eq!(track["label"], "Play on TIDAL: Example");
     let album = rig.message_accessory(
         "TidalEmbeds",
         101,
@@ -12768,8 +12777,8 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     rig.pump();
     let history = crate::api::state::query("message", "101", "105");
     assert_eq!(history["embeds"].as_array().unwrap().len(), 2);
-    assert_eq!(history["embeds"][0]["url"], "https://example.invalid/");
-    assert_eq!(history["embeds"][1]["title"], "Midnight City");
+    assert_eq!(history["embeds"][0]["url"], "https://tidal.com/album/2468?share=1");
+    assert_eq!(history["embeds"][1]["url"], "https://example.invalid/");
     let invite = rig.message_accessory("BetterInvites", 101, 102, serde_json::from_str(&m).unwrap());
     assert_eq!(
         invite["children"][0]["children"][1]["text"],
