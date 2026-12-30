@@ -14,19 +14,21 @@ pub(super) struct Curve(pub(super) [f32; 4]);
 
 impl Curve {
     const EASE: Self = Self([0.25, 0.1, 0.25, 1.0]);
+    pub(super) const EASE_OUT: Self = Self([0.0, 0.0, 0.58, 1.0]);
+    pub(super) const EASE_IN_OUT: Self = Self([0.42, 0.0, 0.58, 1.0]);
 
     fn named(name: &str) -> Option<Self> {
         Some(match name {
             "ease" => Self::EASE,
             "linear" => Self([0.0, 0.0, 1.0, 1.0]),
             "ease-in" => Self([0.42, 0.0, 1.0, 1.0]),
-            "ease-out" => Self([0.0, 0.0, 0.58, 1.0]),
-            "ease-in-out" => Self([0.42, 0.0, 0.58, 1.0]),
+            "ease-out" => Self::EASE_OUT,
+            "ease-in-out" => Self::EASE_IN_OUT,
             _ => return None,
         })
     }
 
-    fn sample(self, fraction: f32) -> f32 {
+    pub(super) fn sample(self, fraction: f32) -> f32 {
         if fraction <= 0.0 || fraction >= 1.0 {
             return fraction.clamp(0.0, 1.0);
         }

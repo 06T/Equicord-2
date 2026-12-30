@@ -245,7 +245,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | voiceMessageTranscriber | [FFmpeg and whisper-cli](plugins.md#voice-message-transcription) transcribe Ogg locally. Windows x64 adds a button beside the player. Other platforms use the message popover. Supports language detection, English translation, model cache cleanup and inline progress, retry, close and copy. Inline results sit below the message. Missing Electron's language picker, partial transcripts, timestamp toggle and cancellation. |
 | whitelistedEmojis | Windows x64 filters autocomplete before ranking. Custom emoji match exact names across servers, subject to NoServerEmojis. Unicode entries match names or glyphs. Guild and custom emoji menus, manual IDs, import, export and reset are available. Unicode picker actions and filtering on other platforms remain open. |
 | whosWatching | On Windows x64, the screenshare control label lists spectators using friend nicknames and counts missing users. The user area shortcut opens a list with clickable profiles. The avatar tooltip and the row of up to 12 avatars under the screenshare panel remain open. |
-| wigglyText | Windows x64 handles whole plain messages in one wiggle span up to 128 characters. Native character offsets follow the intensity slider and respect reduced motion. Mixed markdown, other platforms and live verification remain open. |
+| wigglyText | Windows x64 animates inline spans and settings examples with CSS easing, adjustable intensity and reduced motion. Supports simple single-line text with up to 128 animated characters per message. Rich Markdown, per-message start times and other platforms remain open. |
 
 ### Stubs
 

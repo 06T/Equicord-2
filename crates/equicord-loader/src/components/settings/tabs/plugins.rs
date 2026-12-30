@@ -2040,7 +2040,15 @@ pub(in crate::components::settings) fn render_ui_node(
             drag_target(g, container, plugin, key, node)
         }
         "divider" => g.divider(),
-        "avatar" | "markdown" => crate::components::plugin_modal::render_node(g, node, depth),
+        "markdown" if plugin == "WigglyText" && key.is_empty() => {
+            let raw = node["text"].as_str().unwrap_or_default();
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            if let Some(wave) = crate::components::gpui::surface_layers::wiggly_text::Wiggle::parse(raw) {
+                return wave.example(g);
+            }
+            g.text(raw.split('~').nth(1).unwrap_or(raw), 13.0, 0.0, TEXT)
+        }
+        "avatar" | "markdown" | "code" => crate::components::plugin_modal::render_node(g, node, depth),
         "icon" => {
             if let Some(icon_path) = g.valid_icon(node) {
                 let size = node["size"].as_f64().unwrap_or(16.0) as f32;

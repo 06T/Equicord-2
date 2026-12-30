@@ -22109,14 +22109,17 @@ fn batch9_server_profile_tone_color_and_quote_plugins() {
     }
     rig.pump();
 
-    let examples = rig.render_ui("WigglyText", "examples").unwrap();
+    let examples = rig.render_ui("WigglyText", "").unwrap();
     assert_valid_ui_node(&examples, "WigglyText");
     for (i, text) in ["<~left and right~>", "^~up and down~^", ")~in a circle~("]
         .iter()
         .enumerate()
     {
-        assert_eq!(examples["children"][i]["label"], *text);
-        assert_eq!(examples["children"][i]["action"], *text);
+        let row = &examples["children"][i + 1]["children"];
+        assert_eq!(row[1]["type"], "markdown");
+        assert_eq!(row[1]["text"], *text);
+        assert_eq!(row[3]["type"], "code");
+        assert_eq!(row[3]["text"], *text);
     }
     crate::api::state::reset();
 }
