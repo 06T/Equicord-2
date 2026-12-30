@@ -12,6 +12,8 @@ use crate::utils::flow::{self, Holder, Value as Held};
 use crate::utils::image::{Image, SMALL_CALLEE_MAX_BYTES, Slots};
 use crate::utils::ops::{Mem, Op, Operand, Reg, Target};
 
+mod disconnect;
+
 // The source Phoenix's own ToggleMute and ToggleDeafen keybinds pass. It skips the button telemetry.
 const KEYBIND: u8 = 1;
 const KNOWN: u8 = 1;
@@ -23,6 +25,7 @@ static STATE: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Voice {
+    disconnect: Option<disconnect::Disconnect>,
     toggle_mute: usize,
     toggle_deafen: usize,
     global: usize,
@@ -223,6 +226,7 @@ pub fn locate(image: &Image) -> Result<Voice, String> {
         }
     }
     Ok(Voice {
+        disconnect: disconnect::locate(image, snapshot),
         toggle_mute,
         toggle_deafen,
         global,
@@ -289,6 +293,20 @@ pub fn install(image: &Image) -> String {
     natives::register("toggleSelfDeaf", |_| {
         Ok(Value::Bool(toggle(|voice| voice.toggle_deafen)))
     });
+    natives::register("disconnectVoice", |_| {
+        let Some(
+            voice @ Voice {
+                disconnect: Some(disconnect),
+                ..
+            },
+        ) = VOICE.get()
+        else {
+            return Ok(Value::Bool(false));
+        };
+        Ok(Value::Bool(notifications::run_on_app(move |app| {
+            disconnect.run(voice, app)
+        })))
+    });
     format!(
         "self voice: toggles at {:#x} and {:#x}",
         voice.toggle_mute - image.base,
@@ -309,6 +327,11 @@ mod tests {
             };
             let voice = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
             let mut pins = Pins::open(&image, "self_voice");
+            if !image.arm64 {
+                let disconnect = voice.disconnect.expect("voice disconnect");
+                pins.address("disconnect", disconnect.leave);
+                pins.address("drop_disconnect_result", disconnect.drop_result);
+            }
             pins.pin("toggle_mute", Some(Address(voice.toggle_mute - image.base)));
             pins.pin("toggle_deafen", Some(Address(voice.toggle_deafen - image.base)));
             pins.pin("global", Some(Address(voice.global - image.base)));

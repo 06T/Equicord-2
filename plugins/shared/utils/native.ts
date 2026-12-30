@@ -43,6 +43,7 @@ export const openGoLive = equicord.native.openGoLive?.bind(equicord.native);
 export const selfVoiceState = equicord.native.selfVoiceState?.bind(equicord.native);
 export const toggleSelfMute = equicord.native.toggleSelfMute?.bind(equicord.native);
 export const toggleSelfDeaf = equicord.native.toggleSelfDeaf?.bind(equicord.native);
+export const disconnectVoice = equicord.native.disconnectVoice?.bind(equicord.native);
 export const getDebugInfo = equicord.native.getDebugInfo?.bind(equicord.native);
 export const relaunch = equicord.native.relaunch?.bind(equicord.native);
 export const listPluginSettings = equicord.native.listPluginSettings?.bind(equicord.native);

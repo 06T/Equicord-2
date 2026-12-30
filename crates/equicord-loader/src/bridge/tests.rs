@@ -19142,8 +19142,12 @@ fn orbolay_refreshes_voice_members_after_ready_and_clears_departed_channels() {
             r#"
         })({
             ...equicord,
-            native:{...equicord.native,showToast(){}},
+            native:{...equicord.native,showToast(){},disconnectVoice() {
+                equicord.storage.set("disconnects",equicord.storage.get("disconnects",0)+1);
+                return true;
+            }},
             localSocket:{...equicord.localSocket,connectWs: (_,events) => {
+                equicord.gateway.on("test:orbolay", data => events.onMessage(JSON.stringify(data)));
                 Promise.resolve().then(() => events.onOpen());
                 return {close(){},send(payload) {
                     if (payload.cmd === "CHANNEL_JOINED" || payload.cmd === "CHANNEL_LEFT")
@@ -19179,6 +19183,9 @@ fn orbolay_refreshes_voice_members_after_ready_and_clears_departed_channels() {
             .iter()
             .any(|state| state["userId"] == user["id"] && state["mute"] == true)
     );
+    rig.after("test:orbolay", r#"{"cmd":"DISCONNECT"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["disconnects"], 1);
     let empty = json!({"user":user,"guilds":[]}).to_string();
     state::ingest("READY", &empty);
     rig.after("READY", &empty);
