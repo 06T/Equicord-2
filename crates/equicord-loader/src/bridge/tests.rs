@@ -26765,6 +26765,7 @@ fn a_profile_badge_shows_when_its_plugin_answers_and_gets_its_clicks() {
 fn better_role_dot_copies_rendered_colors_and_respects_the_profile_option() {
     let mut rig = Rig::new();
     let plugin = "BetterRoleDot";
+    settings_model::set("plugins.BetterRoleDot.enabled", true);
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name BetterRoleDot\n"))
