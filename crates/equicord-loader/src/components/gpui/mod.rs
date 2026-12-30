@@ -1875,10 +1875,10 @@ pub(super) fn observe_composer_expression(window: *mut c_void) {
     );
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub(crate) use surface_refs::composer_focused;
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub(crate) use surface_transition::animate_text_color;
 
 #[cfg(all(windows, target_arch = "x86_64"))]

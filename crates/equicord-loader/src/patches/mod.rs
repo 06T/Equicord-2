@@ -33,7 +33,7 @@ pub mod bypass_pin_prompt;
 pub mod channel_badges;
 #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub mod channel_tabs;
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub mod character_counter;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod clean_channel_name;

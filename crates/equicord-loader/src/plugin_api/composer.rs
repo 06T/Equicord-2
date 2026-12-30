@@ -426,7 +426,7 @@ unsafe fn editor(pane: usize, cx: &usize) -> Option<([u64; 4], &[u8], [usize; 2]
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub(crate) unsafe fn counts(pane: usize, cx: usize) -> Option<(usize, usize)> {
     let (_, bytes, selection) = unsafe { editor(pane, &*(cx as *const usize)) }?;
     let text = std::str::from_utf8(bytes).ok()?;
