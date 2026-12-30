@@ -3427,6 +3427,100 @@ fn message_colors_render_hex_rgb_and_hsl_in_all_three_modes() {
 }
 
 #[test]
+fn message_click_actions_cancel_on_press_and_continue_after_a_failed_reaction() {
+    let mut rig = Rig::new();
+    let plugin = "MessageClickActions";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name MessageClickActions\n"))
+        .unwrap();
+    let mut previous = [
+        ("enabled", json!(true)),
+        ("singleClickOthersAction", json!("COPY_ID")),
+        ("singleClickOthersModifier", json!("NONE")),
+        ("doubleClickOthersAction", json!("REACT")),
+        ("deferDoubleClickForTriple", json!(true)),
+        ("tripleClickAction", json!("COPY_USER_ID")),
+        ("reactEmoji", json!("🔥")),
+        ("addAdditionalReacts", json!(true)),
+        ("additionalReactEmojis", json!("🔥, <a:wave:70>, wave:70")),
+    ]
+    .into_iter()
+    .map(|(key, value)| (format!("plugins.{plugin}.{key}"), value))
+    .collect();
+    settings_model::tests::swap_store(&mut previous);
+    crate::api::state::ingest(
+        "READY",
+        r#"{"user":{"id":"10"},"private_channels":[{"id":"20","type":1}]}"#,
+    );
+    crate::api::state::ingest(
+        "MESSAGE_CREATE",
+        r#"{"id":"40","channel_id":"20","author":{"id":"50"},"reactions":[{"me":true,"emoji":{"name":"🔥"}}]}"#,
+    );
+    rig.load(
+        plugin,
+        &[
+            r#"
+            const timers = new Map(), actions = [];
+            let next = 0;
+            equicord.gateway.on("test:tick", () => {
+                for (const [id, run] of [...timers]) {
+                    timers.delete(id);
+                    run();
+                }
+            });
+            function record(value) {
+                actions.push(value);
+                equicord.storage.set("actions", actions);
+            }
+            ((equicord, setTimeout, clearTimeout) => {
+            "#,
+            code,
+            r#"
+            })({...equicord,
+                SurfaceClasses:{...equicord.SurfaceClasses, addSurfacePropsProvider(surface, get) {
+                    return equicord.gateway.on("test:down", get().onMouseDownCapture);
+                }},
+                native:{...equicord.native, copyToClipboard: record},
+                RestAPI:{
+                    async del(url) { record("del " + url); throw new Error("rejected"); },
+                    async put(url) { record("put " + url); }
+                }
+            }, run => { timers.set(++next, run); return next; }, id => timers.delete(id));
+            "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    let click = |detail, shift| {
+        json!({"channelId":"20","messageId":"40","event":{"button":0,"detail":detail,"shiftKey":shift}}).to_string()
+    };
+    rig.before("equicord:message-click", &click(1, false));
+    rig.after("test:down", "{}");
+    rig.after("test:tick", "{}");
+    assert!(rig.storage(plugin)["actions"].is_null());
+    rig.before("equicord:message-click", &click(2, false));
+    rig.before("equicord:message-click", &click(3, false));
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["actions"], json!(["50"]));
+    rig.before("equicord:message-click", &click(2, true));
+    rig.pump();
+    assert_eq!(
+        rig.storage(plugin)["actions"][1],
+        "del /channels/20/messages/40/reactions/%F0%9F%94%A5/@me"
+    );
+    rig.after("test:tick", "{}");
+    rig.pump();
+    assert_eq!(
+        rig.storage(plugin)["actions"][2],
+        "put /channels/20/messages/40/reactions/wave%3A70/@me"
+    );
+    rig.after("test:tick", "{}");
+    assert_eq!(rig.storage(plugin)["actions"].as_array().unwrap().len(), 3);
+    settings_model::tests::swap_store(&mut previous);
+}
+
+#[test]
 fn message_click_actions_choose_reactions_and_open_existing_threads() {
     let mut rig = Rig::new();
     plugins::natives::register("searchEmoji", |args| {
