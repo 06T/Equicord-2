@@ -8418,6 +8418,42 @@ fn scheduled_messages_better_sessions_and_status_while_active_drive_rest_and_tim
 }
 
 #[test]
+fn clean_channel_name_cleans_named_group_dms_at_startup_and_forgets_cleared_names() {
+    let mut rig = Rig::new();
+    settings_model::put("plugins.CleanChannelName.ignoredChannels", json!("333"));
+    rig.builtin("CleanChannelName");
+    for (event, key, id) in [
+        ("READY", "private_channels", "111"),
+        ("READY_SUPPLEMENTAL", "lazy_private_channels", "222"),
+    ] {
+        let data = json!({ (key): [
+            {"id":id,"type":3,"name":"🔥│hangout"},
+            {"id":"333","type":3,"name":"🌙│keep"},
+            {"id":"444","type":1,"name":null}
+        ] });
+        let Some(Verdict::Replace(raw)) = rig.before(event, &data.to_string()) else {
+            panic!("missing clean group name on {event}");
+        };
+        let result: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(result[key][0]["name"], "hangout");
+        assert_eq!(result[key][1], data[key][1]);
+        assert_eq!(result[key][2], data[key][2]);
+    }
+    let event = "equicord:channel-settings-name";
+    for id in ["111", "222"] {
+        let request = json!({"channelId":id,"name":"hangout"}).to_string();
+        let Some(Verdict::Replace(raw)) = rig.before(event, &request) else {
+            panic!("missing original group name");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&raw).unwrap()["name"], "🔥│hangout");
+        rig.before("CHANNEL_UPDATE", &json!({"id":id,"name":null}).to_string());
+        assert!(matches!(rig.before(event, &request), Some(Verdict::Pass)));
+    }
+    settings_model::remove("plugins.CleanChannelName.ignoredChannels");
+    rig.disable("CleanChannelName");
+}
+
+#[test]
 fn clean_channel_name_restores_only_the_matching_editor_copy() {
     let mut rig = Rig::new();
     let event = "equicord:channel-settings-name";
