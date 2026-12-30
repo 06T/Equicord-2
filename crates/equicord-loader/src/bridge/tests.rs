@@ -9353,6 +9353,8 @@ fn in_role_lists_each_known_role_mentioned_in_a_message_once() {
     assert_eq!(rows.matches("@Team").count(), 1);
     assert_eq!(rows.matches("@Mods").count(), 1);
     assert!(!rows.contains("vc-view-inrole-50"));
+    rig.after("MESSAGE_REACTION_ADD", r#"{"guild_id":"10","member":{"user":{"id":"78","username":"Leo"},"roles":["40"]}}"#);
+    rig.after("THREAD_MEMBERS_UPDATE", r#"{"guild_id":"10","added_members":[{"member":{"user":{"id":"79","username":"Ivy"},"roles":["40"]}}]}"#);
     rig.click(
         "context_menu",
         "InRole",
@@ -9360,7 +9362,14 @@ fn in_role_lists_each_known_role_mentioned_in_a_message_once() {
         json!({"target":"message","guildId":"10","channelId":"11","messageId":"20"}),
     );
     let body = crate::components::plugin_modal::OPENED.lock().unwrap().pop().unwrap();
-    assert_eq!(body["children"][0]["children"][1]["name"], "Mia");
+    assert_eq!(body["children"], json!([
+        {"type":"user_mention","userId":"77","name":"Mia"},
+        {"type":"user_mention","userId":"78","name":"Leo"},
+        {"type":"user_mention","userId":"79","name":"Ivy"}
+    ]));
+    rig.after("GUILD_UPDATE", r#"{"id":"10","roles":[{"id":"40","name":"Staff"}]}"#);
+    let updated = rig.before(crate::plugin_api::context_menu::PATCH_EVENT, &menu.to_string());
+    assert!(matches!(updated, Some(Verdict::Replace(rows)) if rows.contains("View Members in Role") && !rows.contains("@Team")));
     rig.disable("InRole");
     state::reset();
 }
