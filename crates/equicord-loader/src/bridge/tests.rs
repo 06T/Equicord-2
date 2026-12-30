@@ -14176,6 +14176,32 @@ fn markdown_tables_align_cells_and_preserve_escaped_pipes() {
     assert_eq!(rows.as_array().unwrap().len(), 3);
     assert_eq!(rows[2]["children"][0]["children"][0]["text"], "a|b");
     assert_eq!(rows[0]["children"][1]["width"], rows[2]["children"][1]["width"]);
+    let table = rig.message_accessory(
+        "MarkdownTables",
+        11,
+        23,
+        json!({
+            "content": "Owner | Icon\n--- | ---\nHi <@!100>! | <a:wave:123>\n`<@100>` | \\<:wave:123>",
+            "mentions": [{"id":"100","username":"Alice","member":{"nick":"Ace"}}]
+        }),
+    );
+    let rows = &table["children"][0]["children"];
+    let name = &rows[2]["children"][0]["children"];
+    assert_eq!(name[0]["text"], "Hi ");
+    assert_eq!(name[1], json!({"type":"user_mention","userId":"100","name":"Ace"}));
+    assert_eq!(name[2]["text"], "!");
+    let icon = &rows[2]["children"][1]["children"][0];
+    assert_eq!(icon["src"], "https://cdn.discordapp.com/emojis/123.gif?size=32");
+    assert_eq!(icon["animated"], true);
+    let compact = rig.message_accessory(
+        "MarkdownTables",
+        11,
+        24,
+        json!({"content":"ID | Icon\n--- | ---\n1 | <:hi:123456789012345678>"}),
+    );
+    assert_eq!(compact["children"][0]["children"][2]["children"][1]["width"], 48);
+    assert_eq!(rows[4]["children"][0]["children"][0]["text"], "`<@100>`");
+    assert_eq!(rows[4]["children"][1]["children"][0]["text"], r"\<:wave:123>");
 }
 
 #[test]
