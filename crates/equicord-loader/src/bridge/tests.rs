@@ -10458,6 +10458,28 @@ fn better_time_mention_client_side_block_hide_servers_whitelisted_emojis_and_url
     assert_eq!(guild_entry(234).unwrap().owner, "HideServers");
     rig.ui_action("HideServers", "resetHidden", "reset", None);
     assert!(guild_entry(234).is_none());
+    crate::plugin_api::user_settings::ingest(
+        "READY",
+        &json!({"user_settings":{"guild_folders":[{"id":-1,"guild_ids":["234","235"]}]}}),
+    );
+    let folder = u64::MAX.to_string();
+    let item = "vc-hide-folder";
+    for (label, hidden) in [("Hide Folder", true), ("Unhide Folder", false)] {
+        let menu = json!({"navId":"folder-context","folderId":folder,"rows":[
+            {"owner":"HideServers","target":"folder-context","id":item}
+        ],"answers":{}});
+        let Some(Verdict::Replace(out)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string())
+        else {
+            panic!("missing folder action")
+        };
+        let answers = serde_json::from_str::<Value>(&out).unwrap();
+        assert_eq!(answers["answers"]["HideServers"][item]["label"], label);
+        rig.click("context_menu", "HideServers", item, json!({"target":"folder-context","folderId":"42"}));
+        assert_eq!(guild_entry(234).is_some(), !hidden);
+        rig.click("context_menu", "HideServers", item, json!({"target":"folder-context","folderId":folder}));
+        assert_eq!(guild_entry(234).is_some(), hidden);
+        assert_eq!(guild_entry(235).is_some(), hidden);
+    }
     plugins::unregister("HideServers");
     rig.builtin("WhitelistedEmojis");
     rig.ui_action("WhitelistedEmojis", "whiteListedEmojis", "draft", Some("111"));
