@@ -10162,6 +10162,80 @@ fn invisible_chat_fake_nitro_message_link_embeds_valid_user_valid_reply_and_show
 }
 
 #[test]
+fn show_me_your_name_updates_open_messages_and_sidebar_rows_on_nickname_changes() {
+    use crate::api::state;
+    let mut rig = Rig::new();
+    state::reset();
+    let plugin = "ShowMeYourName";
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name ShowMeYourName\n"))
+        .unwrap();
+    settings_model::set("plugins.ShowMeYourName.enabled", true);
+    rig.load(
+        plugin,
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
+        })({...equicord,stores:{...equicord.stores,activeChannelId:()=>"22"},
+            native:{...equicord.native,streamerMode:()=>!!equicord.storage.get("streamer")},
+            ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts){
+                Promise.resolve().then(()=>{
+                    if(opts.title.startsWith("Add")) {
+                        opts.onAction("set-nickname","  Ace  ");
+                        opts.onAction("save");
+                    } else opts.onAction("reset");
+                });
+                return {close(){},update(){}};
+            }}}
+        });
+        equicord.gateway.on("TEST_STREAMER",({enabled})=>equicord.storage.set("streamer",enabled));
+    "#,
+        ]
+        .concat(),
+    );
+    let member = json!({"user":{"id":"11","username":"ali","global_name":"Alice"},"nick":"Al"});
+    let msg = json!({"id":"441","channel_id":"22","author":member["user"],"member":{"nick":"Al"}});
+    state::ingest("MESSAGE_CREATE", &msg.to_string());
+    rig.after("equicord:messages-loaded", r#"{"channelId":"22"}"#);
+    let menu = json!({"navId":"user-context","navIds":["user-context"],"userId":"11","children":[]});
+    for expected in ["Ace", "Al"] {
+        rig.before("equicord:context-menu-patch", &menu.to_string());
+        rig.click(
+            "context_menu",
+            plugin,
+            "smyn-custom-nickname",
+            json!({"target":"user-context","userId":"11"}),
+        );
+        rig.pump();
+        assert_eq!(
+            state::query("message", "22", "441")["member"]["nick"],
+            format!("{expected} [Alice] (@ali)")
+        );
+        let list = json!({"ops":[{"item":{"member":member}},{"items":[{"group":{"id":"online"}},{"member":member}]}]});
+        let result = rig.before("GUILD_MEMBER_LIST_UPDATE", &list.to_string());
+        if expected == "Al" {
+            assert!(!matches!(result, Some(Verdict::Replace(_))));
+            break;
+        }
+        let Some(Verdict::Replace(rows)) = result else {
+            panic!("missing sidebar names");
+        };
+        let data: Value = serde_json::from_str(&rows).unwrap();
+        assert_eq!(data["ops"][0]["item"]["member"]["nick"], "Ace");
+        assert_eq!(data["ops"][1]["items"][1]["member"]["nick"], "Ace");
+        assert_eq!(data["ops"][1]["items"][0]["group"]["id"], "online");
+    }
+    for (enabled, expected) in [(true, "A..."), (false, "Al [Alice] (@ali)")] {
+        rig.after("TEST_STREAMER", &json!({"enabled":enabled}).to_string());
+        rig.after("equicord:streamer-mode", &json!({"enabled":enabled}).to_string());
+        assert_eq!(state::query("message", "22", "441")["member"]["nick"], expected);
+    }
+    state::reset();
+}
+
+#[test]
 fn show_me_your_name_formats_history_once_and_respects_changed_nicknames() {
     use crate::api::state;
     let mut rig = Rig::new();
