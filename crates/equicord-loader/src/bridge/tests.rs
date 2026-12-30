@@ -12651,6 +12651,8 @@ fn show_roles_in_chat_can_restore_roles_even_after_hiding_every_role() {
     let menu =
         json!({"navId":"message","navIds":["message"],"channelId":"23","messageId":"42","guildId":"222","children":[]});
     for (name, action) in [
+        ("Writer", "toggle"),
+        ("Reader", "unhide-2"),
         ("Writer", "vc-hide-role-chat"),
         ("Reader", "vc-hide-role-chat"),
         ("", "vc-unhide-2"),
@@ -12670,6 +12672,30 @@ fn show_roles_in_chat_can_restore_roles_even_after_hiding_every_role() {
         }
         if action.is_empty() {
             break;
+        }
+        if matches!(action, "toggle" | "unhide-2") {
+            let context = json!({
+                "slot":slot,"owner":plugin,"id":plugin,"channelId":"23","messageId":"42",
+                "action":nodes[0].meta["node"]["contextAction"],"pointer":{"clientX":80,"clientY":100}
+            });
+            rig.after("equicord:extension-context", &context.to_string());
+            rig.pump();
+            let shown = extensions::visible_for_slot("window_menu").pop().unwrap();
+            assert_eq!(shown.id, "vc-sric-context");
+            assert_eq!(shown.meta["x"], 80);
+            assert_eq!(shown.meta["y"], 100);
+            let rows = &shown.meta["menu"];
+            assert_eq!(rows[0]["label"], "Hide Role in Chat");
+            let mut click = json!({"slot":"window_menu","owner":plugin,"id":shown.id,"item":action});
+            if action == "unhide-2" {
+                assert_eq!(rows[1]["children"][0]["label"], "Writer");
+                click["parent"] = json!("unhide-menu");
+            } else {
+                assert_eq!(rows.as_array().unwrap().len(), 1);
+            }
+            rig.after("equicord:extension-menu", &click.to_string());
+            rig.pump();
+            continue;
         }
         let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &menu.to_string()) else {
             panic!("missing role menu")

@@ -868,7 +868,7 @@ fn slot_arg(kind: RowKind, entry: &ExtensionEntry, row: RowIds) -> String {
 }
 
 fn slot_payload(arg: &str, ctx: &crate::plugin_api::extensions::LiveUiContext) -> Option<serde_json::Value> {
-    let mut parts = arg.split('\x1f');
+    let mut parts = arg.splitn(7, '\x1f');
     let (slot, owner, id) = (parts.next()?, parts.next()?, parts.next()?);
     let mut row_id = || parts.next()?.parse::<u64>().ok();
     let row = RowIds {
@@ -886,7 +886,9 @@ fn slot_payload(arg: &str, ctx: &crate::plugin_api::extensions::LiveUiContext) -
         "owner": owner,
         "id": id,
     });
-    if !target.is_empty() {
+    if slot == RowKind::Decoration.slot() && !target.is_empty() {
+        payload["action"] = json!(target);
+    } else if !target.is_empty() {
         payload["target"] = json!(target);
     }
     if msg_id != 0 {
@@ -907,6 +909,13 @@ fn slot_payload(arg: &str, ctx: &crate::plugin_api::extensions::LiveUiContext) -
 fn dispatch_message_slot_event(event: &str, arg: &str) {
     if let Some(mut payload) = slot_payload(arg, &crate::plugin_api::extensions::live_context()) {
         crate::plugin_api::extensions::add_click_modifiers(&mut payload);
+        if event == "equicord:extension-context"
+            && let Some(([x, y], _, _)) = *crate::components::gpui::LAST_PRESS
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+        {
+            payload["pointer"] = json!({ "clientX": x, "clientY": y });
+        }
         crate::bridge::dispatch_event(event, payload);
     }
 }
@@ -1371,6 +1380,13 @@ fn decorations_in(
                 &entry.meta["node"],
                 next_control,
             );
+            let rendered = match entry.meta["node"]["contextAction"].as_str().filter(|s| !s.is_empty()) {
+                Some(action) => {
+                    let arg = format!("{}\x1f{action}", slot_arg(RowKind::Decoration, entry, row.1));
+                    g.attach_context_menu_owned(rendered, &arg, on_message_slot_right_click)
+                }
+                None => rendered,
+            };
             parent = g.child(parent, rendered);
             continue;
         }
@@ -2559,6 +2575,11 @@ mod tests {
         assert_eq!(payload["userId"], "390884143749136386");
         assert_eq!(payload["owner"], "TestPlugin");
         assert!(payload.get("target").is_none());
+        let context = slot_payload(&format!("{first}\x1frole:9"), &live).unwrap();
+        assert_eq!(context["action"], "role:9");
+        assert_eq!(context["messageId"], "5");
+        assert_eq!(context["channelId"], "7");
+        assert!(context.get("target").is_none());
         let mut popover = slot_arg(RowKind::Popover, &entry, row(5));
         popover.push_str("\x1fnobody");
         assert_eq!(slot_payload(&popover, &live).unwrap()["target"], "nobody");

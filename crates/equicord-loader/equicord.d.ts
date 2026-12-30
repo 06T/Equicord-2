@@ -1240,6 +1240,7 @@ declare namespace Equicord {
     interface UiMenuItem {
         id: string;
         label: string;
+        children?: UiMenuItem[];
         icon?: string;
         danger?: boolean;
         /** Makes it a checkbox item. Clicking one keeps the menu open. */

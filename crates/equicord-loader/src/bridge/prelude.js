@@ -1694,15 +1694,19 @@
                 return Array.isArray(list) ? list.filter(item => item && item.id != null) : [];
             };
             const sendMenu = (slot, target, id, items) => {
-                const menu = menuItems(items).map(item => ({
+                const encodeItem = (item, root) => ({
                     id: String(item.id),
                     label: String(item.label ?? item.id),
+                    ...(root && slot === "window_menu" && item.children?.length ? {
+                        children: menuItems(item.children).map(child => encodeItem(child, false)),
+                    } : {}),
                     ...(typeof item.icon === "string" ? { icon: item.icon } : {}),
                     ...(item.danger ? { danger: true } : {}),
                     ...(typeof item.checked === "boolean" ? { checked: item.checked } : {}),
                     ...(item.disabled ? { disabled: true } : {}),
                     ...(item.dontCloseOnAction || slot === "window_menu" && typeof item.popout === "function" ? { dontCloseOnAction: true } : {}),
-                }));
+                });
+                const menu = menuItems(items).map(item => encodeItem(item, true));
                 return Boolean(JSON.parse(host.extensionOp("update", JSON.stringify({
                     slot,
                     target,
@@ -1715,7 +1719,10 @@
                 const target = String(payload.target ?? "");
                 const items = buttonMenus.get(`${payload.slot}\0${target}\0${payload.id}`);
                 if (!items) return;
-                const item = menuItems(items).find(item => String(item.id) === payload.item);
+                const rows = menuItems(items);
+                const parent = payload.parent == null ? null : rows.find(item => String(item.id) === payload.parent);
+                const item = (payload.parent == null ? rows : menuItems(parent?.children)).find(item => String(item.id) === payload.item);
+                if (item?.disabled || parent?.disabled) return;
                 if (payload.slot === "window_menu" && typeof item?.popout === "function") {
                     const request = activePopout = {};
                     windowMenus.update(payload.id, { popoutItem: item.id, popout: null });
