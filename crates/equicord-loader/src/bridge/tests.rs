@@ -32568,26 +32568,40 @@ fn server_info_opens_profiles_and_lists_shared_guild_icons() {
         .find(|(_, code)| code.starts_with("// @name ServerInfo\n"))
         .unwrap();
     settings_model::set("plugins.ServerInfo.enabled", true);
+    settings_model::put("plugins.ServerInfo.sorting", json!("displayname"));
     rig.load(plugin,&["((equicord)=>{\n",code,r#"
         })({...equicord,
+            gateway:{...equicord.gateway,send(op,data){
+                equicord.storage.set("requests",[...(equicord.storage.get("requests")??[]),[op,data]]);
+            }},
             stores:{...equicord.stores,guilds:()=>Array.from({length:4},(_,i)=>({
-                id:String(i+1),name:"Guild "+i,icon:i===0?"a_one":null,members:[{user_id:"42"}]
-            })),guild:()=>({id:"1",members:[{user_id:"42"}]})},
+                id:String(i+1),name:"Guild "+i,icon:i===0?"a_one":null,members:i===3?[{user_id:"43"}]:[{user_id:"43"},{user_id:"42"}]
+            })),guild:()=>({id:"1",members:[{user_id:"42",avatar:"a_owner"},{user_id:"43"}]}),
+            user:id=>({id,username:id==="43"?"Zulu":"Alice"}),friends:()=>[{id:"42"},{id:"44"}]},
             native:{...equicord.native,openUserProfile:id=>equicord.storage.set("user",id)},
             RestAPI:{...equicord.RestAPI,get:async()=>({body:{id:"1",name:"Guild",icon:"a_one",banner:"two",owner_id:"42"}})},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
                 if(opts.body.type==="image") {
-                    equicord.storage.set("large"+opts.body.height,opts.body.src);
+                    equicord.storage.set(opts.title==="Alice"?"owner":"large"+opts.body.height,opts.body.src);
                     return {};
                 }
                 Promise.resolve().then(()=>{
                     opts.onAction("icon");
                     opts.onAction("banner");
+                    opts.onAction(opts.body.children.at(-1).children[1].children[0].action);
                     opts.onAction("tab:mutual");
+                    opts.onAction("tab:friends");
+                    opts.onAction("tab:mutual");
+                    opts.onAction("tab:friends");
                 });
                 return {update({body}) {
+                    if(body.children[1].active==="friends") {
+                        equicord.storage.set("friends",body.children.at(-1).children.map(row=>row.action));
+                        return;
+                    }
                     const row=body.children.at(-1).children[0];
                     equicord.storage.set("row",row);
+                    equicord.storage.set("other",body.children.at(-1).children[1]);
                     opts.onAction(row.action);
                 }};
             }}}
@@ -32616,7 +32630,22 @@ fn server_info_opens_profiles_and_lists_shared_guild_icons() {
     );
     assert_eq!(data["user"], "42");
     assert_eq!(data["row"]["children"][2]["name"], "Guild 0");
-    assert_eq!(data["row"]["children"][5]["text"], "+1");
+    assert_eq!(data["other"]["children"][5]["text"], "+1");
+    assert_eq!(
+        data["owner"],
+        "https://cdn.discordapp.com/guilds/1/users/42/avatars/a_owner.gif?size=2048"
+    );
+    assert_eq!(data["requests"], json!([[8, {"guild_id":"1","user_ids":["44"]}]]));
+    rig.after(
+        "GUILD_MEMBERS_CHUNK",
+        r#"{"guild_id":"2","members":[{"user":{"id":"44"}}]}"#,
+    );
+    assert_eq!(rig.storage(plugin)["friends"], json!(["user:42"]));
+    rig.after(
+        "GUILD_MEMBERS_CHUNK",
+        r#"{"guild_id":"1","members":[{"user":{"id":"44","username":"Bob"}}]}"#,
+    );
+    assert_eq!(rig.storage(plugin)["friends"], json!(["user:42", "user:44"]));
 }
 
 #[test]
