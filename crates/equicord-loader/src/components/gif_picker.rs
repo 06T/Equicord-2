@@ -871,6 +871,11 @@ fn content(g: &Gpui, data: &Value, viewport_height: f32) -> Div {
         }
     };
     panel = g.child(panel, body);
+    if !matches!(mode, "home" | "results")
+        && let Some(suggestions) = suggestion_row(g, data)
+    {
+        panel = g.child(panel, suggestions);
+    }
     if open {
         let menu = g.style(provider_menu(g, &chosen), |s| {
             s.put(s.layout.position, 1u8);

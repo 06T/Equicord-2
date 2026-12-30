@@ -18967,13 +18967,26 @@ fn gif_provider_picks_follow_gif_paste_and_shift_in_the_active_channel() {
             composer: {insertText(text) {
                 equicord.storage.set("draft", (equicord.storage.get("draft") ?? "") + text);
             }}
-        }, async () => ({ok:true, json:async () => ({results:[{id:"abc",itemurl:"https://example.org/a.gif"}]})}),
+        }, async url => ({ok:true, json:async () => ({
+            results:url.includes("search_suggestions") ? ["sleepy cat"] : url.includes("q=") ? []
+                : [{id:"abc",itemurl:"https://example.org/a.gif"}]
+        })}),
         fn => {Promise.resolve().then(fn);return 1;});"#,
         ]
         .concat(),
     );
-    let mut event =
-        json!({"slot":"gif_picker","owner":"GifProviderSwitcher","id":"gif-provider-search","action":"trending"});
+    let mut event = json!({
+        "slot":"gif_picker","owner":"GifProviderSwitcher","id":"gif-provider-search","action":"query","value":"slep cat"
+    });
+    rig.after("equicord:extension-action", &event.to_string());
+    rig.pump();
+    let picker = crate::plugin_api::extensions::visible_for_slot("gif_picker")
+        .into_iter()
+        .find(|entry| entry.owner == "GifProviderSwitcher")
+        .unwrap();
+    assert_eq!(picker.meta["mode"], "empty");
+    assert_eq!(picker.meta["suggestions"], json!(["sleepy cat"]));
+    event["action"] = json!("trending");
     rig.after("equicord:extension-action", &event.to_string());
     rig.pump();
     event["action"] = json!("pick");
