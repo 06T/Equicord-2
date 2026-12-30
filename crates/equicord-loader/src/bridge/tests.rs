@@ -4483,6 +4483,59 @@ fn clear_urls_cleans_with_cached_rules_then_fetched_ones() {
 }
 
 #[test]
+fn relationship_notifier_uses_ready_before_an_older_sync_finishes() {
+    use crate::plugin_api::notifications;
+
+    let mut rig = Rig::new();
+    notifications::clear_log();
+    rig.builtin("RelationshipNotifier");
+    rig.after(
+        "READY",
+        r#"{"user":{"id":"5"},"guilds":[{"id":"12","name":"Unavailable"}],"private_channels":[],"relationships":[]}"#,
+    );
+    rig.after("READY", r#"{"user":{"id":"4"}}"#);
+    let ready = json!({
+        "user": {"id":"5"},
+        "guilds": [{"id":"11","properties":{"name":"Current"}}, {"id":"12","unavailable":true}],
+        "merged_members": [[{"user_id":"5","roles":["60"]}]],
+        "private_channels": [{"id":"21","type":3,"recipient_ids":["31","32"]}],
+        "users": [{"id":"31","username":"Ada"},{"id":"32","username":"Bob"}],
+        "relationships": [{"id":"31","type":1},{"id":"32","type":3}]
+    });
+    rig.after("READY", &ready.to_string());
+    let saved = || crate::api::datastore::get(None, "relationship-notifier-friends-5").unwrap();
+    assert_eq!(saved(), json!({"friends":["31"],"requests":["32"]}));
+    assert_eq!(notifications::log_entries(), json!([]));
+    rig.after("RELATIONSHIP_REMOVE", r#"{"id":"31","type":1}"#);
+    for (id, body) in (1..).zip([json!({"id":"4"}), json!([]), json!([]), json!([])]) {
+        rig.engine.handle(Task::Settled {
+            plugin: "RelationshipNotifier".to_owned(),
+            id,
+            json: json!({"status":200,"headers":{},"text":body.to_string()}).to_string(),
+        });
+    }
+    rig.after(
+        "GUILD_MEMBER_UPDATE",
+        r#"{"guild_id":"11","user":{"id":"5"},"roles":[]}"#,
+    );
+    rig.after("CHANNEL_DELETE", r#"{"id":"21","type":3}"#);
+    rig.after("RELATIONSHIP_REMOVE", r#"{"id":"32","type":3}"#);
+    assert_eq!(saved(), json!({"friends":[],"requests":[]}));
+    let entries = notifications::log_entries();
+    notifications::clear_log();
+    let bodies: Vec<_> = entries.as_array().unwrap().iter().rev().map(|e| &e["body"]).collect();
+    assert_eq!(
+        bodies,
+        [
+            "Ada removed you as a friend.",
+            r#"You lost the role(s) "60" in Current"#,
+            "You were removed from the group Ada, Bob.",
+            "A friend request from Bob has been removed.",
+        ]
+    );
+}
+
+#[test]
 fn relationship_notifier_toasts_removals_offline_and_live() {
     use crate::plugin_api::notifications::{CARDS, card};
 
