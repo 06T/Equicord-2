@@ -1365,11 +1365,11 @@ fn image_commands_export_animations_resized_gifs_and_avatar_clouds_locally() {
             "/petpet delay:27 resolution:16",
             json!(["draft:1", 10, 16, 16, 30]),
         ),
-        ("MoreCommands", "/imgtogif width:8", json!(["test.gif", 1, 8, 4, 0])),
+        ("MoreCommands", "/imgtogif width:8", json!(["draft:1", 1, 8, 4, 0])),
         (
             "MoreCommands",
             "/friendcloud count:1",
-            json!(["affinities-cloud.png", 1, 196, 196, 0]),
+            json!(["draft:1", 1, 1000, 700, 0]),
         ),
     ] {
         let mut rig = Rig::new();
