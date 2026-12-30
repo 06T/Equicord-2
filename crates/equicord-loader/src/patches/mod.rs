@@ -53,6 +53,8 @@ pub mod content_warning;
 #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub mod copy_file_contents;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub mod corrupt_notice;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub mod crash_handler;
 #[cfg(windows)]
 pub mod ctrl_q;
