@@ -21296,6 +21296,11 @@ fn ghosted_profile_icons_and_modal_follow_the_latest_message() {
     let avatars = &item[0]["children"];
     assert_eq!(avatars[0]["children"][0]["userId"], "200");
     assert_eq!(avatars[1]["children"][0]["userId"], "201");
+    assert_eq!(item[1]["children"][0]["text"], "Group");
+    ingest("CHANNEL_UPDATE", r#"{"id":"301","type":3,"name":null}"#);
+    rig.click("server_list", "Ghosted", "ghosted-counter", json!({}));
+    let body = OPENED.lock().unwrap().last().cloned().unwrap();
+    let item = &body["children"][0]["children"][0]["children"];
     assert_eq!(item[1]["children"][0]["text"], "Unnamed Group");
 
     rig.after(
