@@ -18785,6 +18785,8 @@ fn greet_sticker_picker_limits_selection_and_keeps_the_reply_target() {
                 let body = options.body;
                 Promise.resolve().then(async () => {
                     await options.onAction("multi", true);
+                    const singles = body.children.filter(row => row.action?.startsWith("greet-"));
+                    equicord.storage.set("singles", singles.map(row => row.label));
                     const ids = body.children.filter(row => row.type === "switch" && row.id !== "multi").map(row => row.action);
                     equicord.storage.set("count", ids.length);
                     await options.onAction(ids[0], false);
@@ -18838,6 +18840,10 @@ fn greet_sticker_picker_limits_selection_and_keeps_the_reply_target() {
     rig.pump();
     crate::api::state::reset();
     assert_eq!(rig.storage("GreetStickerPicker")["count"], 6);
+    assert_eq!(
+        rig.storage("GreetStickerPicker")["singles"],
+        json!(["Wumpus", "Nelly", "Clyde", "Choco", "Doggo", "Peach"])
+    );
     assert_eq!(rig.storage("GreetStickerPicker")["disabled"], true);
     let calls = rest.lock().unwrap();
     assert_eq!(calls.len(), 1);
