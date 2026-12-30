@@ -139,6 +139,7 @@ struct ClientState {
     session_platforms: Option<Box<str>>,
     users: HashMap<String, Box<str>>,
     user_order: VecDeque<String>,
+    mention_names: HashMap<u64, String>,
     guilds: HashMap<String, Box<str>>,
     guild_settings: HashMap<String, Box<str>>,
     guild_owners: HashMap<u64, u64>,
@@ -208,6 +209,7 @@ impl Default for ClientState {
             session_platforms: None,
             users: HashMap::new(),
             user_order: VecDeque::new(),
+            mention_names: HashMap::new(),
             guilds: HashMap::new(),
             guild_settings: HashMap::new(),
             guild_owners: HashMap::new(),
@@ -426,11 +428,23 @@ fn record_user(state: &mut ClientState, user: &Value) {
                     continue;
                 }
                 if state.users.remove(&oldest).is_some() {
+                    if let Ok(id) = oldest.parse::<u64>() {
+                        state.mention_names.remove(&id);
+                    }
                     break;
                 }
             }
         }
         state.user_order.push_back(id.to_owned());
+    }
+    if let Ok(id) = id.parse::<u64>()
+        && id != 0
+        && let Some(username) = user.get("username").and_then(Value::as_str)
+    {
+        let display = user.get("global_name").and_then(Value::as_str).unwrap_or_default();
+        state
+            .mention_names
+            .insert(id, format!("{username}\n{display}").to_lowercase());
     }
     state.users.insert(id.to_owned(), encoded);
 }
@@ -954,6 +968,7 @@ pub fn ingest(event: &str, data_json: &str) {
             state.read_states.ready(&data);
             state.users.clear();
             state.user_order.clear();
+            state.mention_names.clear();
             state.guilds.clear();
             state.guild_settings.clear();
             let settings = &data["user_guild_settings"];
@@ -1774,6 +1789,61 @@ pub(crate) fn message_author_details(channel: u64, message: u64) -> Option<(Valu
 
 pub fn channel_message_bounds(channel: u64) -> Option<(u64, u64)> {
     with_state(|s| s.read_states.message_bounds(channel)).flatten()
+}
+
+pub(crate) fn mention_users(query: &str, only_dm: bool, guild: Option<u64>) -> Option<Vec<u64>> {
+    with_state(|s| {
+        let mut matches = Vec::new();
+        let mut add = |id: u64, nick: Option<&str>| {
+            let Some(names) = s.mention_names.get(&id) else { return };
+            let Some((username, display)) = names.split_once('\n') else {
+                return;
+            };
+            let nick = nick.map(str::to_lowercase);
+            let Some(rank) = [username, display]
+                .into_iter()
+                .chain(nick.as_deref())
+                .filter_map(|name| name.find(query).map(|at| (name != query, at)))
+                .min()
+            else {
+                return;
+            };
+            matches.push((rank, id));
+        };
+        if only_dm {
+            for (guild, raw) in s.channels.values() {
+                if guild.is_some() {
+                    continue;
+                }
+                let Ok(ch) = serde_json::from_str::<Value>(raw) else {
+                    continue;
+                };
+                if ch["type"] == 1
+                    && let Some(id) = ch["recipient_ids"][0].as_str().and_then(|id| id.parse().ok())
+                {
+                    add(id, None);
+                }
+            }
+        } else if let Some(guild) = guild {
+            if let Some(raw) = s.guilds.get(&guild.to_string())
+                && let Ok(guild) = serde_json::from_str::<Value>(raw)
+                && let Some(members) = guild["members"].as_array()
+            {
+                for member in members {
+                    if let Some(id) = member_user_id(member).and_then(|id| id.parse().ok()) {
+                        add(id, member["nick"].as_str());
+                    }
+                }
+            }
+        } else {
+            for &id in s.mention_names.keys() {
+                add(id, None);
+            }
+        }
+        matches.sort_unstable();
+        matches.dedup();
+        matches.into_iter().map(|(_, id)| id).collect()
+    })
 }
 
 /// Fast guild-id lookup for a cached channel snowflake.
@@ -3009,6 +3079,25 @@ mod tests {
         assert_eq!(server_trace(), ["first", "second"]);
         ingest("READY", "{}");
         assert!(server_trace().is_empty());
+    }
+
+    #[test]
+    fn universal_mention_matches_cached_names_and_only_direct_recipients() {
+        let _lock = LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        reset();
+        ingest("READY", &json!({
+            "users": [{"id":"1","username":"Alex"},{"id":"2","username":"sam","global_name":"Alex"},{"id":"3","username":"alexa"}],
+            "guilds":[{"id":"100","members":[{"user_id":"3","nick":"snow"}]}],
+            "private_channels":[{"id":"22","type":1,"recipient_ids":["2"]},{"id":"23","type":3,"recipient_ids":["1","3"]}]
+        }).to_string());
+        assert_eq!(mention_users("alex", false, None).unwrap(), [1, 2, 3]);
+        assert_eq!(mention_users("snow", false, Some(100)).unwrap(), [3]);
+        assert_eq!(mention_users("alex", false, Some(100)).unwrap(), [3]);
+        assert_eq!(mention_users("alex", true, None).unwrap(), [2]);
+        ingest("CHANNEL_DELETE", r#"{"id":"22","type":1}"#);
+        assert!(mention_users("alex", true, None).unwrap().is_empty());
+        ingest("READY", r#"{"users":[]}"#);
+        assert!(mention_users("", false, None).unwrap().is_empty());
     }
 
     #[test]

@@ -127,6 +127,7 @@ pub mod title;
 pub mod typing;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod typing_indicator;
+mod universal_mention;
 pub mod unlimited_accounts;
 pub mod unlocked_avatar_zoom;
 pub mod vc_double_click;

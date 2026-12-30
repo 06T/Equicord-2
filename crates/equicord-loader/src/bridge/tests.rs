@@ -12715,67 +12715,14 @@ fn url_highlighter_colors_cached_hosts_and_skips_spoilers_and_code() {
 }
 
 #[test]
-fn universal_mention_suggests_dm_users_and_checks_the_draft_before_inserting() {
-    use crate::plugin_api::extensions;
+fn universal_mention_leaves_unselected_names_as_text() {
     let mut rig = Rig::new();
-    let plugin = "UniversalMention";
-    let key = "plugins.UniversalMention.onlyDMUsers";
-    settings_model::set(key, true);
-    settings_model::set("plugins.UniversalMention.enabled", true);
-    let (_, code) = BUILTIN
-        .iter()
-        .find(|(_, code)| code.starts_with("// @name UniversalMention\n"))
-        .unwrap();
-    rig.load(
-        plugin,
-        &[
-            "((equicord) => {\n",
-            code,
-            r#"
-        })({...equicord,
-            stores:{...equicord.stores,activeChannelId:() => "11",user:() => null},
-            composer:{...equicord.composer,getDraft:() => "hello @al"},
-            native:{...equicord.native,replaceLastInDraft:(...args) => equicord.storage.set("edit",args)}
-        });
-        "#,
-        ]
-        .concat(),
-    );
-    rig.after("READY",r#"{"users":[{"id":"200","username":"alex"},{"id":"201","username":"ali"}],"private_channels":[{"id":"22","recipient_ids":["200"]}]}"#);
-    let node = || {
-        extensions::visible_for_slot("chat_button")
-            .into_iter()
-            .find(|e| e.owner == plugin)
-            .map(|e| e.meta["node"].clone())
-    };
-    let draft = |rig: &mut Rig, value: &str| {
-        rig.after(
-            "equicord:draft-change",
-            &json!({"channelId":"11","draft":value}).to_string(),
-        );
-        rig.engine.fire_all_timers();
-    };
-    let click = r#"{"slot":"chat_button","owner":"UniversalMention","id":"mention-suggestions","action":"200"}"#;
-    draft(&mut rig, "`example @al");
-    assert!(node().is_none());
-    draft(&mut rig, "old @al");
-    let row = node().unwrap();
-    assert_valid_ui_node(&row, plugin);
-    assert_eq!(row["children"].as_array().unwrap().len(), 1);
-    assert_eq!(row["children"][0]["label"], "@alex");
-    rig.after("equicord:extension-action", click);
-    assert_eq!(rig.storage(plugin)["edit"], Value::Null);
-    draft(&mut rig, "hello @al");
-    rig.after("equicord:extension-action", click);
-    assert_eq!(
-        rig.storage(plugin)["edit"],
-        json!(["<@200> ", "11", "hello @al", "@al"])
-    );
-    assert!(node().is_none());
-    rig.after("READY", "{}");
-    draft(&mut rig, "hello @al");
-    assert!(node().is_none());
-    settings_model::remove(key);
+    settings_model::set("plugins.UniversalMention.globalMention", true);
+    rig.builtin("UniversalMention");
+    rig.after("READY", r#"{"users":[{"id":"200","username":"alex"}]}"#);
+    let draft = r#"{"channelId":"1","content":"hey @alex <@200>"}"#;
+    assert!(matches!(rig.before("equicord:send", draft), Some(Verdict::Pass)));
+    settings_model::remove("plugins.UniversalMention.globalMention");
 }
 
 #[test]
@@ -12821,7 +12768,7 @@ fn message_latency_refreshes_cached_messages_when_settings_change() {
 }
 
 #[test]
-fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_link_and_better_invites() {
+fn gateway_enrichment_batch3_tidal_magnet_highlighter_image_link_and_better_invites() {
     let mut rig = Rig::new();
     static OPENED: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
     crate::plugins::natives::register("openUserProfile", |args| {
@@ -12887,17 +12834,6 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_universal_mention_image_li
     for p in ["RichMagnetLinks", "ImageLink", "UrlHighlighter"] {
         plugins::unregister(p);
     }
-
-    // UniversalMention (globalMention resolves user from another guild)
-    settings_model::set("plugins.UniversalMention.globalMention", true);
-    rig.builtin("UniversalMention");
-    rig.after(
-        "READY",
-        r#"{"guilds":[{"id":"g1","channels":[{"id":"1"}],"members":[]},{"id":"g2","channels":[],"members":[{"user":{"id":"888","username":"jake"}}]}]}"#,
-    );
-    assert_eq!(rig.send("hey @jake check this"), "hey <@888> check this");
-    settings_model::set("plugins.UniversalMention.globalMention", false);
-    plugins::unregister("UniversalMention");
 
     crate::api::rest::set_test_mock(Some(|req: &Value| {
         let path = req["path"].as_str().unwrap_or("");
