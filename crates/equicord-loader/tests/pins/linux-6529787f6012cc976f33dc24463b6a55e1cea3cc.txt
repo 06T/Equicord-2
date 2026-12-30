@@ -541,6 +541,7 @@ no_mosaic.layout_mosaic = 0x12765fa1
 no_onboarding_delay.welcome_seconds = 0x1109e812
 no_pending_count.friend_requests = 0xccb6859
 no_pending_count.message_requests = 0xbe23665
+no_pending_count.premium_offers = 0xbe8e5ef
 no_role_headers.activity_first_row = 0x1145a0a4
 no_role_headers.activity_section = 0xda9f9f6
 no_role_headers.header_builder = 0x1144504b
