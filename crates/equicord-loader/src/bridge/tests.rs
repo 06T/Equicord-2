@@ -695,6 +695,100 @@ fn support_debug_reports_client_and_loader_builds() {
 }
 
 #[test]
+fn support_helper_buttons_require_a_helper_request_and_send_permission() {
+    use crate::api::state;
+    use crate::plugin_api::{extensions, message_accessories};
+
+    let mut rig = Rig::new();
+    let rest = rig.record_rest();
+    let channel = "1297590739911573585";
+    let guild = "1173279886065029291";
+    let helper = "1509542478905213088";
+    state::reset();
+    state::ingest("READY", r#"{"user":{"id":"11"}}"#);
+    let mut server = json!({
+        "id":guild,
+        "channels":[{"id":channel,"type":0}],
+        "roles":[{"id":guild,"permissions":"2048"}],
+        "members":[{"user":{"id":"11"},"roles":[]},{"user":{"id":"22"},"roles":[helper]}]
+    });
+    state::ingest("GUILD_CREATE", &server.to_string());
+    rig.builtin("SupportHelper");
+    for (id, author, content, expected) in [
+        (101, "22", "try /equicord-debug", true),
+        (102, "22", "/equicord-plugins", true),
+        (103, "33", "/equicord-debug", false),
+        (104, "22", "hello", false),
+        (105, "22", "/equicord-plugins", false),
+    ] {
+        if id == 105 {
+            server["roles"][0]["permissions"] = json!("0");
+            state::ingest("GUILD_CREATE", &server.to_string());
+        }
+        let msg = json!({"id":id.to_string(),"channel_id":channel,"author":{"id":author},"content":content});
+        state::ingest("MESSAGE_CREATE", &msg.to_string());
+        let render = || {
+            message_accessories::resolve(
+                channel.parse().unwrap(),
+                id,
+                extensions::visible_for_slot("message_accessory"),
+                || None,
+            )
+        };
+        render();
+        rig.pump();
+        let row = render()
+            .into_iter()
+            .filter_map(|r| r.entry)
+            .find(|e| e.owner == "SupportHelper");
+        assert_eq!(row.is_some(), expected, "message {id}");
+        if let Some(row) = row {
+            let buttons = &row.meta["node"]["children"];
+            assert_eq!(buttons[0]["label"], "Run /equicord-debug");
+            assert_eq!(buttons[1]["label"], "Run /equicord-plugins");
+        }
+    }
+    let click = |rig: &mut Rig, id: &str, action: &str| {
+        rig.after(
+            "equicord:extension-action",
+            &json!({
+                "slot":"message_accessory", "owner":"SupportHelper", "id":"SupportHelper",
+                "action":action, "channelId":channel, "messageId":id
+            })
+            .to_string(),
+        );
+        rig.pump();
+    };
+    click(&mut rig, "101", "debug");
+    server["roles"][0]["permissions"] = json!("2048");
+    state::ingest("GUILD_CREATE", &server.to_string());
+    click(&mut rig, "103", "plugins");
+    assert!(rest.lock().unwrap().is_empty());
+    click(&mut rig, "101", "debug");
+    click(&mut rig, "102", "plugins");
+    let mut calls = rest.lock().unwrap().clone();
+    calls.retain(|req| req["method"] != "GET" || req["path"] != "/users/@me/settings-proto/1");
+    assert_eq!(calls.len(), 2);
+    for call in &calls {
+        assert_eq!(call["method"], "POST");
+        assert_eq!(call["path"], format!("/channels/{channel}/messages"));
+    }
+    assert!(
+        calls[0]["body"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Discord Phoenix")
+    );
+    assert!(
+        calls[1]["body"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Enabled Plugins")
+    );
+    state::reset();
+}
+
+#[test]
 fn super_reaction_limit_keeps_burst_counts_intact() {
     let mut rig = Rig::new();
     let limit = "plugins.SuperReactionTweaks.superReactionPlayingLimit";
