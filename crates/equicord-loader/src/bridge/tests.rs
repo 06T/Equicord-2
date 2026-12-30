@@ -18872,7 +18872,12 @@ fn new_plugins_manager_offers_restart_only_for_pending_switches() {
     let mut rig = Rig::new();
     let name = "NewPluginsManager";
     let key = "NewPluginsManager_knownSettings";
-    crate::api::datastore::set(None, key.into(), json!({"TestOld":[]})).unwrap();
+    crate::api::datastore::set(
+        None,
+        "NewPluginsManager_KnownSettings".into(),
+        json!([["TestOld", ["oldKey"]], ["TestLive", []]]),
+    )
+    .unwrap();
     let (_, code) = BUILTIN
         .iter()
         .find(|(_, code)| code.starts_with("// @name NewPluginsManager\n"))
@@ -18893,7 +18898,8 @@ fn new_plugins_manager_offers_restart_only_for_pending_switches() {
             r#"
         })({
             ...equicord,
-            native: {...equicord.native, listPluginSettings: () => ({TestRestart:[],TestLive:[]}),
+            native: {...equicord.native, listPluginSettings: () => ({TestRestart:[],TestLive:["enabled"]}),
+                openExternal: url => equicord.storage.set("url", url),
                 relaunch: () => equicord.storage.set("restarted",true)},
             ui: {...equicord.ui,modals:{...equicord.ui.modals,open(options) {
                 equicord.storage.set("body",options.body);
@@ -18905,6 +18911,26 @@ fn new_plugins_manager_offers_restart_only_for_pending_switches() {
         ]
         .concat(),
     );
+    rig.after("READY", "{}");
+    rig.pump();
+    assert_eq!(
+        rig.storage(name)["body"]["children"][1]["children"],
+        json!([{"type":"plugin_card","name":"TestRestart","isNew":true}])
+    );
+    rig.after("test:action", r#""sponsor""#);
+    rig.pump();
+    assert_eq!(rig.storage(name)["url"], "https://github.com/sponsors/thororen1234");
+    let enabled = "plugins.NewPluginsManager.enabled";
+    assert_eq!(
+        rig.storage(name)["body"]["children"][2]["children"][0]["type"],
+        "button"
+    );
+    rig.after("test:action", r#""hide""#);
+    rig.pump();
+    assert!(!settings_model::get(enabled));
+    assert!(crate::api::datastore::get(None, key).is_none());
+    settings_model::set(enabled, true);
+    rig.engine.handle(Task::Setting(enabled.into()));
     rig.after("READY", "{}");
     rig.pump();
     for (plugin, enabled, button) in [
@@ -18925,7 +18951,10 @@ fn new_plugins_manager_offers_restart_only_for_pending_switches() {
     rig.after("test:action", r#""restart""#);
     rig.pump();
     assert_eq!(rig.storage(name)["restarted"], true);
-    assert_eq!(crate::api::datastore::get(None, key).unwrap()["TestRestart"], json!([]));
+    let saved = crate::api::datastore::get(None, key).unwrap();
+    assert_eq!(saved["TestRestart"], json!([]));
+    assert_eq!(saved["TestOld"], json!(["oldKey"]));
+    assert_eq!(saved["TestLive"], json!([]));
     rig.disable(name);
     for plugin in ["TestRestart", "TestLive"] {
         settings_model::remove(&format!("plugins.{plugin}.enabled"));
@@ -18986,7 +19015,6 @@ fn new_plugins_manager_tracks_disabled_plugins_and_setting_keys() {
         json!([
             { "type": "plugin_card", "name": "TestNew", "isNew": true },
             { "type": "plugin_card", "name": "TestExisting", "isNew": false },
-            { "type": "text", "text": "Required Plugins", "weight": 600 },
             { "type": "plugin_card", "name": "TestCore", "isNew": true }
         ])
     );
