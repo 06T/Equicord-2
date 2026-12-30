@@ -12648,6 +12648,35 @@ fn better_poll_details_tracks_votes_once_and_preserves_final_results() {
 }
 
 #[test]
+fn no_profile_themes_leaves_profile_data_intact_and_only_hides_other_users_colors() {
+    use crate::api::state;
+
+    let mut rig = Rig::new();
+    rig.builtin("NoProfileThemes");
+    state::reset();
+    assert!(!state::hide_profile_theme(200));
+    let ready = json!({
+        "user": { "id": "100", "theme_colors": [1, 2] },
+        "users": [{
+            "id": "200", "theme_colors": [3, 4], "banner_color": "#ff0000",
+            "guild_member_profile": { "theme_colors": [5, 6], "profile_effect": { "id": "7" } }
+        }]
+    })
+    .to_string();
+    assert!(matches!(rig.before("READY", &ready), Some(Verdict::Pass)));
+    state::ingest("READY", &ready);
+    assert!(!state::hide_profile_theme(0));
+    assert!(!state::hide_profile_theme(100));
+    assert!(state::hide_profile_theme(200));
+    state::ingest("READY", r#"{"user":{"id":"200"}}"#);
+    assert!(!state::hide_profile_theme(200));
+    assert!(state::hide_profile_theme(100));
+    rig.disable("NoProfileThemes");
+    assert!(!state::hide_profile_theme(100));
+    state::reset();
+}
+
+#[test]
 fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
     let mut rig = Rig::new();
 
@@ -12685,9 +12714,9 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
         panic!("expected combined Batch 4 READY rewrite");
     };
     let v: Value = serde_json::from_str(&out).unwrap();
-    // Self theme preserved, other user theme stripped
     assert_eq!(v["user"]["theme_colors"], json!([1, 2]));
-    assert!(v["users"][0].get("theme_colors").is_none());
+    assert_eq!(v["users"][0]["theme_colors"], json!([3, 4]));
+    assert_eq!(v["users"][0]["banner_color"], "#ff0000");
     assert_eq!(v["relationships"].as_array().unwrap().len(), 2);
     assert_eq!(v["guilds"][0]["emojis"], json!([{"id":"e1","name":"pepe"}]));
     // Hidden channel revealed + VAD deny cleared

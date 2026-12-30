@@ -23,6 +23,8 @@ use crate::utils::ops::{Mem, Op, Reg};
 pub(crate) mod leyline;
 #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub(crate) mod tabs;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod themes;
 
 static POPOUT_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static MODAL_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -919,6 +921,10 @@ fn light_profile(user: u64, guild: u64) -> bool {
         0 => return false,
         1 => return true,
         _ => {}
+    }
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if crate::api::state::hide_profile_theme(user) {
+        return crate::api::styles::host_light_mode();
     }
     type ProfileColors = HashMap<(u64, u64), (Instant, Option<bool>)>;
     static COLORS: LazyLock<Mutex<ProfileColors>> = LazyLock::new(Mutex::default);
@@ -1905,6 +1911,9 @@ pub fn install(image: &Image) -> String {
     #[cfg(windows)]
     if let Some(fields) = theme_fields(image, bodies.popout_any) {
         let _ = THEME_FIELDS.set(fields);
+        if let Err(err) = themes::install(image, bodies.card_user, fields) {
+            crate::log(&format!("NoProfileThemes: {err}"));
+        }
     }
     #[cfg(windows)]
     let activity = activity_call(image, bodies.popout_any);

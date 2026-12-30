@@ -160,7 +160,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | newPluginsManager | Reads Electron's saved setting pairs, skips the enabled switch and lists required cards last. Includes the sponsor link, immediate opt-out and restart tracking. Missing dependency-based locks and the Electron card grid. |
 | noBlockedMessages | Checks overrides for both the author and the user behind a bot reply or interaction. Reads cached and gateway reply references and clears deleted authors. Thread regrouping, keyword unread behavior and deep history remain open. |
 | noMosaic | Uses the same width limits for single attachments and stacked rows. The inlineVideo option is unused. |
-| noProfileThemes | Filters gateway themes and hides other users' theme colors in cached profile responses read by plugins. The native profile renderer still needs a patch. |
+| noProfileThemes | Windows x64 uses the native default palette for other users in profile popouts and modals. Other platforms still need the native palette hook. |
 | noReplyMention | Checks listed users and roles from member events, merged members, cached messages and reply targets. Role deletions clear cached memberships. The native reply bar still shows its own default, manual changes can be overridden and dmMentionToggle is unused |
 | noServerEmojis | Windows x64 filters autocomplete by Unicode, current server or all emoji before ranking. The current server uses cached channel and guild data. Gateway emoji lists stay intact. Other platforms and live suggestion checks remain open. |
 | noSystemBadge | only the macOS Dock badge is suppressed; Windows taskbar overlay and tray icon badge and Linux badge not handled |
