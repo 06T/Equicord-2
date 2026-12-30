@@ -9538,11 +9538,17 @@ fn fake_nitro_marks_local_media_and_preserves_unrelated_images() {
     assert_eq!(converted["sticker_items"][0]["id"], "789");
     assert_eq!(rig.message_accessory(plugin, 51, 53, converted), notice);
     assert!(rig.storage(plugin)["53"].is_null());
+    let late = json!({"id":"53","embeds":[{"type":"image","image":{"url":sticker}},other]});
+    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_UPDATE", &late.to_string()) else {
+        panic!("late sticker embed");
+    };
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), json!({"id":"53","embeds":[other]}));
     let edit = json!({"id":"53","channel_id":"51","content":"https://example.invalid/emojis/123.png"});
     assert!(matches!(
         rig.before("MESSAGE_UPDATE", &edit.to_string()),
         Some(Verdict::Pass)
     ));
+    assert!(matches!(rig.before("MESSAGE_UPDATE", &late.to_string()), Some(Verdict::Pass)));
     let pair = json!({"id":"54","content":format!("[wave]({url}) [again]({url})")});
     assert!(matches!(
         rig.before("MESSAGE_CREATE", &pair.to_string()),
@@ -9563,6 +9569,37 @@ fn fake_nitro_marks_local_media_and_preserves_unrelated_images() {
     );
     assert!(rendered["sticker_items"].is_null());
     settings_model::remove(key);
+}
+
+#[test]
+fn fake_nitro_uses_link_animation_and_only_converts_known_gif_attachments() {
+    let mut rig = Rig::new();
+    rig.builtin("FakeNitro");
+    rig.after(
+        "GUILD_CREATE",
+        r#"{"id":"7","emojis":[{"id":"1","name":"spin","animated":true}],"stickers":[{"id":"2","name":"Wave","format_type":4}]}"#,
+    );
+    let url = "https://cdn.discordapp.com/attachments/7/9/2.gif";
+    let other = json!({"content_type":"application/octet-stream","url":url});
+    let data = json!({
+        "id":"21","content":"https://cdn.discordapp.com/emojis/1.webp",
+        "attachments":[other,{"content_type":"image/gif","url":url}]
+    });
+    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", &data.to_string()) else {
+        panic!("missing GIF sticker");
+    };
+    let message: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(message["content"], "<:spin:1>");
+    assert_eq!(message["attachments"], json!([other]));
+    assert_eq!(message["sticker_items"], json!([{"id":"2","name":"Wave","format_type":2}]));
+    let link = r#"{"id":"22","content":"https://media.discordapp.net/stickers/2.gif"}"#;
+    let Some(Verdict::Replace(out)) = rig.before("MESSAGE_CREATE", link) else {
+        panic!("missing linked sticker");
+    };
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap()["sticker_items"][0]["format_type"], 1);
+    rig.after("GUILD_STICKERS_UPDATE", r#"{"guild_id":"7","stickers":[]}"#);
+    let attachment = json!({"id":"23","attachments":data["attachments"]});
+    assert!(matches!(rig.before("MESSAGE_CREATE", &attachment.to_string()), Some(Verdict::Pass)));
 }
 
 #[test]
