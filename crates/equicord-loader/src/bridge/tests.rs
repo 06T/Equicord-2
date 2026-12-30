@@ -1951,6 +1951,58 @@ fn better_image_editor_replaces_only_unpinned_crops_of_the_same_picture() {
 }
 
 #[test]
+fn better_image_editor_skips_bad_files_and_thumbnails_before_deduplication() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name BetterImageEditor\n"))
+        .unwrap();
+    settings_model::set("plugins.BetterImageEditor.enabled", true);
+    rig.load(
+        "BetterImageEditor",
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            files: {...equicord.files, async pickJson() {
+                const picture = {
+                    id:"source", name:"Photo", kind:"AVATAR", group:"original", sig:"one", added:5,
+                    file:"data:image/jpeg;base64,AQ==", thumb:"data:image/webp;base64,Ag=="
+                };
+                return JSON.stringify({format:"BetterImageEditor", version:2, pictures:[
+                    {...picture, name:"Bad file", file:"data:image/jpeg;base64,?"},
+                    {...picture, name:"Bad thumb", thumb:"data:image/webp;base64,%%%"},
+                    picture, {...picture, name:"Duplicate"},
+                    {...picture, id:"crop", name:"Crop", sig:"two", group:"cropped", from:"source"}
+                ]});
+            }},
+            dataStore: {...equicord.dataStore, createStore() {
+                return {
+                    async get() { return []; },
+                    async set(key, value) { equicord.storage.set(key, value); },
+                    async setMany(pairs) { equicord.storage.set(pairs[0][0], pairs[0][1]); }
+                };
+            }}
+        });
+        "#,
+        ]
+        .concat(),
+    );
+    rig.ui_action("BetterImageEditor", "transfer", "import", None);
+    rig.pump();
+    let state = rig.storage("BetterImageEditor");
+    let entries = state["index"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let original = entries.iter().find(|e| e["group"] == "original").unwrap();
+    assert_eq!(original["name"], "Photo");
+    let crop = entries.iter().find(|e| e["group"] == "cropped").unwrap();
+    assert_eq!(crop["from"], "one");
+    rig.disable("BetterImageEditor");
+}
+
+#[test]
 fn icon_viewer_previews_and_copies_the_selected_icon() {
     let mut rig = Rig::new();
     let (_, code) = BUILTIN
