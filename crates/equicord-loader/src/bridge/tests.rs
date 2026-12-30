@@ -16394,6 +16394,19 @@ fn ignore_activities_toggles_current_apps_and_keeps_the_restore_action() {
     assert!(!menu.to_string().contains("ignore:game:Custom Status"));
     rig.ui_action(plugin, "idsList", "ignore:game:Local Game", None);
     rig.ui_action(plugin, "idsList", "ignore:111", None);
+    let initial = json!({"op":2,"name":"IDENTIFY","d":{"presence":{"status":"idle","activities":[
+        {"type":0,"name":"Local Game"},
+        {"type":0,"name":"Puzzle","application_id":"111"},
+        {"type":0,"name":"Puzzle"},
+        {"type":2,"name":"Puzzle"}
+    ]}}});
+    let Some(Verdict::Replace(out)) = rig.before("equicord:out:IDENTIFY", &initial.to_string()) else {
+        panic!("missing initial presence filter")
+    };
+    assert_eq!(
+        serde_json::from_str::<Value>(&out).unwrap()["d"]["presence"],
+        json!({"status":"idle","activities":[{"type":0,"name":"Puzzle"},{"type":2,"name":"Puzzle"}]})
+    );
     assert_eq!(
         rig.storage(plugin)["visible"],
         json!([{"type":4,"name":"Custom Status"}, {"type":2,"name":"Local Game"},
