@@ -947,11 +947,10 @@ pub(crate) fn render_avatar(g: &Gpui, node: &Value) -> Div {
     let px = node["size"].as_f64().unwrap_or(36.0) as f32;
     let original = node["src"].as_str();
     let custom = crate::plugin_api::user_avatars::source(uid, original);
-    if let Some((asset, _)) = custom
+    if let Some(asset) = custom
         .as_deref()
         .or(original)
-        .filter(|url| url.starts_with("https://"))
-        .and_then(crate::plugin_api::notifications::loaded_image)
+        .and_then(crate::plugin_api::user_avatars::asset)
     {
         let avatar = g.style(g.rounded_image_with_radius(asset, px, px * 0.5), |style| {
             style.flex_shrink(0.0)

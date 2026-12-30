@@ -16687,11 +16687,13 @@ fn usrbg_loads_profile_banners_without_banners_everywhere_and_prefers_nitro() {
 
 #[test]
 fn user_pfp_prefers_local_avatars_and_respects_nitro_and_server_settings() {
-    use crate::plugin_api::extensions::visible_for_slot;
-    use crate::plugin_api::message_accessories::{DECORATION, resolve_nodes};
     use crate::plugin_api::profile_sections::test_sections;
+    use crate::plugin_api::user_avatars::{asset, set, source};
     let mut rig = Rig::new();
+    crate::api::state::reset();
+    plugins::natives::register("setUserAvatars", set);
     let key = "plugins.UserPFP.overrideServerAvatars";
+    settings_model::set("plugins.UserPFP.preferNitro", true);
     settings_model::set("plugins.UserPFP.enabled", true);
     settings_model::put(key, json!(false));
     let (_, code) = BUILTIN
@@ -16714,31 +16716,35 @@ fn user_pfp_prefers_local_avatars_and_respects_nitro_and_server_settings() {
         ]
         .concat(),
     );
-    let render = |id| resolve_nodes(DECORATION, 721, id, visible_for_slot(DECORATION));
-    for (id, user, avatar, member) in [
-        (722, "200", None, None),
-        (723, "201000000000000000", None, None),
-        (724, "202", None, None),
-        (725, "200", Some("a_nitro"), None),
-        (726, "201000000000000000", None, Some("server")),
-    ] {
-        crate::api::state::ingest("MESSAGE_CREATE", &json!({"id":id.to_string(),"channel_id":"721","author":{"id":user,"avatar":avatar},"member":{"avatar":member}}).to_string());
-        render(id);
-    }
     test_sections(201000000000000000, false);
     rig.pump();
-    assert_eq!(render(722)[0].meta["node"]["src"], "https://example.org/local.png");
-    assert_eq!(
-        render(723)[0].meta["node"]["src"],
-        "https://raw.githubusercontent.com/UserPFP/img/main/201.gif"
+    assert_eq!(source(200, None).as_deref(), Some("https://example.org/local.png"));
+    let remote = "https://raw.githubusercontent.com/UserPFP/img/main/201.gif";
+    assert_eq!(source(201000000000000000, None).as_deref(), Some(remote));
+    assert_eq!(test_sections(201000000000000000, false)[0].2["src"], remote);
+    assert!(source(202, None).is_none());
+    assert!(source(200, Some("https://cdn.discordapp.com/avatars/200/a_hash.gif")).is_none());
+    assert!(
+        source(
+            200,
+            Some("https://cdn.discordapp.com/guilds/1/users/200/avatars/hash.png")
+        )
+        .is_none()
     );
-    assert_eq!(
-        test_sections(201000000000000000, false)[0].2["src"],
-        render(723)[0].meta["node"]["src"]
-    );
-    for id in 724..=726 {
-        assert!(render(id).is_empty());
+    for (format, mime) in [(image::ImageFormat::Png, "png"), (image::ImageFormat::Jpeg, "jpeg")] {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut bytes, format)
+            .unwrap();
+        let data = crate::bridge::b64_encode(bytes.get_ref());
+        set(&json!([{"200":format!("data:image/{mime};base64,{data}"),"201":"data:image/png;base64,AAAA"}])).unwrap();
+        let path = source(200, None).unwrap();
+        assert!(path.starts_with("equicord/userpfp/"));
+        assert_eq!(asset(&path), Some(path.as_str()));
+        assert!(source(201, None).is_none());
     }
+    rig.disable("UserPFP");
+    assert!(source(200, None).is_none());
     settings_model::remove(key);
     crate::api::state::reset();
 }
