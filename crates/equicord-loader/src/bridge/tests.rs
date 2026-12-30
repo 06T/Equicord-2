@@ -6012,10 +6012,14 @@ fn toast_notifications_read_both_guild_settings_formats() {
         ("a", json!([{"guild_id":"a","message_notifications":0}])),
         ("b", json!({"entries":[{"guild_id":"b","message_notifications":0}]})),
     ] {
-        rig.after(
-            "READY",
-            &json!({"user":{"id":"848339671629299742"},"user_guild_settings":settings}).to_string(),
-        );
+        let ready = json!({
+            "user":{"id":"848339671629299742"},
+            "guilds":[{"id":guild,"channels":[{"id":guild,"type":0}]}],
+            "user_guild_settings":settings
+        })
+        .to_string();
+        crate::api::state::ingest("READY", &ready);
+        rig.after("READY", &ready);
         rig.after(
             "MESSAGE_CREATE",
             &json!({"guild_id":guild,"channel_id":guild,"author":{"id":"1","username":"nobody"},"content":guild})
@@ -6027,6 +6031,112 @@ fn toast_notifications_read_both_guild_settings_formats() {
         card::drain().into_iter().map(|card| card.body).collect::<Vec<_>>(),
         ["a", "b"]
     );
+}
+
+#[test]
+fn toast_notifications_use_current_channels_and_only_literal_mentions() {
+    use crate::api::state;
+    use crate::plugin_api::notifications::{CARDS, card};
+    use std::sync::atomic::Ordering;
+
+    let mut rig = Rig::new();
+    let ready = json!({
+        "user":{"id":"100"},
+        "guilds":[{"id":"10","channels":[{"id":"11","type":0,"parent_id":"12"}],
+            "threads":[{"id":"13","type":11,"name":"topic"}]}],
+        "user_guild_settings":[
+            {"guild_id":"10","message_notifications":0,"channel_overrides":{
+                "12":{"muted":true},"13":{"message_notifications":1}
+            }},
+            {"guild_id":null,"channel_overrides":{"14":{"muted":true}}}
+        ]
+    })
+    .to_string();
+    state::ingest("READY", &ready);
+    rig.builtin("ToastNotifications");
+    CARDS.store(true, Ordering::Relaxed);
+    state::ingest("CHANNEL_UPDATE", r#"{"id":"11","name":"renamed"}"#);
+    state::ingest(
+        "READY_SUPPLEMENTAL",
+        r#"{"lazy_private_channels":[{"id":"14","type":1}]}"#,
+    );
+    let message = |channel: &str, content: &str| {
+        json!({
+            "channel_id":channel,"author":{"id":"200","username":"alice"},
+            "content":content,"mentions":[{"id":"100","username":"me"}]
+        })
+        .to_string()
+    };
+    for (channel, content) in [
+        ("15", "unknown"),
+        ("11", "muted category"),
+        ("14", "muted DM"),
+        ("13", "reply"),
+        ("13", "<@!100>"),
+        ("13", "<@100>"),
+    ] {
+        rig.after("MESSAGE_CREATE", &message(channel, content));
+    }
+    state::ingest("CHANNEL_UPDATE", r#"{"id":"11","parent_id":null}"#);
+    rig.after("MESSAGE_CREATE", &message("11", "moved"));
+    rig.after(
+        "USER_GUILD_SETTINGS_UPDATE",
+        r#"{"guild_id":null,"channel_overrides":[]}"#,
+    );
+    rig.after("MESSAGE_CREATE", &message("14", "unmuted"));
+    CARDS.store(false, Ordering::Relaxed);
+    assert_eq!(
+        card::drain().into_iter().map(|c| (c.title, c.body)).collect::<Vec<_>>(),
+        [
+            ("#topic".to_owned(), "alice: @me".to_owned()),
+            ("#renamed".to_owned(), "alice: moved".to_owned()),
+            ("alice".to_owned(), "unmuted".to_owned()),
+        ]
+    );
+    state::reset();
+}
+
+#[test]
+fn toast_clicks_ignore_deleted_channels_and_account_switches() {
+    use crate::api::state;
+    use crate::plugin_api::notifications::{CARDS, card};
+    use std::sync::atomic::Ordering;
+
+    let mut rig = Rig::new();
+    static JUMPS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+    plugins::natives::register("openChannel", |args| {
+        JUMPS.lock().unwrap().push(args.clone());
+        Ok(json!(true))
+    });
+    let mut ready = json!({
+        "user":{"id":"100"},
+        "guilds":[{"id":"10","channels":[{"id":"11","type":0},{"id":"12","type":0}]}],
+        "user_guild_settings":[{"guild_id":"10","message_notifications":0}]
+    });
+    state::ingest("READY", &ready.to_string());
+    rig.builtin("ToastNotifications");
+    CARDS.store(true, Ordering::Relaxed);
+    for channel in ["11", "12", "12"] {
+        rig.after(
+            "MESSAGE_CREATE",
+            &json!({
+                "channel_id":channel,"guild_id":"10","author":{"id":"200","username":"alice"},"content":"hi"
+            })
+            .to_string(),
+        );
+    }
+    CARDS.store(false, Ordering::Relaxed);
+    let cards = card::drain();
+    assert_eq!(cards.len(), 3);
+    state::ingest("CHANNEL_DELETE", r#"{"id":"11","guild_id":"10"}"#);
+    for notification in &cards[..2] {
+        rig.after(card::CLICK_EVENT, &json!({"id":notification.id}).to_string());
+    }
+    ready["user"]["id"] = json!("300");
+    state::ingest("READY", &ready.to_string());
+    rig.after(card::CLICK_EVENT, &json!({"id":cards[2].id}).to_string());
+    assert_eq!(*JUMPS.lock().unwrap(), [json!(["12", "10"])]);
+    state::reset();
 }
 
 #[test]
@@ -6082,16 +6192,14 @@ fn partial_guild_updates_keep_mutes_and_notification_levels() {
         let mut rig = Rig::new();
         rig.builtin(plugin);
         CARDS.store(true, Ordering::Relaxed);
-        rig.after(
-            "READY",
-            &json!({
-                "user":{"id":"848339671629299742"},
-                "guilds":[{"id":"10","channels":[{"id":"11","type":0},{"id":"12","type":0}]}],
-                "user_guild_settings":[{"guild_id":"10","muted":true,"message_notifications":0,
-                    "channel_overrides":[{"channel_id":"12","muted":true}]}]
-            })
-            .to_string(),
-        );
+        let ready = json!({
+            "user":{"id":"848339671629299742"},
+            "guilds":[{"id":"10","channels":[{"id":"11","type":0},{"id":"12","type":0}]}],
+            "user_guild_settings":[{"guild_id":"10","muted":true,"message_notifications":0,
+                "channel_overrides":[{"channel_id":"12","muted":true}]}]
+        }).to_string();
+        crate::api::state::ingest("READY", &ready);
+        rig.after("READY", &ready);
         for (update, content) in [
             (json!({"guild_id":"10","flags":32}), "muted"),
             (json!({"guild_id":"10","muted":false}), "unmuted"),
@@ -6298,10 +6406,9 @@ fn ping_notifications_bypass_status_and_toast_notifications_route_toasts() {
     // ToastNotifications (DM + example button)
     crate::plugin_api::notifications::CARDS.store(true, std::sync::atomic::Ordering::Relaxed);
     rig.builtin("ToastNotifications");
-    rig.after(
-        "READY",
-        r#"{"user":{"id":"100"},"private_channels":[{"id":"dm2","type":1}]}"#,
-    );
+    let ready = r#"{"user":{"id":"100"},"private_channels":[{"id":"dm2","type":1}]}"#;
+    crate::api::state::ingest("READY", ready);
+    rig.after("READY", ready);
     rig.after(
         "MESSAGE_CREATE",
         r#"{"id":"m4","channel_id":"dm2","author":{"id":"300","username":"bob"},"content":"hello"}"#,
@@ -6335,7 +6442,9 @@ fn desktop_message_notifications_fall_back_to_cards_and_skip_muted_dms() {
     settings_model::set("plugins.ToastNotifications.useDesktopSettings", true);
     settings_model::put("notifications.useNative", json!("always"));
     rig.builtin("ToastNotifications");
-    rig.after("READY", r#"{"user":{"id":"848339671629299742"}}"#);
+    let ready = r#"{"user":{"id":"848339671629299742"},"private_channels":[{"id":"dm","type":1}]}"#;
+    crate::api::state::ingest("READY", ready);
+    rig.after("READY", ready);
     CARDS.store(true, Ordering::Relaxed);
     let message = r#"{"channel_id":"dm","author":{"id":"1","username":"nobody"},"content":"hello"}"#;
     rig.after("MESSAGE_CREATE", message);

@@ -678,7 +678,7 @@ fn ready_self_member(ready: &Value, guild_index: usize, me_id: &str) -> Option<V
 fn record_guild_settings(state: &mut ClientState, settings: &Value) {
     let id = match &settings["guild_id"] {
         Value::String(id) => id.as_str(),
-        Value::Null if settings["channel_overrides"].is_array() => "@me",
+        Value::Null if settings["channel_overrides"].is_array() || settings["channel_overrides"].is_object() => "@me",
         _ => return,
     };
     if let Some(previous) = state.guild_settings.get_mut(id)
@@ -1023,6 +1023,11 @@ pub fn ingest(event: &str, data_json: &str) {
         "READY_SUPPLEMENTAL" => {
             for channel in data["lazy_private_channels"].as_array().into_iter().flatten() {
                 state.read_states.channel(channel, None);
+                if let Some(id) = channel["id"].as_str()
+                    && !state.channels.contains_key(id)
+                {
+                    cache_channel(state, id, channel, None);
+                }
             }
             if let Some(mp) = data.get("merged_presences") {
                 if let Some(friends) = mp.get("friends").and_then(Value::as_array) {
@@ -1193,12 +1198,15 @@ pub fn ingest(event: &str, data_json: &str) {
         }
         "CHANNEL_CREATE" | "CHANNEL_UPDATE" | "THREAD_CREATE" | "THREAD_UPDATE" => {
             let mut data = data;
-            if event == "THREAD_UPDATE"
+            if matches!(event, "CHANNEL_UPDATE" | "THREAD_UPDATE")
                 && let Some((_, raw)) = data["id"].as_str().and_then(|id| state.channels.get(id))
                 && let Ok(cached) = serde_json::from_str::<Map<String, Value>>(raw)
                 && let Some(fields) = data.as_object_mut()
             {
                 for (key, value) in cached {
+                    if key == "recipients" && fields.contains_key("recipient_ids") {
+                        continue;
+                    }
                     if key == "thread_metadata"
                         && let Some(metadata) = fields.get_mut(&key).and_then(Value::as_object_mut)
                         && let Some(previous) = value.as_object()
