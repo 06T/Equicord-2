@@ -17686,6 +17686,18 @@ fn batch6_message_mutator_and_decoder_plugins() {
         );
     }
     assert!(matches!(rig.before("MESSAGE_CREATE", hidden), Some(Verdict::Drop)));
+    assert!(crate::api::state::message_override(50).unwrap().hidden);
+    assert_eq!(crate::api::state::query("message", "10", "50")["content"], "bye");
+    let edit = r#"{"id":"50","channel_id":"10","content":"edited while hidden"}"#;
+    assert!(!matches!(rig.before("MESSAGE_UPDATE", edit), Some(Verdict::Drop)));
+    crate::api::state::ingest("MESSAGE_UPDATE", edit);
+    crate::api::state::patch_message("10", "50", &json!({"__equicordHidden":false}));
+    rig.after("equicord:messages-loaded", r#"{"channelId":"10"}"#);
+    rig.pump();
+    assert!(crate::api::state::message_override(50).unwrap().hidden);
+    rig.disable("HideMessages");
+    assert!(!crate::api::state::message_override(50).is_some_and(|row| row.hidden));
+    assert_eq!(crate::api::state::query("message", "10", "50")["content"], "edited while hidden");
     let Some(Verdict::Replace(stripped)) = rig.before("MESSAGE_CREATE", media) else {
         panic!("HideMedia should strip attachments/embeds");
     };
