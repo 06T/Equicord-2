@@ -26631,10 +26631,15 @@ fn clip_upload_retries_after_an_invalid_slot_and_sends_the_reserved_attachment()
             r#"
     })((store=>{
         let attempt = 0;
+        let picks = 0;
         const notices = [];
         return {...equicord,
             stores:{...equicord.stores,activeChannelId:()=>"44",me:()=>({id:"10"}),channel:()=>({type:1})},
-            files:{...equicord.files,pickFiles:async()=>[{name:"test.m4v",bytes:new Uint8Array([1,2,3])}]},
+            files:{...equicord.files,pickFiles:async()=>{
+                store.set("picked",true);
+                if (++picks === 2) return null;
+                return [{name:"test.m4v",bytes:new Uint8Array([1,2,3])}];
+            }},
             native:{...equicord.native,showToast(text){notices.push(text);store.set("notices",notices)}},
             RestAPI:{async post({url,body}){
                 if(url==="/channels/44/attachments"){
@@ -26648,14 +26653,26 @@ fn clip_upload_retries_after_an_invalid_slot_and_sends_the_reserved_attachment()
                 return {ok:true};
             }},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(options){
+                store.set("initial",[!!store.get("picked"),options.footer.find(x=>x.action==="upload").disabled,
+                    options.body.children.find(x=>x.action==="metadata")?.value]);
                 Promise.resolve().then(async()=>{
+                    await options.onAction("upload");
+                    await options.onAction("select");
+                    await options.onAction("select");
+                    await options.onAction("Created at","invalid");
+                    store.set("invalid",store.get("disabled"));
+                    await options.onAction("Created at","2025-02-03T04:05:06Z");
+                    store.set("valid",!store.get("disabled"));
                     await options.onAction("Message","Replay");
                     await options.onAction("Spoiler");
                     await options.onAction("Application ID","11111111111111111");
                     await options.onAction("upload");
                     await options.onAction("upload");
                 });
-                return {update(){},close(){store.set("closed",true)}};
+                return {update({body,footer}){
+                    if(footer) store.set("disabled",footer.find(x=>x.action==="upload").disabled);
+                    if(body) store.set("title",body.children.find(x=>x.id==="Title")?.value);
+                },close(){store.set("closed",true)}};
             }}}
         };
     })(equicord.storage),async(url,{method,headers,body})=>{
@@ -26678,6 +26695,11 @@ fn clip_upload_retries_after_an_invalid_slot_and_sends_the_reserved_attachment()
     );
     rig.pump();
     let data = rig.storage(plugin);
+    assert_eq!(data["initial"], json!([false, true, false]), "{data}");
+    assert_eq!(data["invalid"], true);
+    assert_eq!(data["valid"], true);
+    assert_eq!(data["title"], "test");
+    assert_eq!(data["disabled"], true);
     assert_eq!(
         data["transfer"],
         json!(["https://upload.invalid/fixture", "PUT", "video/mp4", 1, 2, 3]),
@@ -26698,6 +26720,9 @@ fn clip_upload_retries_after_an_invalid_slot_and_sends_the_reserved_attachment()
     let attachment = &sent["attachments"][0];
     assert_eq!(attachment["is_spoiler"], true);
     assert_eq!(attachment["uploaded_filename"], "stored.m4v");
+    assert_eq!(attachment["filename"], "test.m4v");
+    assert_eq!(attachment["title"], "test");
+    assert_eq!(attachment["clip_created_at"], "2025-02-03T04:05:06.000Z");
     assert_eq!(attachment["application_id"], "11111111111111111");
     rig.disable(plugin);
 }
@@ -26724,14 +26749,22 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
             let count = 0;
             Promise.resolve().then(async()=>{
                 await options.onAction("Application ID","44444444444444444");
+                await options.onAction("select");
                 await options.onAction("metadata");
+                await options.onAction("select");
                 await options.onAction("Participant IDs","55555555555555555");
                 await options.onAction("Title","My replay");
                 await options.onAction("Created at","2025-02-03T04:05:06Z");
-                await options.onAction("metadata");
+                await options.onAction("File name","edited.mp4");
+                await options.onAction("select");
+                const pending = options.onAction("select");
+                await options.onAction("cancel");
+                await pending;
+                store.set("updates",count);
             });
-            return {update:({body})=>store.set("fields"+count++,
-                Object.fromEntries(body.children.filter(x=>x.type==="input").map(x=>[x.id,x.value])))};
+            return {close(){store.set("closed",true)},update:({body})=>{
+                if(body) store.set("fields"+count++,Object.fromEntries(body.children.filter(x=>x.type==="input").map(x=>[x.id,x.value])));
+            }};
         }}}
     }))(equicord.storage));
     "#].concat());
@@ -26747,16 +26780,20 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
     );
     rig.pump();
     let data = rig.storage(plugin);
-    assert_eq!(data["fields0"]["Title"], "Game", "{data}");
-    assert_eq!(data["fields0"]["Created at"], "2024-01-01T00:00:00.000Z");
-    assert_eq!(data["fields1"]["Title"], "My replay");
-    assert_eq!(data["fields1"]["Created at"], "2025-02-03T04:05:06Z");
-    assert_eq!(data["fields0"]["Application ID"], "44444444444444444");
+    assert_eq!(data["fields0"]["Title"], "test", "{data}");
+    assert_eq!(data["fields0"]["Participant IDs"], "");
+    assert_eq!(data["fields2"]["Title"], "Game");
+    assert_eq!(data["fields2"]["Created at"], data["fields0"]["Created at"]);
+    assert_eq!(data["fields3"]["Created at"], "2025-02-03T04:05:06Z");
+    assert_eq!(data["fields2"]["Application ID"], "44444444444444444");
     assert_eq!(
-        data["fields0"]["Participant IDs"],
+        data["fields2"]["Participant IDs"],
         "22222222222222222, 33333333333333333"
     );
-    assert_eq!(data["fields1"]["Participant IDs"], "55555555555555555");
+    assert_eq!(data["fields3"]["Participant IDs"], "55555555555555555");
+    assert_eq!(data["fields3"]["File name"], "edited.mp4");
+    assert_eq!(data["closed"], true);
+    assert_eq!(data["updates"], 4);
     rig.disable(plugin);
 }
 
