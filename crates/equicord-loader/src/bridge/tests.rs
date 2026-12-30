@@ -9651,8 +9651,7 @@ fn voice_message_transcriber_shows_full_cached_history_and_clears_it() {
 
 #[test]
 fn background_voice_player_seeks_changes_speed_and_releases_the_player() {
-    use crate::plugin_api::extensions::{all_entries, visible_for_slot};
-    use crate::plugin_api::message_accessories::{POPOVER, resolve_nodes};
+    use crate::plugin_api::extensions::all_entries;
     let mut rig = Rig::new();
     crate::api::state::reset();
     let plugin = "VoiceMessagesInBackground";
@@ -9667,7 +9666,8 @@ fn background_voice_player_seeks_changes_speed_and_releases_the_player() {
             "((equicord)=>{\n",
             code,
             r#"
-        })({...equicord, native:{...equicord.native,showToast:()=>{}},audio:{...equicord.audio,createAudioPlayer:()=>({
+        })({...equicord, native:{...equicord.native,openChannel:id=>equicord.storage.set("origin",id)},audio:{...equicord.audio,createAudioPlayer:(src,opts)=>({
+            mute(){equicord.storage.set("muted",true)},unmute(){equicord.storage.set("muted",false)},
             play(){equicord.storage.set("paused",false)},pause(){equicord.storage.set("paused",true)},
             duration:Promise.resolve(15),time:Promise.resolve(3),
             seek(time){equicord.storage.set("position",time)},
@@ -9678,34 +9678,45 @@ fn background_voice_player_seeks_changes_speed_and_releases_the_player() {
         ]
         .concat(),
     );
-    let channel = 234567890123456789;
-    let id = 123456789012345678;
+    let channel = 234567890123456789u64;
+    let id = 123456789012345678u64;
     let message = json!({"channel_id":channel.to_string(),"id":id.to_string(),"flags":8192,"author":{"id":"100"},"attachments":[{"url":"https://example.org/test.ogg","duration_secs":10}]});
     crate::api::state::ingest("MESSAGE_CREATE", &message.to_string());
-    resolve_nodes(POPOVER, channel, id, visible_for_slot(POPOVER));
+    let playback = json!({"channelId":channel.to_string(),"messageId":id.to_string(),"playing":true,"position":3.5});
+    rig.after("equicord:voice-playback", &playback.to_string());
     rig.pump();
-    rig.click(
-        "message_popover",
-        plugin,
-        plugin,
-        json!({"channelId":channel.to_string(),"messageId":id.to_string()}),
-    );
+    assert_eq!(rig.storage(plugin)["muted"], true);
+    assert_eq!(rig.storage(plugin)["position"], 3.5);
     let panel = || {
         all_entries()
             .into_iter()
-            .find(|e| e.owner == plugin && e.slot == "header_bar")
-            .map(|e| e.meta["popout"].clone())
+            .find(|e| e.owner == plugin && e.slot == "header_bar" && e.meta["visible"] == true)
+            .map(|e| e.meta["node"].clone())
     };
+    assert!(panel().is_none());
+    rig.after("equicord:channel-select", r#"{"channelId":"1"}"#);
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["muted"], false);
+    assert_eq!(rig.storage(plugin)["paused"], false);
     let node = panel().unwrap();
     assert_valid_ui_node(&node, plugin);
-    assert_eq!(node["children"][2]["markers"], json!([0, 15]));
-    rig.click("header_bar", plugin, plugin, json!({"action":"toggle"}));
+    assert_eq!(node["children"][4]["children"][0]["markers"], json!([0, 15]));
+    let click = |rig: &mut Rig, action: &str, value: &str| {
+        rig.after(
+            "equicord:extension-action",
+            &json!({"slot":"header_bar","owner":plugin,"id":plugin,"action":action,"value":value}).to_string(),
+        );
+        rig.pump();
+    };
+    click(&mut rig, "origin", "");
+    assert_eq!(rig.storage(plugin)["origin"], channel.to_string());
+    click(&mut rig, "toggle", "");
     assert_eq!(rig.storage(plugin)["paused"], true);
-    rig.click("header_bar", plugin, plugin, json!({"action":"seek","value":"9.5"}));
+    click(&mut rig, "seek", "9.5");
     assert_eq!(rig.storage(plugin)["position"], 9.5);
-    rig.click("header_bar", plugin, plugin, json!({"action":"speed"}));
+    click(&mut rig, "speed", "");
     assert_eq!(rig.storage(plugin)["speed"], 1.25);
-    rig.click("header_bar", plugin, plugin, json!({"action":"stop"}));
+    click(&mut rig, "stop", "");
     assert!(panel().is_none());
     assert_eq!(rig.storage(plugin)["deleted"], true);
     crate::api::state::reset();
