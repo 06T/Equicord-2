@@ -323,6 +323,9 @@ mod brand;
 #[cfg(windows)]
 mod branding;
 
+#[cfg(windows)]
+mod resign;
+
 #[cfg(target_os = "linux")]
 mod desktop;
 
@@ -370,7 +373,16 @@ fn main() {
                 } else {
                     None
                 };
-                install(&app, &loader.with_file_name("equicord.dll"), brand.as_ref()).map(Some)
+                let outcome = install(&app, &loader.with_file_name("equicord.dll"), brand.as_ref())?;
+                if matches!(
+                    ask("enable global keybinds? This installs a self-signed Discord Inc. certificate in the machine Trusted Root store (needs an administrator prompt) and re-signs Discord so its elevated helper accepts the patched app. [y/N]")
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "y" | "yes"
+                ) {
+                    resign::install(&app, &phoenix_exe(&app)?).map_err(SetupError::Resign)?;
+                }
+                Ok(Some(outcome))
             }),
             "installed. Launch Equicord normally.",
         ),
@@ -401,6 +413,7 @@ enum SetupError {
     ExeWrite(std::path::PathBuf, std::io::Error),
     Write(&'static str, std::io::Error),
     Brand(String),
+    Resign(resign::ResignError),
 }
 
 #[cfg(windows)]
@@ -427,6 +440,7 @@ impl std::fmt::Display for SetupError {
             SetupError::ExeWrite(exe, err) => write!(f, "could not write {}: {err}", exe.display()),
             SetupError::Write(what, err) => write!(f, "could not write {what}: {err}"),
             SetupError::Brand(err) => write!(f, "{err}. Nothing was changed"),
+            SetupError::Resign(err) => write!(f, "{err}"),
         }
     }
 }
@@ -629,6 +643,9 @@ fn uninstall(app: &std::path::Path) -> Result<Option<Uninstalled>, SetupError> {
     let mut patching = open_for_patching(&exe)?;
     branding::uninstall(app, &mut patching).map_err(|err| SetupError::Write("Equicord branding backup", err))?;
     remove_if_present(&app.join("version.dll"), "version.dll")?;
+    if let Some(undone) = resign::uninstall(app, &exe, &mut patching).map_err(SetupError::Resign)? {
+        println!("equicord-inject: {undone}");
+    }
     let outcome = if let Some(saved) = saved {
         match load_config::load_flags(&exe) {
             Some(now) if saved.was_patched_into(&now) => {
