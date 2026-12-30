@@ -394,9 +394,8 @@ fn folder_tile(
             drag.is_some_and(|(_, to)| to == index),
         )
     };
-    g.attach_right_click_owned(item, &index.to_string(), |key, _| {
-        GESTURE.with_borrow_mut(|state| state.menu = key.parse().ok());
-        super::expression_picker::refresh_folders();
+    g.attach_right_click_owned(item, &format!("manage-{action}"), |id, _| {
+        super::expression_picker::collection_action(id);
     })
 }
 

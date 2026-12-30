@@ -19636,9 +19636,14 @@ fn gif_collections_picker_browses_and_ignores_stale_tile_clicks() {
                 stores: { ...equicord.stores, channel: id => ({ id, type: 1 }), activeChannelId: () => "11" },
                 dataStore: {
                     ...equicord.dataStore,
-                    async get() { return [{name:"gc:Test",gifs:["https://example.org/test.gif"]}]; },
+                    async get() { return [{name:"gc:Test",gifs:["https://example.org/test.gif"]},{name:"gc:Z",gifs:[]}]; },
                     async set(key, data) { equicord.storage.set("saved", data); }
                 },
+                native: {...equicord.native, copyToClipboard(url) { equicord.storage.set("copied", url); return true; }},
+                ui: {...equicord.ui, modals: {...equicord.ui.modals, open(opts) {
+                    equicord.storage.set("info", opts.body.children.map(row => row.children?.map(cell => cell.text) ?? row));
+                    return {native:true,close:opts.onClose};
+                }}},
                 RestAPI: { async post(req) { equicord.storage.set("sent", req); return { ok: true }; } }
             });
             "#,
@@ -19656,7 +19661,8 @@ fn gif_collections_picker_browses_and_ignores_stale_tile_clicks() {
         rig.after(
             "equicord:extension-action",
             &json!({
-                "slot": "expression_picker", "id": "gif-collections", "owner": NAME, "action": action, "channelId": "11"
+                "slot": "expression_picker", "id": "gif-collections", "owner": NAME, "action": action, "channelId": "11",
+                "pointer":{"clientX":41,"clientY":77}
             })
             .to_string(),
         );
@@ -19664,11 +19670,33 @@ fn gif_collections_picker_browses_and_ignores_stale_tile_clicks() {
     };
     let home = picker().unwrap().meta;
     assert_eq!(home["items"][0]["label"], "Test");
+    let choose = |rig: &mut Rig, item: &str| {
+        let entry = visible_for_slot("window_menu").pop().unwrap();
+        assert_eq!(entry.meta["x"], 41);
+        assert_eq!(entry.meta["y"], 77);
+        assert!(entry.meta["menu"].as_array().unwrap().iter().any(|row| row["id"] == item));
+        let event = json!({"slot":"window_menu","owner":NAME,"id":entry.id,"item":item});
+        rig.after("equicord:extension-menu", &event.to_string());
+        rig.pump();
+    };
+    click(&mut rig, &format!("manage-{}", home["categories"][0]["action"].as_str().unwrap()));
+    choose(&mut rig, "collection-information");
+    assert_eq!(rig.storage(NAME)["info"][0], json!(["Name", "Test"]));
+    assert_eq!(rig.storage(NAME)["info"][2], json!(["Created At", "Unknown"]));
     click(&mut rig, home["categories"][0]["action"].as_str().unwrap());
     let folder = picker().unwrap().meta;
     assert_eq!(folder["heading"], "Test");
     assert_eq!(folder["items"][0]["src"], "https://example.org/test.gif");
     let id = folder["items"][0]["id"].as_str().unwrap();
+    click(&mut rig, &format!("manage:{id}"));
+    choose(&mut rig, "gif-information");
+    assert_eq!(rig.storage(NAME)["info"][0], json!(["Added At", "Unknown"]));
+    assert_eq!(rig.storage(NAME)["info"][1], json!(["Width", "256"]));
+    choose(&mut rig, "copy-url");
+    assert_eq!(rig.storage(NAME)["copied"], "https://example.org/test.gif");
+    choose(&mut rig, "move-to-collection");
+    assert_eq!(rig.storage(NAME)["info"][1]["label"], "Z");
+    assert_eq!(rig.storage(NAME)["info"][1]["action"], "move:0");
     click(&mut rig, "back");
     click(&mut rig, &format!("pick:{id}"));
     assert!(rig.storage(NAME)["sent"].is_null());
