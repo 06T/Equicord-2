@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::{better_plus_reacts, locate::caller_functions};
 use crate::api::{datastore, settings_model, state};
-use crate::plugin_api::extensions;
+use crate::plugin_api::{extensions, frecency};
 use crate::utils::arguments;
 use crate::utils::flow::{self, Holder, Value};
 use crate::utils::hook::Hook;
@@ -31,6 +31,30 @@ struct Results {
     capacity: usize,
     entries: *mut Entry,
     len: usize,
+}
+
+impl Results {
+    unsafe fn items(&mut self) -> Option<&mut [Entry]> {
+        if self.len == 0
+            || self.len > self.capacity
+            || self.len > 65536
+            || self.entries.is_null()
+            || !self.entries.is_aligned()
+        {
+            return None;
+        }
+        // SAFETY: Phoenix passes the exclusive initialized prefix of the emoji Vec to its sorter.
+        Some(unsafe { std::slice::from_raw_parts_mut(self.entries, self.len) })
+    }
+
+    unsafe fn truncate(&mut self, kept: usize, release: unsafe extern "C-unwind" fn(*mut Entry, usize)) {
+        if kept < self.len {
+            let removed = self.len - kept;
+            self.len = kept;
+            // SAFETY: the native truncation helper drops only the removed tail and leaves capacity alone.
+            unsafe { release(self.entries.add(kept), removed) };
+        }
+    }
 }
 
 #[derive(Default)]
@@ -97,16 +121,10 @@ unsafe fn filter(
     unicode: impl Fn(usize) -> Option<(&'static str, &'static str)>,
     release: unsafe extern "C-unwind" fn(*mut Entry, usize),
 ) {
-    if results.len == 0
-        || results.len > results.capacity
-        || results.len > 65536
-        || results.entries.is_null()
-        || !results.entries.is_aligned()
-    {
+    // SAFETY: the matched sorter owns this vector and its initialized entries.
+    let Some(entries) = (unsafe { results.items() }) else {
         return;
-    }
-    // SAFETY: Phoenix passes the exclusive initialized prefix of the emoji Vec to its sorter.
-    let entries = unsafe { std::slice::from_raw_parts_mut(results.entries, results.len) };
+    };
     let mut kept = 0;
     for index in 0..entries.len() {
         let entry = &entries[index];
@@ -122,10 +140,36 @@ unsafe fn filter(
             kept += 1;
         }
     }
-    if kept < entries.len() {
-        results.len = kept;
-        // SAFETY: the native truncation helper drops only the removed tail and leaves capacity alone.
-        unsafe { release(entries[kept..].as_mut_ptr(), entries.len() - kept) };
+    // SAFETY: only rejected entries remain after the kept prefix.
+    unsafe { results.truncate(kept, release) };
+}
+
+unsafe fn favorites_first(
+    results: &mut Results,
+    limit: usize,
+    favorites: &[String],
+    unicode: impl Fn(usize) -> Option<(&'static str, &'static str)>,
+    release: unsafe extern "C-unwind" fn(*mut Entry, usize),
+) {
+    // SAFETY: the native sorter returned the same initialized vector in ranked order.
+    let Some(entries) = (unsafe { results.items() }) else {
+        return;
+    };
+    let ids: BTreeSet<usize> = favorites.iter().filter_map(|item| item.parse().ok()).collect();
+    let names: BTreeSet<_> = favorites.iter().map(String::as_str).collect();
+    entries.sort_by_cached_key(|entry| {
+        // SAFETY: the emoji mapper reads these fields for the corresponding variant.
+        let favorite = match entry.kind {
+            2 => unicode(unsafe { entry.data[0].assume_init() })
+                .is_some_and(|(emoji, name)| names.contains(emoji) || names.contains(name)),
+            0 | 1 => ids.contains(&unsafe { entry.data[3].assume_init() }),
+            _ => false,
+        };
+        !favorite
+    });
+    if limit != 0 {
+        // SAFETY: sorting moves whole entries, leaving the discarded tail initialized.
+        unsafe { results.truncate(limit, release) };
     }
 }
 
@@ -134,11 +178,26 @@ unsafe extern "C-unwind" fn sort(results: *mut Results, limit: usize) {
     let original: unsafe extern "C-unwind" fn(*mut Results, usize) =
         unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     if let Some(&release) = DROP_SLICE.get()
-        && let Some(list) = Whitelist::current()
         && !results.is_null()
     {
-        // SAFETY: the matched sorter owns the emoji Vec for this call.
-        unsafe { filter(&mut *results, &list, better_plus_reacts::unicode, release) };
+        if let Some(list) = Whitelist::current() {
+            // SAFETY: the matched sorter owns the emoji Vec for this call.
+            unsafe { filter(&mut *results, &list, better_plus_reacts::unicode, release) };
+        }
+        if settings_model::get("plugins.FavoriteEmojiFirst.enabled") {
+            let favorites = frecency::favorite_emojis();
+            // SAFETY: the matched sorter owns the emoji Vec for this call.
+            if !favorites.is_empty()
+                && let Some(len) = unsafe { (*results).items() }.map(|items| items.len())
+            {
+                // SAFETY: the full length retains all entries until favorites have been ranked.
+                unsafe {
+                    original(results, len);
+                    favorites_first(&mut *results, limit, &favorites, better_plus_reacts::unicode, release);
+                }
+                return;
+            }
+        }
     }
     // SAFETY: forward the same vector and result limit to the trampoline.
     unsafe { original(results, limit) };
@@ -371,6 +430,50 @@ fn no_server_emojis_limits_suggestions_to_the_active_guild() {
         settings_model::remove(key);
     }
     state::reset();
+}
+
+#[test]
+fn favorite_emoji_first_ranks_before_truncation_and_keeps_native_order() {
+    unsafe extern "C-unwind" fn release(first: *mut Entry, count: usize) {
+        // SAFETY: the test passes only the discarded tail of its local array.
+        for entry in unsafe { std::slice::from_raw_parts_mut(first, count) } {
+            entry.kind = 99;
+        }
+    }
+    let favorites = ["21".to_owned(), "fire".to_owned(), "😄".to_owned(), "22".to_owned()];
+    for (limit, expected) in [
+        (3, vec![11, 21, 10]),
+        (0, vec![11, 21, 10, 22, 20, 12]),
+        (8, vec![11, 21, 10, 22, 20, 12]),
+    ] {
+        let mut entries = [(0, 20), (2, 11), (1, 21), (2, 12), (2, 10), (0, 22)].map(|(kind, id)| Entry {
+            prefix: [MaybeUninit::uninit(); 32],
+            kind,
+            data: [MaybeUninit::new(id); 5],
+        });
+        let mut results = Results {
+            capacity: entries.len(),
+            entries: entries.as_mut_ptr(),
+            len: entries.len(),
+        };
+        // SAFETY: each test entry stores its ID in every data word and outlives the sort.
+        let kept: Vec<_> = unsafe {
+            favorites_first(
+                &mut results,
+                limit,
+                &favorites,
+                |slot| match slot {
+                    10 => Some(("😄", "smile")),
+                    11 => Some(("🔥", "fire")),
+                    _ => None,
+                },
+                release,
+            );
+            entries[..results.len].iter().map(|e| e.data[0].assume_init()).collect()
+        };
+        assert_eq!(kept, expected);
+        assert!(entries[results.len..].iter().all(|e| e.kind == 99));
+    }
 }
 
 #[test]
