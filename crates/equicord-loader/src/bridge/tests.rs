@@ -10059,7 +10059,15 @@ fn message_translate_switches_display_modes_without_rewriting_history() {
         rig.engine.handle(Task::Setting(mode.to_owned()));
         render(&mut rig);
         let node = render(&mut rig).unwrap();
-        assert_eq!(node["children"][0]["children"][1]["text"], expected);
+        let subtext = &node["children"][0];
+        if choice == "orig-in-subtext" {
+            assert_eq!(subtext["type"], "text");
+            assert_eq!(subtext["text"], expected);
+        } else {
+            assert_eq!(subtext["children"][0]["icon"], "icons/Language.svg");
+            assert_eq!(subtext["children"][1]["text"], expected);
+        }
+        assert_eq!(node["children"][1]["text"], "translated from fr");
     }
     assert_eq!(content(), " bonjour ");
     settings_model::put(mode, json!("no-orig"));
