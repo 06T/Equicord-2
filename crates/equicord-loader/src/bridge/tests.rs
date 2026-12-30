@@ -9244,20 +9244,22 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
             stores: {...equicord.stores,
                 channel: id => id === "missing" ? undefined : id === "dm"
                     ? {id, type:1, recipient_ids:["1"]}
-                    : {name:id === "other" ? "Other" : "Test " + id},
+                    : {name:id.startsWith("other") ? "test" : "Test " + id},
                 user: id => id === "1" ? {global_name:"Nobody", username:"testuser"} : undefined,
                 frecency: () => undefined,
                 loadFrecency: async () => ({guildAndChannelFrecency:{guildAndChannels:{
                     "100000000000000001":{totalUses:1}, "100000000000000003":{totalUses:40},
-                    missing:{totalUses:90}, other:{totalUses:50}, dm:{totalUses:4}
+                    missing:{totalUses:90}, dm:{totalUses:4}, z:{totalUses:1}, a:{totalUses:1}, zero:{totalUses:0},
+                    ...Object.fromEntries(Array.from({length:21}, (_,i) => ["other" + i, {totalUses:50}]))
                 }}})
             },
             ui: {...equicord.ui, modals:{...equicord.ui.modals, open(opts) {
-                equicord.storage.set("initial", opts.body.children[1].children[0].action);
-                Promise.resolve().then(() => opts.onAction("query", "TeST"));
+                equicord.storage.set("initial", opts.body.children[1].children[0].action ?? "empty");
+                Promise.resolve().then(() => opts.onAction("query", "Test"));
                 return {native:true,update({body}) {
-                    equicord.storage.set("rows",body.children[1].children.map(row => row.action));
-                    equicord.storage.set("dm",body.children[1].children.find(row => row.action === "open:dm")?.label ?? "");
+                    const rows = body.children[1].children.map(row => row.action);
+                    equicord.storage.set(body.children[0].value,rows);
+                    if (rows.includes("open:zero")) opts.onAction("query", "test");
                 }};
             }}}
         });"#,
@@ -9269,15 +9271,17 @@ fn frequent_quick_switcher_ranks_synced_visits_and_keeps_the_active_filter() {
     assert!(matches!(rig.before("equicord:keydown", key), Some(Verdict::Drop)));
     rig.pump();
     let saved = rig.storage(plugin);
-    assert_eq!(saved["initial"], "open:100000000000000001");
-    assert_eq!(saved["dm"], "Nobody · Direct Message (4)");
+    assert_eq!(saved["initial"], "empty");
+    assert_eq!(saved["test"].as_array().unwrap().len(), 20);
+    assert_eq!(saved["test"][19], "open:other19");
     assert_eq!(
-        saved["rows"],
+        saved["Test"],
         json!([
             "open:100000000000000003",
-            "open:dm",
-            "open:100000000000000002",
-            "open:100000000000000001"
+            "open:100000000000000001",
+            "open:z",
+            "open:a",
+            "open:zero"
         ])
     );
 }
