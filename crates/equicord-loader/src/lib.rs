@@ -301,7 +301,10 @@ fn on_attach() {
         status.push(patches::copy_file_contents::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::crash_handler::install(host));
-        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        #[cfg(any(
+            all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+            all(target_os = "macos", target_arch = "aarch64")
+        ))]
         status.push(patches::clips_enhancements::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::clip_experiments::install(host));

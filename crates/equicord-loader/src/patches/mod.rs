@@ -42,7 +42,10 @@ pub mod clickable_roles;
 pub mod client_side_block;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod clip_experiments;
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+#[cfg(any(
+    all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
 pub mod clips_enhancements;
 pub mod color_sighted;
 #[cfg(all(windows, target_arch = "x86_64"))]
