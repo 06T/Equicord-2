@@ -5902,6 +5902,20 @@ fn i_love_spam_preserves_high_flags_and_scrubs_cached_replies() {
     rig.builtin("ILoveSpam");
     let flags = (1u64 << 36) | 8;
     let entry = json!({"user":{"id":"200","flags":flags | (1 << 20)}});
+    let high = (1u64 << 61) | 4;
+    let member = json!({"user":{"id":"201","public_flags":(high | (1 << 20)).to_string()}});
+    for (event, data, path) in [
+        ("MESSAGE_REACTION_ADD", json!({"member":member}), "/member"),
+        ("THREAD_MEMBERS_UPDATE", json!({"added_members":[{"member":member,"presence":entry}]}), "/added_members/0/member"),
+        ("MESSAGE_CREATE", json!({"interaction":{"member":member}}), "/interaction/member"),
+    ] {
+        let Some(Verdict::Replace(out)) = rig.before(event, &data.to_string()) else {
+            panic!("expected member in {event}")
+        };
+        let data: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(data.pointer(path).unwrap()["user"]["public_flags"], high.to_string());
+        assert!(matches!(rig.before(event, &out), Some(Verdict::Pass)));
+    }
     let merged = json!({"merged_members":[[entry]], "merged_presences":{"friends":[entry],"guilds":[[entry]]}});
     for event in ["READY", "READY_SUPPLEMENTAL"] {
         let Some(Verdict::Replace(out)) = rig.before(event, &merged.to_string()) else {
