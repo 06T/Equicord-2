@@ -17242,11 +17242,19 @@ fn pronouns_use_cached_guild_profiles_for_history_and_skip_bots_and_self() {
         .iter()
         .find(|(_, code)| code.starts_with("// @name UserMessagesPronouns\n"))
         .unwrap();
-    rig.load(plugin, &["((equicord)=>{\n", code, r#"
+    rig.load(
+        plugin,
+        &[
+            "((equicord)=>{\n",
+            code,
+            r#"
         })({...equicord,stores:{...equicord.stores,profilePronouns:()=>({
             "10:200":" She/\nHer ","12:200":"   ","13:200":"","200":"They/Them","100":"Me"
         })}});
-    "#].concat());
+    "#,
+        ]
+        .concat(),
+    );
     rig.after("READY", r#"{"user":{"id":"100"}}"#);
     let render = |id| resolve_nodes(DECORATION, 901, id, visible_for_slot(DECORATION));
     for (id, user, guild, bot) in [
