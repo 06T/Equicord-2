@@ -5452,7 +5452,7 @@ fn new_guild_settings_applies_once_per_joined_folder_member() {
         "user":{"id":"123"},
         "guilds":[{"id":"9001","features":["COMMUNITY"]},{"id":"9002"},{"id":"9003"}],
         "user_guild_settings":[{"guild_id":"9001","flags":8224}],
-        "user_settings":{"guild_folders":[{"id":42,"guild_ids":["9001","9002","9001","9004"]},{"guild_ids":["9003"]}]}
+        "user_settings":{"guild_folders":[{"id":-1,"guild_ids":["9001","9002","9001","9004"]},{"guild_ids":["9003"]}]}
     });
     user_settings::ingest("READY", &ready);
     state::ingest("READY", &ready.to_string());
@@ -5474,21 +5474,27 @@ fn new_guild_settings_applies_once_per_joined_folder_member() {
         .concat(),
     );
     let action = "vc-newguildsettings-apply-folder";
-    for guild in ["9003", "9001"] {
-        let menu = json!({"navId":"guild-context","navIds":["guild-context"],"guildId":guild,"children":[[]]});
-        let result = rig.before("equicord:context-menu-patch", &menu.to_string());
-        assert_eq!(
-            matches!(result, Some(Verdict::Replace(ref rows)) if rows.contains(action)),
-            guild == "9001"
-        );
+    let folder = u64::MAX.to_string();
+    for (id, shown) in [("404", false), (folder.as_str(), true)] {
+        let menu = json!({"navId":"folder-context","folderId":id,"rows":[
+            {"owner":name,"target":"folder-context","id":action}
+        ],"answers":{}});
+        let Some(Verdict::Replace(rows)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &menu.to_string())
+        else {
+            panic!()
+        };
+        let rows: Value = serde_json::from_str(&rows).unwrap();
+        assert_eq!(rows["answers"][name][action].is_object(), shown);
     }
-    rig.click(
-        "context_menu",
-        name,
-        action,
-        json!({"target":"guild-context","guildId":"9001"}),
-    );
-    rig.pump();
+    for id in ["42", folder.as_str()] {
+        rig.click(
+            "context_menu",
+            name,
+            action,
+            json!({"target":"folder-context","folderId":id}),
+        );
+        rig.pump();
+    }
     // Reading a setting with no proto from READY also fetches it once.
     let calls: Vec<_> = rest
         .lock()
