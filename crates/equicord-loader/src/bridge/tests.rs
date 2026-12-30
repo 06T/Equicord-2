@@ -21420,9 +21420,11 @@ fn more_user_tags_combines_bot_and_role_badges_and_clears_the_header_rule() {
     let bot = "plugins.MoreUserTags.noAppsAllowed";
     let hide = "plugins.MoreUserTags.dontShowBotTag";
     let tags = "plugins.MoreUserTags.tagSettings";
-    settings_model::set(bot, true);
+    settings_model::set("plugins.NoAppsAllowed.enabled", true);
     settings_model::put(tags, json!({"MODERATOR":{"text":"Helper"}}));
     rig.builtin("MoreUserTags");
+    assert!(settings_model::get(bot));
+    assert!(settings_model::value("plugins.NoAppsAllowed").is_none());
     let rule = || {
         styles::list_styles()
             .as_array()
@@ -21452,6 +21454,17 @@ fn more_user_tags_combines_bot_and_role_badges_and_clears_the_header_rule() {
             .collect::<Vec<_>>()
     };
     assert!(rule());
+    assert_eq!(badges(&mut rig), [json!("BOT"), json!("Helper")]);
+    let member = json!({"guild_id":"55","user":{"id":"200"},"roles":[]});
+    rig.after("GUILD_MEMBER_UPDATE", &member.to_string());
+    assert_eq!(badges(&mut rig), [json!("BOT")]);
+    let chunk = json!({"guild_id":"55","members":[{"user_id":"200","roles":["77"]}]});
+    rig.after("GUILD_MEMBERS_CHUNK", &chunk.to_string());
+    assert_eq!(badges(&mut rig), [json!("BOT"), json!("Helper")]);
+    rig.after("GUILD_MEMBER_REMOVE", &member.to_string());
+    assert_eq!(badges(&mut rig), [json!("BOT")]);
+    let rows = json!({"guild_id":"55","ops":[{"items":[{"member":{"user":{"id":"200"},"roles":["77"]}}]}]});
+    rig.after("GUILD_MEMBER_LIST_UPDATE", &rows.to_string());
     assert_eq!(badges(&mut rig), [json!("BOT"), json!("Helper")]);
     for (permissions, label) in [("8", "Admin"), ("8192", "Helper")] {
         let change = json!({"guild_id":"55","role":{"id":"77","permissions":permissions}}).to_string();
