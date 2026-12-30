@@ -6690,6 +6690,7 @@ fn sticker_paste_previews_and_removes_only_the_selected_channels_sticker() {
     let event = "equicord:rest-before";
     select(&mut rig, "1");
     assert!(matches!(rig.before(event, pick), Some(Verdict::Drop)));
+    assert!(matches!(rig.before(event, pick), Some(Verdict::Drop)));
     assert!(preview());
     select(&mut rig, "2");
     assert!(!preview());
