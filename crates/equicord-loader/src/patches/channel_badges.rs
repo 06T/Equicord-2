@@ -206,6 +206,17 @@ struct Badge {
     color: [f32; 4],
 }
 
+impl Badge {
+    fn parse(value: &serde_json::Value) -> Option<Self> {
+        let text = value["text"].as_str()?.to_owned();
+        let color = ["color", "defaultColor"]
+            .into_iter()
+            .find_map(|key| styles::parse_css_color(value[key].as_str()?))
+            .map_or([0.65, 0.86, 0.65, 1.0], |(color, _)| color);
+        Some(Self { text, color })
+    }
+}
+
 struct Config {
     badges: BTreeMap<String, Badge>,
     single: bool,
@@ -332,7 +343,12 @@ unsafe extern "C-unwind" fn convert_name(out: *mut [u64; 4], tooltip: *mut u8, l
         let mut badges = g.style(g.flex(g.div()), |style| {
             style.put(style.layout.align_items, 4u8);
             style.px::<2>(style.layout.gap, 4.8);
-            style.flex_shrink(0.0);
+            if items.is_empty() {
+                style.flex_shrink(0.0);
+            } else {
+                style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
+            }
         });
         for badge in items {
             let pill = g.style(g.flex(g.div()), |style| {
@@ -343,9 +359,18 @@ unsafe extern "C-unwind" fn convert_name(out: *mut [u64; 4], tooltip: *mut u8, l
                 style.px::<1>(style.layout.padding + 24, 8.0);
                 style.px::<4>(style.layout.corner_radii, 20.0);
                 style.background(badge.color);
-                style.flex_shrink(0.0);
+                style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
+                style.put(style.layout.overflow, [2u8; 2]);
             });
-            let label = g.text_shared(SharedString::owned(&badge.text), 12.0, 700.0, [0.0, 0.0, 1.0, 1.0]);
+            let label = g.style(g.text(&badge.text, 12.0, 700.0, [0.0, 0.0, 1.0, 1.0]), |style| {
+                style.px::<1>(style.layout.min_size, 0.0);
+                style.flex_shrink(1.0);
+                style.put(style.layout.overflow, [2u8; 2]);
+                style.put(style.layout.white_space, 1u8);
+                style.put(style.layout.text_overflow, 0u64);
+                style.put(style.layout.text_overflow + 8, SharedString::new("\u{2026}"));
+            });
             badges = g.child(badges, g.child(pill, label));
         }
         if let Some(indicator) = typing {
@@ -403,21 +428,10 @@ pub fn install(image: &Image) -> String {
     crate::plugins::natives::register("setChannelUnread", set_unread);
     crate::plugins::natives::register("setChannelBadges", |args| {
         let config = args[0].as_object().map(|entries| {
-            let mut badges = BTreeMap::new();
-            for (key, value) in entries {
-                let Some(text) = value["text"].as_str() else { continue };
-                let color = value["color"]
-                    .as_str()
-                    .and_then(styles::parse_css_color)
-                    .map_or([0.65, 0.86, 0.65, 1.0], |(color, _)| color);
-                badges.insert(
-                    key.clone(),
-                    Badge {
-                        text: text.chars().take(128).collect(),
-                        color,
-                    },
-                );
-            }
+            let badges = entries
+                .iter()
+                .filter_map(|(key, value)| Some((key.clone(), Badge::parse(value)?)))
+                .collect();
             Arc::new(Config {
                 badges,
                 single: args[1] == true,
@@ -428,6 +442,21 @@ pub fn install(image: &Image) -> String {
         Ok(true.into())
     });
     "ChannelBadges: channel names ready".into()
+}
+
+#[test]
+fn channel_badges_keep_the_label_and_fall_back_to_the_type_color() {
+    use serde_json::json;
+    let label = "🎤".repeat(129);
+    let mut value = json!({"text": label, "color": "invalid", "defaultColor": "#3ba55d"});
+    let badge = Badge::parse(&value).unwrap();
+    assert_eq!(badge.text, label);
+    assert_eq!(badge.color, styles::parse_css_color("#3ba55d").unwrap().0);
+    value["color"] = json!("#ffa50080");
+    value["text"] = json!("");
+    let badge = Badge::parse(&value).unwrap();
+    assert_eq!(badge.color, styles::parse_css_color("#ffa50080").unwrap().0);
+    assert!(badge.text.is_empty());
 }
 
 #[test]

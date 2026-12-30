@@ -33411,14 +33411,17 @@ fn channel_badges_configure_rows_and_remove_them_on_stop() {
         Ok(json!(true))
     });
     settings_model::set("plugins.ChannelBadges.showVoiceBadge", false);
-    settings_model::put("plugins.ChannelBadges.textBadgeLabel", json!("Chat"));
+    settings_model::put("plugins.ChannelBadges.textBadgeLabel", json!("\u{a0}Chat\u{a0}"));
     settings_model::put("plugins.ChannelBadges.textBadgeColor", json!("#ff8800"));
     rig.builtin("ChannelBadges");
     let settings = LAST.lock().unwrap().clone();
-    assert_eq!(settings[0]["0"], json!({"text":"Chat","color":"#ff8800"}));
+    assert_eq!(settings[0]["0"]["text"], "\u{a0}Chat\u{a0}");
+    assert_eq!(settings[0]["0"]["color"], "#ff8800");
+    assert_eq!(settings[0]["0"]["defaultColor"], "#5865f2");
     assert!(settings[0].get("2").is_none());
     assert_eq!(settings[0]["11"]["text"], "Thread");
     assert_eq!(settings[0]["nsfw"]["color"], "#e91e63");
+    assert_eq!(settings[0]["nsfw"]["defaultColor"], "#e91e63");
     assert_eq!(settings[1], false);
     assert!(
         !crate::plugin_api::extensions::all_entries()
