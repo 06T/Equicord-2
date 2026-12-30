@@ -257,6 +257,8 @@ fn on_attach() {
         status.push(patches::media_playback_speed::install(host));
         status.push(patches::streaming_codec_disabler::install(host));
         status.push(patches::no_rpc::install(host));
+        #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+        status.push(patches::no_system_badge::install(host));
         status.push(patches::volume_booster::install(host));
         status.push(patches::block_krisp::install(host));
         status.push(patches::unlocked_avatar_zoom::install(host));
