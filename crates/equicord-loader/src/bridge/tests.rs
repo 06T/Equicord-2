@@ -19952,13 +19952,16 @@ fn custom_folder_icons_edits_only_the_clicked_folder() {
             r#"
         })({
             ...equicord,
-            ui: {...equicord.ui, modals: {...equicord.ui.modals, open(options) {
+            ui: {...equicord.ui, overlay: {viewport: () => ({height:1000})}, modals: {...equicord.ui.modals, open(options) {
                 Promise.resolve().then(() => {
                     options.onAction("url", "https://example.com/new.png");
                     options.onAction("size", "153.7");
                     options.onAction("save");
                 });
-                return {native:true, close() {}, update({body}) {equicord.storage.set("preview", body.children[1]);}};
+                return {native:true, close() {}, update({body}) {
+                    equicord.storage.set("preview", body.children[1]);
+                    equicord.storage.set("slider", body.children[3]);
+                }};
             }}}
         });
         "#,
@@ -19987,6 +19990,12 @@ fn custom_folder_icons_edits_only_the_clicked_folder() {
     let state = rig.storage(plugin);
     assert_eq!(state["preview"]["background"], "#0000ff66");
     assert_eq!(state["preview"]["overflowHidden"], true);
+    assert_eq!(state["preview"]["width"], 200);
+    assert_eq!(state["preview"]["height"], 200);
+    assert_eq!(state["preview"]["radius"], 66);
+    assert_eq!(state["preview"]["children"][0]["size"], 308);
+    assert_eq!(state["slider"]["showMarkers"], false);
+    assert_eq!(state["slider"]["markers"], json!((25..=200).collect::<Vec<_>>()));
     rig.disable(plugin);
     settings_model::remove(path);
 }

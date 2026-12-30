@@ -1531,7 +1531,14 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
                 .collect();
             let marks: Vec<(f32, String)> = markers
                 .iter()
-                .map(|&marker| (marker as f32, marker.to_string()))
+                .map(|&marker| {
+                    let label = if node["showMarkers"] == false {
+                        String::new()
+                    } else {
+                        marker.to_string()
+                    };
+                    (marker as f32, label)
+                })
                 .collect();
             let joined: Vec<String> = markers.iter().map(f64::to_string).collect();
             let arg = format!(

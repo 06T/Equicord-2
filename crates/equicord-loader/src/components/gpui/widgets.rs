@@ -1748,7 +1748,6 @@ impl Gpui {
                 style.background(color);
             })
         };
-        let mut labels = self.style(self.div(), |style| style.px::<1>(style.layout.size + 8, 16.0));
         let mut track = self.style(self.div(), |style| style.px::<1>(style.layout.size + 8, 20.0));
         track = self.child(track, bar(1.0, [0.0, 0.0, 0.35, 1.0]));
         let fill = if disabled { [0.0, 0.0, 0.45, 1.0] } else { BRAND };
@@ -1756,13 +1755,19 @@ impl Gpui {
         if let Some(value) = value {
             track = self.child(track, bar(at(value), fill));
         }
-        for (mark, label) in marks {
-            let text = self.style(self.text(label.as_ref(), 12.0, 0.0, MUTED), |style| {
-                style.put(style.layout.white_space, 1u8);
-            });
-            labels = self.child(labels, pin(at(*mark), text));
-            track = self.child(track, pin(at(*mark), block(2.0, 16.0, 1.0, [0.0, 0.0, 0.55, 1.0])));
-        }
+        let labels = if marks.iter().any(|(_, label)| !label.as_ref().is_empty()) {
+            let mut labels = self.style(self.div(), |style| style.px::<1>(style.layout.size + 8, 16.0));
+            for (mark, label) in marks {
+                let text = self.style(self.text(label.as_ref(), 12.0, 0.0, MUTED), |style| {
+                    style.put(style.layout.white_space, 1u8);
+                });
+                labels = self.child(labels, pin(at(*mark), text));
+                track = self.child(track, pin(at(*mark), block(2.0, 16.0, 1.0, [0.0, 0.0, 0.55, 1.0])));
+            }
+            Some(labels)
+        } else {
+            None
+        };
         if let Some(value) = value {
             let mut thumb = block(16.0, 16.0, 8.0, if disabled { MUTED } else { TEXT });
             if !disabled {
@@ -1808,7 +1813,12 @@ impl Gpui {
             style.px::<1>(style.layout.padding + 8, 8.0);
             style.px::<1>(style.layout.padding + 24, 8.0);
         });
-        self.child(self.child(slider, labels), track)
+        let slider = if let Some(labels) = labels {
+            self.child(slider, labels)
+        } else {
+            slider
+        };
+        self.child(slider, track)
     }
 
     /// Track live pointer enter/leave across the full bounds of `div` into `state` via GPUI's
