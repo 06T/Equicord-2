@@ -627,8 +627,12 @@ fn record_guild(state: &mut ClientState, guild: &Value, self_member: Option<Valu
 
 fn record_member_avatar(state: &mut ClientState, guild: &Value, member: &Value, user: Option<&str>) {
     let Some(avatar) = member.get("avatar") else { return };
-    let Some(guild) = guild.as_str().and_then(|id| id.parse().ok()) else { return };
-    let Some(user) = user.or_else(|| member_user_id(member)).and_then(|id| id.parse().ok()) else { return };
+    let Some(guild) = guild.as_str().and_then(|id| id.parse().ok()) else {
+        return;
+    };
+    let Some(user) = user.or_else(|| member_user_id(member)).and_then(|id| id.parse().ok()) else {
+        return;
+    };
     if avatar.as_str().is_some_and(|hash| !hash.is_empty()) {
         state.member_avatars.entry(guild).or_default().insert(user);
     } else if let Some(members) = state.member_avatars.get_mut(&guild) {
@@ -2621,7 +2625,12 @@ pub fn activities(user_id: u64) -> Vec<Value> {
 }
 
 pub fn has_member_avatar(guild_id: u64, user_id: u64) -> bool {
-    with_state(|s| s.member_avatars.get(&guild_id).is_some_and(|users| users.contains(&user_id))).unwrap_or(false)
+    with_state(|s| {
+        s.member_avatars
+            .get(&guild_id)
+            .is_some_and(|users| users.contains(&user_id))
+    })
+    .unwrap_or(false)
 }
 
 pub fn is_guild_owner(guild_id: u64, user_id: u64) -> bool {

@@ -3138,7 +3138,15 @@ mod tests {
 
     #[test]
     fn search_matches_name_acronym_description_and_aliases() {
-        for search in ["", "better", "Better Folders", "bf", "SIDEBAR", "server folders", "folder side"] {
+        for search in [
+            "",
+            "better",
+            "Better Folders",
+            "bf",
+            "SIDEBAR",
+            "server folders",
+            "folder side",
+        ] {
             assert!(shown(&PLUGIN, true, search, SHOW_ALL, &[]), "{search}");
         }
         for search in ["bfx", "folders better", "Servers"] {
