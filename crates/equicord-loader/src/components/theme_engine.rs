@@ -1303,7 +1303,10 @@ fn add_backdrop(element: *mut [u64; 4], window: *const u8, app: *mut c_void) {
                 [h / 360.0, s, l, 1.0]
             },
         );
-        *cached = (revision, pal.background_image.map(|url| (url, shade)));
+        *cached = (
+            revision,
+            pal.background_image.map(|url| (styles::image_url(&url), shade)),
+        );
     }
     let Some((url, shade)) = cached.1.as_ref() else {
         return;
