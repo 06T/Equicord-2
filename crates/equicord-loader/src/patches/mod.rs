@@ -85,6 +85,7 @@ pub mod loading_quotes;
 pub(crate) mod locate;
 #[cfg(target_os = "macos")]
 pub mod macos_appkit;
+pub mod media_playback_speed;
 pub mod message_alerts;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub mod messages;
