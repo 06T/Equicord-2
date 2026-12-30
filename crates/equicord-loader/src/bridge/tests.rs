@@ -6366,7 +6366,8 @@ fn partial_guild_updates_keep_mutes_and_notification_levels() {
             "guilds":[{"id":"10","channels":[{"id":"11","type":0},{"id":"12","type":0}]}],
             "user_guild_settings":[{"guild_id":"10","muted":true,"message_notifications":0,
                 "channel_overrides":[{"channel_id":"12","muted":true}]}]
-        }).to_string();
+        })
+        .to_string();
         crate::api::state::ingest("READY", &ready);
         rig.after("READY", &ready);
         for (update, content) in [
