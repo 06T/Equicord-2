@@ -46,12 +46,12 @@ pub(crate) use native_accessories::runtime::append_icon;
 ))]
 pub(crate) use native_accessories::runtime::append_nickname_icons;
 #[cfg(any(target_arch = "x86_64", all(target_os = "macos", target_arch = "aarch64")))]
-pub(crate) use native_accessories::runtime::hosts_views;
+pub(crate) use native_accessories::runtime::{append_file_copy, hosts_views};
 #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub(crate) use native_accessories::runtime::profile_tabs_box;
 pub(crate) use native_accessories::runtime::typing_bar_box;
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use native_accessories::runtime::{append_file_copy, gif_folder_node, prepend_gif_collections};
+pub(crate) use native_accessories::runtime::{gif_folder_node, prepend_gif_collections};
 
 static MESSAGE_ROW_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static ROW_THEME_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -1500,7 +1500,7 @@ fn extract_row_ids(row_self: *const u8) -> (u64, u64) {
 }
 
 fn eq_message_row_pre(row_self: *const u8) -> bool {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
     FILE_INDEX.set(0);
     let (row_msg_id, row_ch_id) = extract_row_ids(row_self);
     remember_rendered(row_ch_id, row_msg_id);
@@ -2301,12 +2301,12 @@ fn on_popover_tooltip(key: u64, entered: bool, _app: *mut c_void) {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 thread_local! {
     static FILE_INDEX: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_os = "macos")))]
 pub(crate) fn next_file_scope() -> u64 {
     let index = FILE_INDEX.get();
     FILE_INDEX.set(index.wrapping_add(1));
