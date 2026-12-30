@@ -1585,7 +1585,10 @@ fn render_extension_tree(
                         style.px::<4>(style.layout.corner_radii, 4.0);
                         style.background([0.0, 0.0, 0.0, 0.65]);
                     });
-                    tile = g.child(tile, g.child(shade, g.text(&format!("+{remaining}"), 12.0, 700.0, TEXT)));
+                    tile = g.child(
+                        tile,
+                        g.child(shade, g.text(&format!("+{remaining}"), 12.0, 700.0, TEXT)),
+                    );
                 }
                 tiles = g.child(tiles, tile);
             }

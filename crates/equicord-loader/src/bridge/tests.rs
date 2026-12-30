@@ -31598,7 +31598,13 @@ fn song_spotlight_limits_popout_cards_and_shows_the_full_profile_list() {
     assert_eq!(children[2]["label"], "Show 1 more");
     test_sections(user, true);
     rig.pump();
-    dispatch_ext_action("profile_section", plugin, plugin, children[2]["action"].as_str().unwrap(), None);
+    dispatch_ext_action(
+        "profile_section",
+        plugin,
+        plugin,
+        children[2]["action"].as_str().unwrap(),
+        None,
+    );
     rig.pump();
     assert_eq!(test_sections(user, false)[0].2["children"][2]["type"], "row");
     assert_eq!(test_sections(user, true)[0].2["children"][2]["label"], "Show 1 more");
@@ -31888,7 +31894,11 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
         .map(|(_, _, node, collection)| {
             assert!(*collection);
             assert_eq!(node["type"], "profile_collection");
-            let expected = if node["count"] == 4 || node["label"] == "Song Spotlight" { 4 } else { 3 };
+            let expected = if node["count"] == 4 || node["label"] == "Song Spotlight" {
+                4
+            } else {
+                3
+            };
             assert_eq!(node["previews"].as_array().unwrap().len(), expected);
             (node["label"].as_str().unwrap(), node["count"].as_u64().unwrap())
         })
@@ -31906,7 +31916,12 @@ fn profile_collections_show_four_icons_when_no_overflow_tile_is_needed() {
     );
     assert_eq!(rows[2].2["previews"][0]["src"], "https://example.com/art.jpg");
     assert_eq!(rows[2].2["previews"][3]["src"], "https://example.com/art.jpg");
-    rig.click("profile_collection", "SongSpotlight", "SongSpotlight", json!({"action":rows[2].2["action"]}));
+    rig.click(
+        "profile_collection",
+        "SongSpotlight",
+        "SongSpotlight",
+        json!({"action":rows[2].2["action"]}),
+    );
     assert_eq!(rig.storage("SongSpotlight")["openedTab"], user.to_string());
     let org_user = 123456789012345678;
     test_sections(org_user, false);
