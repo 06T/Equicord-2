@@ -3194,6 +3194,32 @@ fn typing_tweaks_group_names_and_follow_the_active_composer() {
 }
 
 #[test]
+fn silent_typing_only_allows_recent_messages_in_known_channels_for_the_current_session() {
+    let mut rig = Rig::new();
+    crate::api::state::reset();
+    crate::api::state::ingest(
+        "READY",
+        r#"{"user":{"id":"1"},"private_channels":[{"id":"77","type":1,"recipient_ids":["2"]}]}"#,
+    );
+    settings_model::put("plugins.SilentTyping.temporaryEnableThresholdDirectMessages", json!(60));
+    rig.builtin("SilentTyping");
+    for channel in ["77", "78"] {
+        rig.after("MESSAGE_CREATE", &json!({"channel_id":channel,"author":{"id":"1"}}).to_string());
+    }
+    let known = r#"{"channel_id":"77"}"#;
+    assert!(matches!(rig.before("equicord:typing-before", known), Some(Verdict::Replace(_))));
+    assert!(matches!(
+        rig.before("equicord:typing-before", r#"{"channel_id":"78"}"#),
+        Some(Verdict::Drop)
+    ));
+    rig.after("READY", r#"{"user":{"id":"2"}}"#);
+    assert!(matches!(rig.before("equicord:typing-before", known), Some(Verdict::Drop)));
+    rig.disable("SilentTyping");
+    settings_model::remove("plugins.SilentTyping.temporaryEnableThresholdDirectMessages");
+    crate::api::state::reset();
+}
+
+#[test]
 fn silent_typing_preserves_the_visible_list_or_composer() {
     use crate::plugin_api::member_list_decorators::{Row, for_row};
     let mut rig = Rig::new();
