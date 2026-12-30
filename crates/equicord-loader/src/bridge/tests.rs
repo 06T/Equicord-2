@@ -33414,6 +33414,75 @@ fn party_mode_exposes_the_three_native_intensities() {
 }
 
 #[test]
+fn snowfall_keeps_each_flakes_path_and_duration_across_resizes() {
+    let mut rig = Rig::new();
+    let plugin = "Snowfall";
+    settings_model::set("plugins.Snowfall.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name Snowfall\n"))
+        .unwrap();
+    rig.load(
+        plugin,
+        &[
+            r#"
+            let now = 0, focused = true, size = 200;
+            const timers = new Map();
+            Date.now = () => now;
+            Math.random = () => 0.5;
+            equicord.gateway.on("test:tick", data => {
+                now = data.now;
+                focused = data.focused ?? true;
+                size = data.size ?? 200;
+                timers.get(data.interval)?.();
+                timers.get(33)();
+            });
+            ((equicord, setInterval, clearInterval) => {
+            "#,
+            code,
+            r#"
+            })({...equicord,
+                stores: {...equicord.stores, windowFocused: () => focused},
+                ui: {...equicord.ui, overlay: {
+                    viewport: () => ({width:size, height:size}),
+                    draw: frame => equicord.storage.set("frame", frame)
+                }}
+            }, (fn, delay) => { timers.set(delay, fn); return delay; }, id => timers.delete(id));
+            "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    rig.after("test:tick", r#"{"now":50,"interval":50}"#);
+    let first = &rig.storage(plugin)["frame"][0];
+    assert_eq!(first["size"], 20);
+    assert_eq!(first["text"], "❄");
+    assert_eq!(first["y"], -40);
+    assert_eq!(first["opacity"], 0.8);
+    settings_model::put("plugins.Snowfall.speed", json!(500));
+    rig.after("test:tick", r#"{"now":100,"interval":50,"size":400}"#);
+    assert_eq!(rig.storage(plugin)["frame"][1]["x"], 190);
+    rig.after("test:tick", r#"{"now":1150,"size":400,"focused":false}"#);
+    let midway = &rig.storage(plugin)["frame"];
+    assert_eq!(midway.as_array().unwrap().len(), 1);
+    assert_eq!(midway[0]["x"], 90);
+    assert_eq!(midway[0]["y"], 80);
+    assert_eq!(midway[0]["opacity"], 0.4);
+    rig.after("test:tick", r#"{"now":2200,"interval":50,"focused":false}"#);
+    assert_eq!(rig.storage(plugin)["frame"], json!([]));
+    settings_model::put("plugins.Snowfall.typeOfSnow", json!("image"));
+    rig.after("test:tick", r#"{"now":5000,"interval":5000}"#);
+    rig.after("test:tick", r#"{"now":5200,"interval":200}"#);
+    rig.after("test:tick", r#"{"now":5400}"#);
+    let frame = &rig.storage(plugin)["frame"];
+    assert_eq!(frame[0]["icon"], "equicord/snowfall/1-8.svg");
+    assert_eq!(frame[0]["y"], 80);
+    rig.disable(plugin);
+    settings_model::remove("plugins.Snowfall.speed");
+    settings_model::remove("plugins.Snowfall.typeOfSnow");
+}
+
+#[test]
 fn disabling_a_plugin_clears_only_its_overlay() {
     use crate::plugin_api::overlay::has_frame;
     let mut rig = Rig::new();
