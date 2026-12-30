@@ -32813,7 +32813,8 @@ fn recent_dm_switcher_pages_in_reverse_and_respects_toast_duration() {
             r#"
         })({...equicord,
             stores: {...equicord.stores, activeChannelId: () => "1", channel: id => ({id, name:"Group " + id, type:3})},
-            native: {...equicord.native, openChannel: id => equicord.storage.set("opened",id)},
+            native: {...equicord.native, getDebugInfo: () => ({os:"macos"}),
+                openChannel: id => equicord.storage.set("opened",id)},
             notifications: {...equicord.notifications, show: data => equicord.storage.set("notice",data)},
             ui: {...equicord.ui, overlay: {
                 viewport: () => ({width:900,height:600}),
@@ -32835,6 +32836,9 @@ fn recent_dm_switcher_pages_in_reverse_and_respects_toast_duration() {
     assert_eq!(frame[2]["text"], "Group 4");
     assert_eq!(frame[4]["color"], "#5865f2");
     assert!(saved["opened"].is_null());
+    rig.after("equicord:channel-select", r#"{"channelId":"50","guildId":"60"}"#);
+    assert_eq!(rig.storage("RecentDMSwitcher")["opened"], "4");
+    rig.after("equicord:channel-select", r#"{"channelId":"4","guildId":null}"#);
     rig.after("CHANNEL_DELETE", r#"{"id":"3"}"#);
     let frame = rig.storage("RecentDMSwitcher");
     assert!(
@@ -32848,6 +32852,17 @@ fn recent_dm_switcher_pages_in_reverse_and_respects_toast_duration() {
     let saved = rig.storage("RecentDMSwitcher");
     assert_eq!(saved["frame"], json!([]));
     assert_eq!(saved["opened"], "4");
+    let command_tab = r#"{"key":"tab","ctrl":false,"meta":true}"#;
+    assert!(matches!(
+        rig.before("equicord:keydown", command_tab),
+        Some(Verdict::Drop)
+    ));
+    rig.before("equicord:keydown", command_tab);
+    rig.after("equicord:modifiers", r#"{"ctrl":true,"meta":true}"#);
+    rig.after("equicord:modifiers", r#"{"ctrl":false,"meta":true}"#);
+    assert_eq!(rig.storage("RecentDMSwitcher")["opened"], "4");
+    rig.after("equicord:modifiers", r#"{"ctrl":false,"meta":false}"#);
+    assert_eq!(rig.storage("RecentDMSwitcher")["opened"], "2");
     settings_model::put("plugins.RecentDMSwitcher.visualStyle", json!("toast"));
     settings_model::put("plugins.RecentDMSwitcher.toastDurationMs", json!(800));
     rig.before("equicord:keydown", r#"{"key":"tab","ctrl":true}"#);
