@@ -16603,20 +16603,25 @@ fn game_activity_toggle_discards_stale_spotify_accounts() {
             r#"
         })({...equicord,
             RestAPI: {
-                get: () => new Promise(resolve => { finish = resolve; }),
+                get: () => new Promise(resolve => {
+                    equicord.storage.set("gets", ++gets);
+                    finish = resolve;
+                }),
                 patch: async req => equicord.storage.set("patch", req)
             },
             ui: {...equicord.ui, userArea: {
                 add(id, options) { open = options.onContextMenu; return () => {}; },
-                update() {}, remove() {}, list() {},
+                update(_id, state) { equicord.storage.set("context", state.contextMenu); },
+                remove() {}, list() {},
                 openMenu(id, build) {
                     const rows = build();
                     equicord.storage.set("rows", rows.map(row => row.id));
+                    equicord.storage.set("checked", rows.map(row => row.checked));
                     select = rows[0].action;
                 }
             }}
         });
-        var open, finish, select;
+        var open, finish, select, gets = 0;
         equicord.gateway.on("test:open", () => open());
         equicord.gateway.on("test:select", () => select());
         equicord.gateway.on("test:accounts", body => finish({body}));
@@ -16640,6 +16645,21 @@ fn game_activity_toggle_discards_stale_spotify_accounts() {
     rig.after("test:select", "{}");
     rig.pump();
     assert!(rig.storage(plugin)["patch"].is_null());
+    rig.after("READY", r#"{"connected_accounts":[{"type":"spotify","id":"closed","revoked":true}]}"#);
+    assert_eq!(rig.storage(plugin)["context"], false);
+    rig.after("test:open", "{}");
+    rig.after("READY", r#"{"connected_accounts":[{"type":"spotify","id":"new","show_activity":true}]}"#);
+    assert_eq!(rig.storage(plugin)["context"], true);
+    rig.after("test:open", "{}");
+    assert_eq!(rig.storage(plugin)["rows"], json!(["vc-toggle-spotify-new"]));
+    assert_eq!(rig.storage(plugin)["checked"], json!([true]));
+    rig.after("test:select", "{}");
+    rig.pump();
+    assert_eq!(rig.storage(plugin)["patch"]["url"], "/users/@me/connections/spotify/new");
+    assert_eq!(rig.storage(plugin)["patch"]["body"], json!({"show_activity":false}));
+    rig.after("test:open", "{}");
+    assert_eq!(rig.storage(plugin)["checked"], json!([false]));
+    assert_eq!(rig.storage(plugin)["gets"], 2);
 }
 
 #[test]
