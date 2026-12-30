@@ -403,7 +403,7 @@ declare namespace Equicord {
         /** Renders a decoration above each message. Return null to skip that message. */
         renderMessageDecoration?: Equicord.MessageDecorationFactory;
         /** Adds a button to the hover bar of each message. render returns null to skip that message. */
-        messagePopoverButton?: { render: Equicord.MessagePopoverButtonFactory; icon?: string };
+        messagePopoverButton?: { render: Equicord.MessagePopoverButtonFactory; icon?: string; requiresMessage?: boolean };
         /** Labelled quick actions shown in Equicord Toolbox. A function is called again each time the toolbox opens. */
         toolboxActions?: ToolboxActions | (() => ToolboxActions | null | undefined);
         /** Runs before any Discord REST request is sent. Mutate request.body to rewrite JSON, return { cancel: true } to cancel. */
@@ -1312,7 +1312,7 @@ declare namespace Equicord {
 
     interface MessagePopoverRegistry extends UiSlotRegistry {
         /** icon is shown in the plugin UI elements list. */
-        addMessagePopoverButton(id: string, render: MessagePopoverButtonFactory, icon?: string): void;
+        addMessagePopoverButton(id: string, render: MessagePopoverButtonFactory, icon?: string, requiresMessage?: boolean): void;
         removeMessagePopoverButton(id: string): boolean;
     }
 

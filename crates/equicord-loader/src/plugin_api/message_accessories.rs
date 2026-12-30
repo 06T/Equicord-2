@@ -245,6 +245,13 @@ pub(crate) fn resolve_nodes(
     resolve_nodes_with(slot, channel, message, entries, &Value::Null)
 }
 
+pub(crate) fn needs_popover_history() -> bool {
+    let [buttons] = super::extensions::visible_matching([POPOVER], |entry| {
+        is_factory(entry) && entry.meta["requiresMessage"] == true
+    });
+    !buttons.is_empty()
+}
+
 pub(crate) fn resolve_nodes_with(
     slot: &'static str,
     channel: u64,
@@ -277,7 +284,7 @@ pub(crate) fn resolve_nodes_with(
             not(test),
             any(windows, target_os = "macos", all(target_os = "linux", target_arch = "x86_64"))
         ))]
-        if slot == DECORATION {
+        if slot == DECORATION || (slot == POPOVER && needs_popover_history()) {
             crate::api::state::hydrate_accessory_history(channel, message);
         }
     }

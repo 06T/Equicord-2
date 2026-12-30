@@ -15717,6 +15717,14 @@ fn download_all_attachments_only_offers_original_urls_when_enabled() {
     let proxy = "https://media.discordapp.net/attachments/1/2/img.png";
     let original = "https://cdn.discordapp.com/attachments/1/2/img.png";
     let key = "plugins.DownloadAllAttachments.downloadAllFileTypes";
+    assert!(crate::plugin_api::message_accessories::needs_popover_history());
+    crate::api::state::ingest("MESSAGE_CREATE", r#"{"id":"9","channel_id":"10","attachments":[]}"#);
+    for id in [9, 11] {
+        resolve_nodes(POPOVER, 10, id, visible_for_slot(POPOVER));
+        rig.pump();
+        assert!(resolve_nodes(POPOVER, 10, id, visible_for_slot(POPOVER)).is_empty());
+    }
+    assert!(crate::plugin_api::message_accessories::invalidate("10", "11"));
     for (id, all, size) in [(11, false, 40 << 20), (12, true, 40 << 20), (13, true, (1 << 30) + 1)] {
         settings_model::set(key, all);
         let message = id.to_string();
@@ -15733,6 +15741,8 @@ fn download_all_attachments_only_offers_original_urls_when_enabled() {
         );
         resolve_nodes(POPOVER, 10, id, visible_for_slot(POPOVER));
         rig.pump();
+        let shown = resolve_nodes(POPOVER, 10, id, visible_for_slot(POPOVER));
+        assert_eq!(shown[0].meta["label"], "Download All Attachments");
         rig.click(POPOVER, OWNER, OWNER, json!({"channelId":"10", "messageId":message}));
         let request = REQUEST.lock().unwrap().take();
         if size > 1 << 30 {
@@ -15743,6 +15753,8 @@ fn download_all_attachments_only_offers_original_urls_when_enabled() {
         }
     }
     settings_model::set(key, false);
+    rig.disable(OWNER);
+    assert!(!crate::plugin_api::message_accessories::needs_popover_history());
     crate::api::state::reset();
 }
 

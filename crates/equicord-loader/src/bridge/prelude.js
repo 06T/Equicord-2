@@ -2024,10 +2024,14 @@
             };
             const messagePopover = Object.freeze({
                 ...popoverSlot,
-                addMessagePopoverButton(id, render, icon) {
+                addMessagePopoverButton(id, render, icon, requiresMessage = false) {
                     if (typeof render !== "function") throw new TypeError("expected a message popover button renderer");
                     const key = String(id);
-                    popoverSlot.add(key, { messagePopoverFactory: true, ...(typeof icon === "string" ? { icon } : {}) });
+                    popoverSlot.add(key, {
+                        messagePopoverFactory: true,
+                        ...(typeof icon === "string" ? { icon } : {}),
+                        ...(requiresMessage ? { requiresMessage: true } : {}),
+                    });
                     popoverFactories.set(key, render);
                     if (!stopRenderingPopover) {
                         const stops = [
@@ -3228,8 +3232,8 @@
                 equicord.ui.messageDecorations.addMessageDecoration(manifest.name, plugin.renderMessageDecoration.bind(plugin));
             }
             if (plugin.messagePopoverButton) {
-                const { render, icon } = plugin.messagePopoverButton;
-                equicord.ui.messagePopover.addMessagePopoverButton(manifest.name, render.bind(plugin), icon);
+                const { render, icon, requiresMessage } = plugin.messagePopoverButton;
+                equicord.ui.messagePopover.addMessagePopoverButton(manifest.name, render.bind(plugin), icon, requiresMessage);
             }
             if (plugin.renderNicknameIcon) {
                 equicord.ui.nicknameIcons.addNicknameIcon(manifest.name, plugin.renderNicknameIcon.bind(plugin));

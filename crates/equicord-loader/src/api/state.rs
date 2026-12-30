@@ -1990,6 +1990,7 @@ pub(crate) fn hydrate_accessory_history(channel: u64, message: u64) {
                 if !["message_accessory", "message_decoration"]
                     .into_iter()
                     .any(crate::plugin_api::extensions::has_visible_slot)
+                    && !crate::plugin_api::message_accessories::needs_popover_history()
                 {
                     active = 0;
                 }
