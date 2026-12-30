@@ -1039,6 +1039,33 @@ pub(crate) fn render_avatar(g: &Gpui, node: &Value) -> Div {
     g.child(circle, g.text(&initial, (px * 0.44).max(10.0), 700.0, TEXT))
 }
 
+pub(super) fn render_checkbox(g: &Gpui, node: &Value) -> Div {
+    let checked = node["value"].as_bool() == Some(true);
+    let box_div = g.style(g.flex(g.div()), |style| {
+        style.px::<2>(style.layout.size, 20.0);
+        style.px::<4>(style.layout.corner_radii, 5.0);
+        style.put(style.layout.align_items, CENTER);
+        style.put(style.layout.justify_content, CENTER);
+        style.flex_shrink(0.0);
+        if checked {
+            style.background(BRAND);
+        } else {
+            style.border_with_color(MUTED);
+        }
+    });
+    let box_div = if checked {
+        g.child(box_div, g.hover_icon("icons/CheckmarkLargeBold.svg", 13.0, TEXT, TEXT))
+    } else {
+        box_div
+    };
+    let label = g.text(node["label"].as_str().unwrap_or_default(), 13.0, 500.0, TEXT);
+    let row = g.style(g.flex(g.div()), |style| {
+        style.put(style.layout.align_items, CENTER);
+        style.px::<2>(style.layout.gap, 8.0);
+    });
+    g.child(g.child(row, box_div), label)
+}
+
 pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
     if depth >= MAX_NODE_DEPTH {
         return g.div();
@@ -1256,30 +1283,7 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
             )
         }
         "checkbox" => {
-            let checked = node["value"].as_bool() == Some(true);
-            let box_div = g.style(g.flex(g.div()), |style| {
-                style.px::<2>(style.layout.size, 20.0);
-                style.px::<4>(style.layout.corner_radii, 5.0);
-                style.put(style.layout.align_items, CENTER);
-                style.put(style.layout.justify_content, CENTER);
-                style.flex_shrink(0.0);
-                if checked {
-                    style.background(BRAND);
-                } else {
-                    style.border_with_color(MUTED);
-                }
-            });
-            let box_div = if checked {
-                g.child(box_div, g.hover_icon("icons/CheckmarkLargeBold.svg", 13.0, TEXT, TEXT))
-            } else {
-                box_div
-            };
-            let label = g.text(node["label"].as_str().unwrap_or_default(), 13.0, 500.0, TEXT);
-            let row = g.style(g.flex(g.div()), |style| {
-                style.put(style.layout.align_items, CENTER);
-                style.px::<2>(style.layout.gap, 8.0);
-            });
-            let row = g.child(g.child(row, box_div), label);
+            let row = render_checkbox(g, node);
             let action = node["action"].as_str().unwrap_or_default();
             g.attach_left_click_owned(row, action, on_modal_click)
         }

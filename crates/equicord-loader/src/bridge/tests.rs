@@ -206,7 +206,7 @@ fn assert_valid_ui_node(node: &Value, ctx: &str) {
             node["text"].as_str().is_some(),
             "{ctx}: `{kind}` missing `text`: {node}"
         ),
-        "input" | "select" | "switch" | "button" | "slider" | "color" => {
+        "input" | "select" | "switch" | "checkbox" | "button" | "slider" | "color" => {
             assert!(
                 node["action"].as_str().is_some_and(|a| !a.is_empty()),
                 "{ctx}: `{kind}` missing non-empty `action`: {node}"
@@ -26795,6 +26795,45 @@ fn clip_upload_imports_unique_participants_and_preserves_manual_ids() {
     assert_eq!(data["closed"], true);
     assert_eq!(data["updates"], 4);
     rig.disable(plugin);
+}
+
+#[test]
+fn console_janitor_level_checkboxes_control_the_logger() {
+    let mut rig = Rig::new();
+    rig.builtin("ConsoleJanitor");
+    settings_model::set("plugins.ConsoleJanitor.disableLoggers", true);
+    let view = rig.render_ui("ConsoleJanitor", "allowLevel").unwrap();
+    let row = &view["children"][1];
+    assert_eq!(row["type"], "row");
+    let boxes = row["children"].as_array().unwrap();
+    assert_eq!(boxes.len(), 6);
+    for (index, level) in ["error", "warn", "trace", "log", "info", "debug"].iter().enumerate() {
+        assert_eq!(boxes[index]["type"], "checkbox");
+        assert_eq!(boxes[index]["action"], format!("toggle:{level}"));
+        assert_eq!(boxes[index]["value"], index == 0);
+    }
+    rig.ui_action("ConsoleJanitor", "allowLevel", "toggle:warn", None);
+    rig.ui_action("ConsoleJanitor", "allowLevel", "toggle:error", None);
+    rig.pump();
+    let view = rig.render_ui("ConsoleJanitor", "allowLevel").unwrap();
+    assert_eq!(view["children"][1]["children"][1]["value"], true);
+    assert_eq!(view["children"][1]["children"][0]["value"], false);
+    rig.load(
+        "LevelProbe",
+        r#"
+        const seen = [];
+        for (const [level, message] of [["warn","allowed"],["error","hidden"],["error","[GatewaySocket] allowed"]]) {
+            console[level](message, { toJSON() { seen.push(message); } });
+        }
+        equicord.storage.set("seen",seen);
+    "#,
+    );
+    rig.pump();
+    assert_eq!(
+        rig.storage("LevelProbe")["seen"],
+        json!(["allowed", "[GatewaySocket] allowed"])
+    );
+    rig.disable("ConsoleJanitor");
 }
 
 #[test]

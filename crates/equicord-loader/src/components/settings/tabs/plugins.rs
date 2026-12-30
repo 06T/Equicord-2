@@ -2291,6 +2291,14 @@ pub(in crate::components::settings) fn render_ui_node(
                 select
             }
         }
+        "checkbox" => {
+            let action = node["action"].as_str().unwrap_or_default();
+            let Ok(token) = node_token(plugin, key, action, node) else {
+                return g.div();
+            };
+            let row = crate::components::plugin_modal::render_checkbox(g, node);
+            g.attach_left_click(row, token, |token, _| component_button(token))
+        }
         "switch" => {
             let action = node["action"].as_str().unwrap_or_default();
             let Ok(token) = node_token(plugin, key, action, node) else {
