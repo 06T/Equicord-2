@@ -1851,6 +1851,12 @@ fn render_extension_tree(
                 .foreground(raw)
                 .unwrap_or_else(|| crate::components::plugin_modal::node_text_color(g, raw, extension_text_color(raw)));
             let mut label = g.text(text, size, weight, color);
+            if let Some(grow) = node["flexGrow"].as_f64() {
+                label = g.style(label, |style| {
+                    style.flex_grow(grow as f32);
+                    style.px::<1>(style.layout.min_size, 0.0);
+                });
+            }
             if let Some(width) = node["width"].as_f64() {
                 label = g.style(label, |style| style.px::<1>(style.layout.size, width as f32));
             }

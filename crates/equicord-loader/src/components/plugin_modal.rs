@@ -848,6 +848,9 @@ pub(super) fn apply_box_style(g: &Gpui, mut div: Div, node: &Value) -> (Div, Opt
             if let Some(top) = node["marginTop"].as_f64() {
                 style.px::<1>(margin, top as f32);
             }
+            if let Some(bottom) = node["marginBottom"].as_f64() {
+                style.px::<1>(margin + 16, bottom as f32);
+            }
             if let Some(left) = node["marginLeft"].as_f64() {
                 style.px::<1>(margin + 24, left as f32);
             }

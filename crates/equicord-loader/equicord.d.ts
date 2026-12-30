@@ -151,6 +151,7 @@ declare namespace Equicord {
         paddingY?: number;
         paddingLeft?: number;
         marginTop?: number;
+        marginBottom?: number;
         marginLeft?: number;
         radius?: number;
         background?: string;

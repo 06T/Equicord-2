@@ -13262,7 +13262,12 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_image_link_and_better_invi
         "thororen invited you to Equicord"
     );
     assert!(invite["children"][0].get("action").is_none());
+    assert_eq!(invite["children"][0]["wrap"], true);
+    assert_eq!(invite["children"][0]["marginBottom"], 5);
+    assert_eq!(invite["children"][0]["children"][1]["color"], "theme:text-subtle");
+    assert_eq!(invite["children"][0]["children"][1]["flexGrow"], 1);
     let row = &invite["children"][0]["children"][0];
+    assert_eq!(row["flexShrink"], 0);
     assert_eq!(row["action"], "100000000000000200");
     assert_eq!(row["children"][0]["userId"], row["action"]);
     assert_eq!(
