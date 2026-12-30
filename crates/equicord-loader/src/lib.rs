@@ -339,6 +339,8 @@ fn on_attach() {
         status.push(patches::message_alerts::install(host));
         #[cfg(all(windows, target_arch = "x86_64"))]
         status.push(patches::voice_messages_in_background::install(host));
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        status.push(patches::whos_watching::install(host));
         #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
         status.push(patches::notification_title::install(host));
         #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]

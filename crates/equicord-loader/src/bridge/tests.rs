@@ -9463,7 +9463,7 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
     let panel = || {
         all_entries()
             .into_iter()
-            .find(|e| e.owner == plugin && e.slot == "header_bar")
+            .find(|e| e.owner == plugin && e.slot == "user_area")
             .map(|e| e.meta)
     };
     rig.after(
@@ -9476,10 +9476,20 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
         r#"{"stream_key":"guild:g1:v:100","viewer_ids":["200","300","100","200"]}"#,
     );
     assert_eq!(panel().unwrap()["tooltip"], "Spectators (2)\nalice\n+1");
-    rig.click("header_bar", plugin, plugin, json!({}));
-    let node = panel().unwrap()["popout"].clone();
+    let friend = r#"{"id":"200","type":1,"nickname":"Al"}"#;
+    state::ingest("RELATIONSHIP_UPDATE", friend);
+    rig.after("RELATIONSHIP_UPDATE", friend);
+    assert_eq!(panel().unwrap()["tooltip"], "Spectators (2)\nAl\n+1");
+    rig.click("user_area", plugin, "stream-viewers", json!({}));
+    let node = crate::components::plugin_modal::OPENED
+        .lock()
+        .unwrap()
+        .last()
+        .cloned()
+        .unwrap();
     assert_valid_ui_node(&node, plugin);
     assert_eq!(node["children"][1]["action"], "200");
+    assert_eq!(node["children"][2]["text"], "+1");
     rig.after("STREAM_UPDATE", r#"{"stream_key":"guild:g1:v:100","viewer_ids":[]}"#);
     assert_eq!(panel().unwrap()["tooltip"], "No spectators");
     rig.after("STREAM_DELETE", r#"{"stream_key":"guild:g1:v:100"}"#);
@@ -15601,10 +15611,10 @@ fn whos_watching_tracks_only_the_current_users_stream() {
     rig.after("STREAM_CREATE", other);
     assert!(tooltip().is_none());
     rig.after("STREAM_CREATE", mine);
-    assert_eq!(tooltip(), Some(json!("Watching: 200")));
+    assert_eq!(tooltip(), Some(json!("Spectators (1)\n+1")));
     rig.click("user_area", "WhosWatching", "stream-viewers", json!({}));
     let list = OPENED.lock().unwrap().last().cloned().unwrap();
-    assert_eq!(list["children"][0]["children"][1]["userId"], "200");
+    assert_eq!(list["children"][1]["text"], "+1");
     rig.after("STREAM_DELETE", other);
     rig.after("STREAM_UPDATE", r#"{"stream_key":"guild:1:2:100","viewer_ids":[]}"#);
     assert_eq!(tooltip(), Some(json!("No spectators")));
