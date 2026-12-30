@@ -836,7 +836,10 @@ fn sekai_stickers_switch_poses_and_save_captioned_pngs() {
                 },
                 encodePng:async () => new Uint8Array([1,2])
             },
-            files:{...equicord.files,saveBytes:async (name,bytes) => {
+            files:{...equicord.files,async attachImage(channel,bytes) {
+                equicord.storage.set("staged",[channel,...bytes]);
+                return true;
+            },saveBytes:async (name,bytes) => {
                 equicord.storage.set("saved",[name,...bytes]);
                 return true;
             }},
@@ -851,7 +854,7 @@ fn sekai_stickers_switch_poses_and_save_captioned_pngs() {
                         opts.onAction("pose","2");
                         opts.onAction("caption","Test");
                         opts.onAction("curve");
-                        opts.onAction("save");
+                        opts.onAction(equicord.storage.get("saved") ? "attach" : "save");
                     }
                 };
             }}}
@@ -865,7 +868,10 @@ fn sekai_stickers_switch_poses_and_save_captioned_pngs() {
     );
     rig.click("chat_button", plugin, "sekai-stickers", json!({"channelId":"41"}));
     rig.pump();
+    rig.click("chat_button", plugin, "sekai-stickers", json!({"channelId":"42"}));
+    rig.pump();
     let data = rig.storage(plugin);
+    assert_eq!(data["staged"], json!(["42", 1, 2]));
     assert_eq!(data["url"], "https://st.ayaka.one/img/airi/Airi_02.png");
     assert_eq!(data["caption"], json!(["Test", 28, 0xfb8aacff_u32]));
     assert_eq!(data["frame"], json!([296, 256, 20, 3, true]));
