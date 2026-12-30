@@ -23789,8 +23789,18 @@ fn channel_tabs_keep_bookmarks_without_a_second_tab_bar() {
             "general [@1]",
         ),
         (
+            "MESSAGE_CREATE",
+            json!({"channel_id":"123","id":"1002","author":{"id":"200"}}),
+            "general [@1]",
+        ),
+        (
             "MESSAGE_ACK",
             json!({"channel_id":"123","message_id":"1001"}),
+            "general [1]",
+        ),
+        (
+            "MESSAGE_ACK",
+            json!({"channel_id":"123","message_id":"1002"}),
             "general",
         ),
         (
