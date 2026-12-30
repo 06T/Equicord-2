@@ -14893,6 +14893,11 @@ fn datastore_notifications_badges_and_cloud_apis_work_end_to_end() {
 #[test]
 fn voice_double_click_stops_the_first_join_and_never_drops_voice_updates() {
     let mut rig = Rig::new();
+    static TOASTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    plugins::natives::register("showToast", |_| {
+        TOASTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(Value::Null)
+    });
     crate::api::state::reset();
     crate::api::state::ingest(
         "READY",
@@ -14919,6 +14924,16 @@ fn voice_double_click_stops_the_first_join_and_never_drops_voice_updates() {
     let stage = r#"{"channel_id":"12"}"#;
     assert!(matches!(rig.before(join, voice), Some(Verdict::Drop)));
     assert!(matches!(rig.before(join, stage), Some(Verdict::Drop)));
+    assert_eq!(TOASTS.load(std::sync::atomic::Ordering::Relaxed), 0);
+    for channel_id in ["12", "13"] {
+        crate::api::state::ingest(
+            "VOICE_STATE_UPDATE",
+            &json!({"user_id":"848339671629299742", "channel_id":channel_id,"guild_id":"10"}).to_string(),
+        );
+        if channel_id == "12" {
+            assert!(matches!(rig.before(join, stage), Some(Verdict::Pass)));
+        }
+    }
     assert!(matches!(rig.before(join, stage), Some(Verdict::Pass)));
     assert!(matches!(rig.before(join, voice), Some(Verdict::Pass)));
     assert!(matches!(rig.before(join, voice), Some(Verdict::Drop)));
