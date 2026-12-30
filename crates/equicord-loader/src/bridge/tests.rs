@@ -32677,7 +32677,7 @@ fn recent_dm_switcher_pages_in_reverse_and_respects_toast_duration() {
 }
 
 #[test]
-fn party_mode_shows_combos_for_typing_at_each_intensity() {
+fn party_mode_exposes_the_three_native_intensities() {
     let mut rig = Rig::new();
     let (_, code) = BUILTIN
         .iter()
@@ -32690,31 +32690,32 @@ fn party_mode_shows_combos_for_typing_at_each_intensity() {
             "((equicord) => {\n",
             code,
             r#"
-    })({...equicord, ui: {...equicord.ui, overlay: {
-        viewport: () => ({ width: 900, height: 600 }),
-        draw: frame => equicord.storage.set("frame", frame)
-    }}});
-    "#,
+            })({...equicord, native:{...equicord.native, setPartyMode(...args) {
+                equicord.storage.set("update", args);
+                return true;
+            }}});
+            "#,
         ]
         .concat(),
     );
-    rig.after("equicord:keydown", r#"{"key":"a","textInputFocused":false}"#);
-    for _ in 0..4 {
-        rig.after("equicord:keydown", r#"{"key":"a","textInputFocused":true}"#);
+    let plugin = plugins::all().into_iter().find(|p| p.name == "PartyMode").unwrap();
+    let setting = &plugin.settings[0];
+    assert_eq!(setting.key, "plugins.PartyMode.superIntensePartyMode");
+    assert!(!setting.restart_needed);
+    assert_eq!(meta_default("PartyMode"), Some(0.0));
+    let choices = setting.choices.list();
+    assert_eq!(choices.len(), 3);
+    for (value, label) in ["Normal", "Better", "Project X"].into_iter().enumerate() {
+        assert_eq!(choices[value].label, label);
+        assert!(choices[value].value.is(&json!(value)));
     }
-    rig.engine.fire_all_timers();
-    assert!(rig.storage("PartyMode")["frame"].is_null());
-    for (level, count, label, size) in [(0, 6, "5x", 16), (1, 14, "6x", 12), (2, 29, "7x", 25)] {
-        settings_model::put("plugins.PartyMode.superIntensePartyMode", json!(level));
-        rig.after("equicord:keydown", r#"{"key":"b","textInputFocused":true}"#);
-        rig.engine.fire_all_timers();
-        let stored = rig.storage("PartyMode");
-        let items = stored["frame"].as_array().unwrap();
-        assert_eq!(items.len(), count);
-        assert_eq!(items[count - 2]["size"], size);
-        assert_eq!(items[count - 1]["text"], label);
-    }
-    settings_model::remove("plugins.PartyMode.superIntensePartyMode");
+    assert_eq!(rig.storage("PartyMode")["update"], json!([true, 0]));
+    settings_model::put(setting.key, json!(2));
+    rig.engine.handle(Task::Setting(setting.key.to_owned()));
+    assert_eq!(rig.storage("PartyMode")["update"], json!([null, 2]));
+    rig.disable("PartyMode");
+    assert_eq!(rig.storage("PartyMode")["update"], json!([false, null]));
+    settings_model::remove(setting.key);
 }
 
 #[test]

@@ -111,6 +111,7 @@ pub mod notification_title;
 pub mod one_ping_per_dm;
 pub mod open_channel;
 pub(crate) mod open_in_app;
+pub mod party_mode;
 pub mod permission_free_will;
 pub mod picture_in_picture;
 pub mod plain_folder_icon;
