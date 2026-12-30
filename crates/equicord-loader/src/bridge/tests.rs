@@ -713,7 +713,22 @@ fn support_helper_buttons_require_a_helper_request_and_send_permission() {
         "members":[{"user":{"id":"11"},"roles":[]},{"user":{"id":"22"},"roles":[helper]}]
     });
     state::ingest("GUILD_CREATE", &server.to_string());
-    rig.builtin("SupportHelper");
+    settings_model::set("plugins.SupportHelper.enabled", true);
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name SupportHelper\n"))
+        .unwrap();
+    rig.load(
+        "SupportHelper",
+        &[
+            "((equicord) => {\n",
+            code,
+            r#"
+        })({...equicord, PluginManager: {...equicord.PluginManager, plugins: {SupportHelper: {}}}});
+        "#,
+        ]
+        .concat(),
+    );
     for (id, author, content, expected) in [
         (101, "22", "try /equicord-debug", true),
         (102, "22", "/equicord-plugins", true),
