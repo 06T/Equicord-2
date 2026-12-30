@@ -8237,7 +8237,10 @@ fn better_sessions_dismisses_new_without_saving_a_discarded_name() {
                 stores: { ...equicord.stores, me: () => ({ id: "100" }) },
                 dataStore: {
                     ...equicord.dataStore,
-                    get: async () => ({ first: { name: "Desk", isNew: true } }),
+                    get: async () => ({
+                        first: { name: "Desk", isNew: true },
+                        second: { name: "Travel", isNew: false }
+                    }),
                     set: async (key, value) => equicord.storage.set(key, value)
                 },
                 RestAPI: { get: async () => ({ ok: true, body: { user_sessions: [
@@ -8260,6 +8263,10 @@ fn better_sessions_dismisses_new_without_saving_a_discarded_name() {
         .concat(),
     );
     rig.pump();
+    assert_eq!(
+        rig.storage(NAME)["BetterSessions_savedSessions_100"]["second"]["name"],
+        "Travel"
+    );
     for (index, title, saved) in [(1, "Desk* · NEW", "Desk"), (2, "Desk*", "Work")] {
         rig.ui_action(NAME, "", "devices", None);
         rig.pump();
@@ -8267,6 +8274,7 @@ fn better_sessions_dismisses_new_without_saving_a_discarded_name() {
         let row = &data[format!("row{index}")];
         assert_eq!(row["text"], title, "{data}");
         assert_eq!(row["tooltip"], "Linux · Firefox");
+        assert!(data["BetterSessions_savedSessions_100"].get("second").is_none());
         assert_eq!(
             data["BetterSessions_savedSessions_100"]["first"],
             json!({"name":saved,"isNew":false})
