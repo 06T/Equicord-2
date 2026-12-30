@@ -1702,7 +1702,7 @@ fn profile_pronouns(mut profiles: Vec<Value>) -> Value {
             if !profile.is_object() {
                 continue;
             }
-            if let Some(value) = profile["pronouns"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(value) = profile["pronouns"].as_str().filter(|s| !s.is_empty()) {
                 names.insert(key, Value::from(value));
             } else {
                 names.remove(&key);
@@ -3104,7 +3104,7 @@ mod tests {
             json!({"key":["1","10"],"fetched_at_ms":10,"value":{"user_profile":{"pronouns":"old"},"guild_member_profile":{"pronouns":"old"}}}),
             json!({"key":["1","11"],"fetched_at_ms":20,"value":{"guild_member_profile":{"pronouns":"she"}}}),
         ];
-        assert_eq!(profile_pronouns(profiles), json!({"1":"they", "11:1":"she"}));
+        assert_eq!(profile_pronouns(profiles), json!({"1":" they ", "11:1":"she"}));
     }
 
     #[test]

@@ -13473,7 +13473,7 @@ fn batch4_gateway_rewriters_permissions_polls_pronouns_platforms_and_media() {
         .into_iter()
         .find(|e| e.owner == "UserMessagesPronouns")
         .unwrap();
-    assert_eq!(pronouns.meta["node"]["text"], "they/them");
+    assert_eq!(pronouns.meta["node"]["text"], "• they/them");
     let clock = decorations()
         .into_iter()
         .find(|e| e.owner == "ShowTimeoutDuration")
@@ -16757,7 +16757,9 @@ fn pronouns_use_cached_guild_profiles_for_history_and_skip_bots_and_self() {
         .find(|(_, code)| code.starts_with("// @name UserMessagesPronouns\n"))
         .unwrap();
     rig.load(plugin, &["((equicord)=>{\n", code, r#"
-        })({...equicord,stores:{...equicord.stores,profilePronouns:()=>({"10:200":"She/Her","200":"They/Them","100":"Me"})}});
+        })({...equicord,stores:{...equicord.stores,profilePronouns:()=>({
+            "10:200":" She/\nHer ","12:200":"   ","13:200":"","200":"They/Them","100":"Me"
+        })}});
     "#].concat());
     rig.after("READY", r#"{"user":{"id":"100"}}"#);
     let render = |id| resolve_nodes(DECORATION, 901, id, visible_for_slot(DECORATION));
@@ -16766,6 +16768,8 @@ fn pronouns_use_cached_guild_profiles_for_history_and_skip_bots_and_self() {
         (903, "200", "11", false),
         (904, "200", "10", true),
         (905, "100", "10", false),
+        (906, "200", "12", false),
+        (907, "200", "13", false),
     ] {
         crate::api::state::ingest(
             "MESSAGE_CREATE",
@@ -16775,10 +16779,19 @@ fn pronouns_use_cached_guild_profiles_for_history_and_skip_bots_and_self() {
         render(id);
     }
     rig.pump();
-    assert_eq!(render(902)[0].meta["node"]["text"], "she/her");
-    assert_eq!(render(903)[0].meta["node"]["text"], "they/them");
+    assert_eq!(render(902)[0].meta["node"]["text"], "• she/her");
+    assert_eq!(render(903)[0].meta["node"]["text"], "• they/them");
     assert!(render(904).is_empty());
     assert!(render(905).is_empty());
+    assert!(render(906).is_empty());
+    assert_eq!(render(907)[0].meta["node"]["text"], "• they/them");
+    let format = "plugins.UserMessagesPronouns.pronounsFormat";
+    settings_model::put(format, json!("CAPITALIZED"));
+    crate::plugin_api::message_accessories::refresh_decorations(None);
+    render(902);
+    rig.pump();
+    assert_eq!(render(902)[0].meta["node"]["text"], "• She/Her");
+    settings_model::remove(format);
     settings_model::remove(key);
     crate::api::state::reset();
 }
