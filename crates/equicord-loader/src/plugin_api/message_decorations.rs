@@ -1620,7 +1620,7 @@ fn eq_message_row_post(out: *mut [u64; 4], row_self: *const u8, native_accessory
         all(any(windows, target_os = "linux"), target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64")
     ))]
-    let theme = gpui::surface_css::MessageTheme::for_row(row_ch_id, row_msg_id);
+    let theme = gpui::surface_css::ThemeAttributes::for_row(row_ch_id, row_msg_id);
     #[cfg(not(any(
         all(any(windows, target_os = "linux"), target_arch = "x86_64"),
         all(target_os = "macos", target_arch = "aarch64")

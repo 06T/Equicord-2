@@ -54,7 +54,7 @@ struct Frame {
     targets: Option<TargetFrame>,
     own: HashSet<usize>,
     generated: HashMap<usize, std::rc::Rc<super::surface_css::GeneratedStyle>>,
-    messages: HashMap<usize, super::surface_css::MessageTheme>,
+    themes: HashMap<usize, super::surface_css::ThemeAttributes>,
     #[cfg(all(windows, target_arch = "x86_64"))]
     wiggles: Option<HashMap<u64, super::surface_layers::wiggly_text::Wiggle>>,
     generated_drawables: HashSet<usize>,
@@ -260,16 +260,16 @@ pub(super) fn take_wiggle(id: u64) -> Option<super::surface_layers::wiggly_text:
     CURRENT.with_borrow_mut(|current| current.as_mut()?.wiggles.as_mut()?.remove(&id))
 }
 
-pub(super) fn register_message(identity: usize, theme: super::surface_css::MessageTheme) {
+pub(super) fn register_theme(identity: usize, theme: super::surface_css::ThemeAttributes) {
     CURRENT.with_borrow_mut(|current| {
         if let Some(frame) = current {
-            frame.messages.insert(identity, theme);
+            frame.themes.insert(identity, theme);
         }
     });
 }
 
-pub(super) fn message_theme(identity: usize) -> Option<super::surface_css::MessageTheme> {
-    CURRENT.with_borrow(|current| current.as_ref()?.messages.get(&identity).cloned())
+pub(super) fn theme(identity: usize) -> Option<super::surface_css::ThemeAttributes> {
+    CURRENT.with_borrow(|current| current.as_ref()?.themes.get(&identity).cloned())
 }
 
 pub(super) fn register_generated(identity: usize, drawable: usize, style: super::surface_css::GeneratedStyle) {

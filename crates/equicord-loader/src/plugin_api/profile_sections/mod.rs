@@ -1434,6 +1434,10 @@ extern "C-unwind" fn banner(out: *mut u8, card: usize, a: usize, b: usize, cx: u
     if user == 0 || out.is_null() || !gpui::is_ready() {
         return result;
     }
+    if let Some(theme) = gpui::surface_css::ThemeAttributes::for_profile(user) {
+        // SAFETY: banner_call verifies the returned Div and its card user.
+        theme.attach(unsafe { &*out.cast::<Div>() });
+    }
     // SAFETY: The banner uses the same card and Context as the profile body.
     let (side_bar, app) = unsafe {
         (
