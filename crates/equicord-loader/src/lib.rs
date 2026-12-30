@@ -309,6 +309,7 @@ fn on_attach() {
         status.push(patches::declutter::install(host));
         status.push(patches::party_mode::install(host));
         status.push(patches::picture_in_picture::install(host));
+        status.push(patches::pin_dms::install(host));
         status.push(patches::plain_folder_icon::install(host));
         status.push(patches::color_sighted::install(host));
         status.push(patches::custom_user_colors::install(host));

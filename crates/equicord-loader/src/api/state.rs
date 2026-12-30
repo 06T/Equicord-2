@@ -692,6 +692,10 @@ fn record_guild_settings(state: &mut ClientState, settings: &Value) {
     state.guild_settings.insert(id.to_owned(), compact(settings));
 }
 
+pub(crate) fn current_user_id() -> Option<String> {
+    with_state(|s| s.me_id.clone()).flatten()
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) fn in_voice() -> bool {
     with_state(|s| s.me_id.as_ref().is_some_and(|id| s.voice_states.contains_key(id))).unwrap_or(false)

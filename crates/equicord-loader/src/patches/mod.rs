@@ -114,6 +114,7 @@ pub(crate) mod open_in_app;
 pub mod party_mode;
 pub mod permission_free_will;
 pub mod picture_in_picture;
+pub mod pin_dms;
 pub mod plain_folder_icon;
 pub mod relaunch;
 pub mod repatch;

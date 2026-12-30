@@ -576,6 +576,7 @@ permission_free_will.onboarding_target = 0x1a0aa1a0
 picture_in_picture.player = 0x1406792a
 picture_in_picture.reader = 0x140679c5
 picture_in_picture.toggle = 0x140679a7
+pin_dms.reader = 0x11d97334
 plain_folder_icon.branch = 0xcaa5c6b
 profile_sections.about_div = none
 profile_sections.card_mode_offset = 0x2c41
