@@ -27351,10 +27351,21 @@ fn message_peek_shows_the_latest_dm_below_the_name_and_honors_mutes() {
     assert!(!items[0].below_name);
     assert!(items[1].below_name);
     assert_eq!(items[1].text.as_deref(), Some("You: hello [spoiler]"));
+    let activities = "plugins.BetterActivities.enabled";
+    let previous = settings_model::value(activities);
+    settings_model::set(activities, true);
+    assert_eq!(render(&mut rig)[1].activity_user, Some(200));
+    settings_model::set(activities, false);
+    assert_eq!(render(&mut rig)[1].activity_user, None);
+    settings_model::write_quiet(activities, previous);
     let images = r#"{"id":"211111111111111111","channel_id":"77","author":{"id":"200","username":"alice"},"attachments":[{"content_type":"image/png"},{"content_type":"image/jpeg"}]}"#;
     crate::api::state::ingest("MESSAGE_CREATE", images);
     rig.after("MESSAGE_CREATE", images);
     assert_eq!(render(&mut rig)[1].text.as_deref(), Some("alice: 2 images"));
+    let official = r#"{"id":"311111111111111111","channel_id":"77","author":{"id":"200","system":true},"content":"private"}"#;
+    crate::api::state::ingest("MESSAGE_CREATE", official);
+    rig.after("MESSAGE_CREATE", official);
+    assert_eq!(render(&mut rig)[1].text.as_deref(), Some("Official Discord Message"));
     rig.after(
         "USER_GUILD_SETTINGS_UPDATE",
         r#"{"channel_overrides":[{"channel_id":"77","muted":true}]}"#,

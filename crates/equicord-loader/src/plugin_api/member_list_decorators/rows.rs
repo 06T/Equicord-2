@@ -257,7 +257,11 @@ fn member_item_id(index: usize) -> Option<&'static str> {
 
 fn dm_item(g: &Gpui, index: usize, decoration: &Decoration) -> Div {
     let mut item = g.style(g.flex(g.div()), |style| {
-        style.flex_shrink(0.0);
+        if decoration.activity_user.is_some() {
+            style.px::<1>(style.layout.min_size, 0.0);
+        } else {
+            style.flex_shrink(0.0);
+        }
         style.put(style.layout.align_items, 4u8);
         style.px::<2>(style.layout.gap, 2.0);
         if let Some(background) = decoration.background {
@@ -282,7 +286,18 @@ fn dm_item(g: &Gpui, index: usize, decoration: &Decoration) -> Div {
     }
     if let Some(text) = &decoration.text {
         let text = g.text_shared(SharedString::owned(text), FONT_SIZE, FONT_WEIGHT, decoration.color);
+        let text = if decoration.activity_user.is_some() {
+            g.style(text, |style| {
+                style.px::<1>(style.layout.min_size, 0.0);
+                style.put(style.layout.overflow, [2u8; 2]);
+            })
+        } else {
+            text
+        };
         item = g.child(item, text);
+    }
+    if let Some(user) = decoration.activity_user {
+        item = better_activities::dm_icons(g, item, user);
     }
     if (decoration.tooltip.is_some() || decoration.click.is_some())
         && let Some(id) = member_item_id(index)

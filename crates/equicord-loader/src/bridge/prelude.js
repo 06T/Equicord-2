@@ -161,6 +161,7 @@
                 identifier,
                 items: items.map(item => ({
                     ...Object.fromEntries(decorationFields.filter(field => item[field] != null).map(field => [field, item[field]])),
+                    activityUserId: dm && item.belowName && item.showActivityIcons ? userId : undefined,
                     clickable: typeof item.onClick === "function",
                 })),
             });
