@@ -32269,7 +32269,8 @@ fn sidebar_chat_keeps_message_changes_while_loading_history() {
     crate::api::state::reset();
     crate::api::rest::set_test_mock(Some(|req: &Value| {
         assert_eq!(req["method"], "GET");
-        assert!(req["path"].as_str().unwrap().starts_with("/channels/154/messages"));
+        let path = req["path"].as_str().unwrap();
+        assert!(path.starts_with("/channels/154/messages") || path.starts_with("/channels/155/messages"));
         let text = json!([
             {"id":"4","content":"duplicate"},
             {"id":"3","content":"bulk deleted"},
@@ -32296,9 +32297,12 @@ fn sidebar_chat_keeps_message_changes_while_loading_history() {
             "((equicord) => {\n",
             code,
             r#"
-        })({...equicord, native:{...equicord.native,
-            openChannel(...args) { equicord.storage.set("jump",args); return true; }
-        }});
+        })({...equicord,
+            stores: {...equicord.stores, activeChannelId: () => "155",
+                channel: id => ({id, type:0, name:"channel" + id, guild_id:"17"})},
+            native:{...equicord.native,
+                openChannel(...args) { equicord.storage.set("jump",args); return true; }}
+        });
         "#,
         ]
         .concat(),
@@ -32330,9 +32334,22 @@ fn sidebar_chat_keeps_message_changes_while_loading_history() {
     let jump = &panel["children"][1]["children"][1]["action"];
     rig.click("header_bar", plugin, "sidebar-chat", json!({"action":jump}));
     rig.click("header_bar", plugin, "sidebar-chat", json!({"action":"jump:2"}));
-    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":"close"}));
     assert_eq!(lines, ["Ada: edited", "Unknown: new"]);
-    assert_eq!(rig.storage(plugin)["jump"], json!(["154", null, "1"]));
+    assert_eq!(rig.storage(plugin)["jump"], json!(["154", "17", "1"]));
+    let switch = panel["children"].as_array().unwrap().last().unwrap()["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|button| button["label"] == "Switch Channels")
+        .expect("switch available on the first sidebar chat");
+    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":switch["action"]}));
+    assert_eq!(rig.storage(plugin)["jump"], json!(["154", "17"]));
+    let switched = crate::plugin_api::extensions::all_entries()
+        .into_iter()
+        .find(|entry| entry.owner == plugin && entry.slot == "header_bar")
+        .unwrap();
+    assert_eq!(switched.meta["popout"]["children"][0]["title"], "channel155");
+    rig.click("header_bar", plugin, "sidebar-chat", json!({"action":"close"}));
     rig.disable(plugin);
 }
 
