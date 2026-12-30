@@ -224,7 +224,7 @@ accountPanelServerProfile, addAttachments, advancedPermissions, altKrispSwitch, 
 | toggleVideoBind | Windows and macOS distinguish right modifiers and numpad digits and operators on focused key events. Linux lacks side and numpad detection. Lock keys, Pause, PrintScreen and ContextMenu depend on Phoenix forwarding the key. |
 | toneIndicators | Live and historical rows show hoverable indicators below the message. Missing inline tooltips on the original text. |
 | typingIndicator | On supported Windows x64 builds, sidebar channel names show up to three avatars, animated dots and typing tooltips. Other builds use the toolbar. Avatar popouts and localized tooltips are missing. |
-| typingTweaks | Native typing bar renders avatars, role colors, alternative multi-user formatting and preserves custom typing suffixes. Self display depends on a typing event from the gateway, and clickable profiles remain open. |
+| typingTweaks | Native typing bar renders avatars, role colors and alternative multi-user formatting. Avatars and matched names open profiles where the profile hook is available. Self display depends on a gateway typing event. CustomUserColors integration is missing. |
 | universalMention | Offers up to three cached matches in the composer after two characters and resolves typed names on send. Missing native autocomplete integration. |
 | unreadBadgeCount | Toolbar badges for three channels or threads in the current server. Tracks live messages only, up to 1,000 per channel across 256 channels. Missing initial counts and channel list placement. |
 | urlHighlighter | Live and cached messages show colored domain labels and bold or underlined links. Colors are below the message, not on the link itself. Cached embeds get labels only. |
