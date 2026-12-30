@@ -1726,6 +1726,7 @@ fn render_extension_tree(
                     Some(color) => (color, context.foreground(None).unwrap_or(color), None),
                     None => Gpui::slot_icon_colors(node),
                 };
+                let color = crate::components::plugin_modal::node_text_color(g, node["color"].as_str(), color);
                 let icon = g.hover_icon(icon_path, size, color, hover);
                 let icon = if let Some(tooltip) = node["tooltip"].as_str().filter(|text| !text.is_empty())
                     && let Some(place) = next()
@@ -1998,6 +1999,7 @@ pub(in crate::components::settings) fn render_ui_node(
             if let Some(icon_path) = g.valid_icon(node) {
                 let size = node["size"].as_f64().unwrap_or(16.0) as f32;
                 let (color, hover, _) = Gpui::slot_icon_colors(node);
+                let color = crate::components::plugin_modal::node_text_color(g, node["color"].as_str(), color);
                 g.hover_icon(icon_path, size, color, hover)
             } else {
                 g.div()

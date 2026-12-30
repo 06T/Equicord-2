@@ -1780,6 +1780,7 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
         })({
             ...equicord,
             iconNames: () => ["icons/Clock.svg", "icons/ClockPlus.svg"],
+            styles: {...equicord.styles, colorTokens: () => ["background-base-lowest", "text-muted"]},
             native: {...equicord.native, copyToClipboard(text) {
                 equicord.storage.set("copies", [...equicord.storage.get("copies", []), text]);
                 return true;
@@ -1794,6 +1795,11 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
                     options.onAction("copy-color");
                     options.onAction("prev");
                     options.onAction("copy-color");
+                    options.onAction("filter", "TEXT_MUTED");
+                    const filtered = equicord.storage.get("palette");
+                    options.onAction("color", filtered.find(option => option.label === "--text-muted").value);
+                    options.onAction("copy-color");
+                    options.onAction("copy-code");
                     options.onAction("color", "#112233");
                     options.onAction("copy-name");
                     options.onAction("copy-path");
@@ -1801,13 +1807,18 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
                     const copy = options.body.children[2].children.find(button => button.id === "copy-code");
                     options.onAction(copy.action);
                 });
-                return {update({body}) { equicord.storage.set("preview", body.children[0].children); }};
+                return {update({body}) {
+                    equicord.storage.set("preview", body.children[0].children);
+                    equicord.storage.set("palette", body.children[1].options);
+                }};
             }}}
         });
         "##,
         ]
         .concat(),
     );
+    rig.ui_action("IconViewer", "$tab", "search", Some("pl clo"));
+    assert_eq!(rig.render_ui("IconViewer", "$tab").unwrap()["children"][1]["icons"], json!([]));
     rig.ui_action("IconViewer", "$tab", "search", Some("plus clock"));
     let grid = rig.render_ui("IconViewer", "$tab").unwrap();
     assert_eq!(grid["children"][1]["icons"], json!(["icons/ClockPlus.svg"]));
@@ -1819,7 +1830,9 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
         json!([
             "active",
             "default",
-            "link",
+            "var(--text-muted)",
+            "var(--text-muted)",
+            r#"const icon: Equicord.UiNode = { type: "icon", icon: "icons/ClockPlus.svg", size: 16, color: "theme:text-muted" };"#,
             "ClockPlus",
             "icons/ClockPlus.svg",
             "#112233",
@@ -1828,6 +1841,7 @@ fn icon_viewer_previews_and_copies_the_selected_icon() {
     );
     let preview = state["preview"].as_array().unwrap();
     assert_eq!(preview.len(), 6);
+    assert_eq!(state["palette"].as_array().unwrap().len(), 2);
     assert!(
         preview
             .iter()

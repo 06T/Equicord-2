@@ -1034,6 +1034,7 @@ pub(super) fn style_op(shared: &Shared, owner: &str, op: &str, payload: &str) ->
             Err(error) => json!({ "error": error }),
         },
         "listThemes" => json!({ "value": crate::api::styles::list_themes() }),
+        "colorTokens" => json!({ "value": crate::components::theme_engine::color_tokens() }),
         "readTheme" => match crate::api::styles::read_theme(payload["name"].as_str().unwrap_or_default()) {
             Ok(css) => json!({ "value": css }),
             Err(error) => json!({ "error": error }),

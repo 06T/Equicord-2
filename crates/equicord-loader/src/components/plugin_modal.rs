@@ -1365,7 +1365,8 @@ pub(super) fn render_node(g: &Gpui, node: &Value, depth: usize) -> Div {
         "icon" => {
             if let Some(icon_path) = g.valid_icon(node) {
                 let size = node["size"].as_f64().unwrap_or(16.0) as f32;
-                let color = parse_color(node["color"].as_str(), MUTED);
+                let raw = node["color"].as_str();
+                let color = node_text_color(g, raw, parse_color(raw, MUTED));
                 g.hover_icon(icon_path, size, color, color)
             } else {
                 g.div()

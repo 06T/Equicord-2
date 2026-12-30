@@ -1671,6 +1671,7 @@ declare const equicord: {
         getQuickCss(): string;
         setQuickCss(css: string): void;
         listThemes(): string[];
+        colorTokens(): string[];
         readTheme(name: string): string;
         writeTheme(name: string, css: string): void;
         deleteTheme(name: string): void;

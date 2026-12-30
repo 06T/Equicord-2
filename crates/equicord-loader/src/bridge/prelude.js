@@ -2708,6 +2708,9 @@
             listThemes() {
                 return JSON.parse(host.styleOp("listThemes", "{}")).value ?? [];
             },
+            colorTokens() {
+                return JSON.parse(host.styleOp("colorTokens", "{}")).value ?? [];
+            },
             readTheme(name) {
                 const res = JSON.parse(host.styleOp("readTheme", JSON.stringify({ name: String(name) })));
                 if (res.error !== undefined) throw new Error(res.error);
