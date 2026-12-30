@@ -3411,7 +3411,8 @@ fn typing_indicator_targets_sidebar_rows_and_clears_threads() {
             "((equicord) => {\n",
             code,
             r#"
-        })({...equicord,native:{...equicord.native,setChannelTyping(rows) {
+        })({...equicord,PluginManager:{...equicord.PluginManager,isPluginEnabled:()=>false},
+        native:{...equicord.native,setChannelTyping(rows) {
             equicord.storage.set("rows", rows);
         }}});
         "#,
