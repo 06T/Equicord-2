@@ -1330,9 +1330,10 @@ unsafe extern "C-unwind" fn append(parent: *mut Div, list: *const [usize; 3]) ->
     let g = Gpui;
     let Some(buttons) = buttons else {
         reset_actions();
-        let row = unsafe { original(parent, list) };
-        let hidden = g.style(row, |style| style.put(style.layout.display, 3u8));
-        return add_buttons(&g, g.child(g.flex(g.div()), hidden), &wrappers);
+        let mut hidden = g.style(g.div(), |style| style.put(style.layout.display, 3u8));
+        // SAFETY: the native append moves out of `hidden`, so the initialized parent is still ours to move.
+        let row = unsafe { g.child(parent.read(), original(&mut hidden, list)) };
+        return add_buttons(&g, row, &wrappers);
     };
     let collapse = cfg!(windows)
         && buttons
