@@ -12703,7 +12703,7 @@ fn rest_and_command_batch3_stop_auto_unread_status_presets_read_all_unsuppress_p
     assert_eq!(source["children"][1]["text"], "nsfw");
     assert_eq!(source["children"][2]["icon"], "icons/ChevronSmallRight.svg");
     let timestamp = &footer["children"][2];
-    assert!(timestamp["text"].as_str().unwrap().contains("2024"));
+    assert!(timestamp["children"][0]["text"].as_str().unwrap().contains("2024"));
     assert!(timestamp.get("action").is_none());
     rig.after(
         "equicord:extension-action",
