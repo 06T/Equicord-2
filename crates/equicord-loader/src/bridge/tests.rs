@@ -4952,6 +4952,7 @@ fn text_replace_applies_string_regex_scopes_and_exempt_channels() {
 
     // Outgoing myMessages + space-padded matching + regex + \n unescaping.
     assert_eq!(rig.send("brb 5k"), "be right back 5,000");
+    assert_eq!(rig.send("/path 5k"), "/path 5,000");
     assert_eq!(rig.send("allow secret"), "allow redacted");
     assert_eq!(rig.send("allow skip secret"), "allow skip secret");
     assert_eq!(rig.send("hi"), "hi"); // othersMessages rule must not touch outgoing
@@ -5025,6 +5026,26 @@ fn text_replace_applies_string_regex_scopes_and_exempt_channels() {
     assert!(tree_json.contains("Regex Replacements"));
     assert!(tree_json.contains("Export JSON"));
 
+    let plugin = "TextReplace";
+    let order = || settings_model::value("plugins.TextReplace.stringRules").unwrap();
+    let initial = order();
+    let tree = rig.render_ui(plugin, "replace").unwrap().to_string();
+    assert!(tree.contains("drag:stringRules:0"));
+    assert!(tree.contains("drop:stringRules:2"));
+    rig.ui_action(plugin, "replace", "drag:stringRules:0", Some("down,before"));
+    rig.ui_action(plugin, "replace", "drop:stringRules:2", Some("drag,after"));
+    rig.ui_action(plugin, "replace", "drop:stringRules:2", Some("up,after"));
+    assert_eq!(order()[2], initial[0]);
+    rig.ui_action(plugin, "replace", "search:stringRules", Some("brb"));
+    let filtered = rig.render_ui(plugin, "replace").unwrap().to_string();
+    assert!(!filtered.contains("drag:stringRules:"));
+    rig.ui_action(plugin, "replace", "drag:stringRules:2", Some("down,before"));
+    rig.ui_action(plugin, "replace", "drop:stringRules:0", Some("up,before"));
+    assert_eq!(order()[2], initial[0]);
+    rig.ui_action(plugin, "replace", "search:stringRules", Some(""));
+    rig.ui_action(plugin, "replace", "drag:stringRules:2", Some("down,before"));
+    rig.ui_action(plugin, "replace", "drop:stringRules:0", Some("up,before"));
+    assert_eq!(order(), initial);
     rig.disable("TextReplace");
     assert_eq!(content(), "hi again");
     gateway::disable_local();

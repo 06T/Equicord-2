@@ -1649,7 +1649,6 @@ impl Gpui {
         self.image_listeners(div, [handler as usize, usize::from(hover), 0])
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
     pub(crate) fn attach_tile_pointer(&self, div: Div, index: usize, handler: fn(usize, &str, f32, f32)) -> Div {
         self.image_listeners(div, [handler as usize, 0, index + 1])
     }

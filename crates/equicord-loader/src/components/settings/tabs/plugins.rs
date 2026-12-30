@@ -1961,6 +1961,26 @@ fn node_token(plugin: &str, key: &str, action: &str, node: &Value) -> Result<&'s
     }
 }
 
+fn drag_target(g: &Gpui, div: Div, plugin: &str, key: &str, node: &Value) -> Div {
+    static ACTIONS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let Some(action) = node["dragAction"].as_str() else {
+        return div;
+    };
+    let Ok(token) = node_token(plugin, key, action, node) else {
+        return div;
+    };
+    let mut actions = ACTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    let index = actions.iter().position(|&s| s == token).unwrap_or_else(|| {
+        actions.push(token);
+        actions.len() - 1
+    });
+    drop(actions);
+    g.attach_tile_pointer(div, index, |index, kind, _, y| {
+        let token = ACTIONS.lock().unwrap_or_else(|e| e.into_inner())[index];
+        component_input(token, &format!("{kind},{}", if y < 0.5 { "before" } else { "after" }));
+    })
+}
+
 pub(in crate::components::settings) fn render_ui_node(
     g: &Gpui,
     plugin: &'static str,
@@ -1980,7 +2000,7 @@ pub(in crate::components::settings) fn render_ui_node(
             for child in node["children"].as_array().into_iter().flatten() {
                 stack = g.child(stack, render_ui_node(g, plugin, key, child, depth + 1, scroll));
             }
-            stack
+            drag_target(g, stack, plugin, key, node)
         }
         "row" => {
             let gap = node["gap"].as_f64().unwrap_or(8.0) as f32;
@@ -2014,7 +2034,7 @@ pub(in crate::components::settings) fn render_ui_node(
             for child in node["children"].as_array().into_iter().flatten() {
                 container = g.child(container, render_ui_node(g, plugin, key, child, depth + 1, scroll));
             }
-            container
+            drag_target(g, container, plugin, key, node)
         }
         "divider" => g.divider(),
         "avatar" | "markdown" => crate::components::plugin_modal::render_node(g, node, depth),
