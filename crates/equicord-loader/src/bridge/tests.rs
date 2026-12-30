@@ -11307,8 +11307,15 @@ fn status_presets_can_keep_apply_and_remove_a_status_in_the_account_menu() {
             code,
             r#"
         })({...equicord,userSettings:{...equicord.userSettings,
-            getSetting:()=>({text:"Focus",emojiId:"0",emojiName:"📚",createdAtMs:"5000",expiresAtMs:"65000"}),
-            updateSetting:async(group,key,value)=>equicord.storage.set("applied",value)
+            getSetting:()=>equicord.storage.get("applied")
+                ? {text:"",emojiId:"0",emojiName:"🌙",createdAtMs:String(+new Date(2025,1,1,14)),expiresAtMs:String(+new Date(2025,1,2))}
+                : {text:"Focus",emojiId:"0",emojiName:"📚",createdAtMs:"5000",expiresAtMs:"65000"},
+            updateSetting:async(group,key,value)=>{
+                const date = new Date(Number(value.createdAtMs));
+                date.setHours(24,0,0,0);
+                equicord.storage.set("midnight",String(+date));
+                equicord.storage.set("applied",value);
+            }
         }});
     "#,
         ]
@@ -11336,6 +11343,28 @@ fn status_presets_can_keep_apply_and_remove_a_status_in_the_account_menu() {
     assert_eq!(rig.storage(plugin)["applied"]["emojiName"], "📚");
     assert_eq!(rig.storage(plugin)["applied"]["text"], "Focus");
     assert_eq!(settings_model::value(key), Some(json!({})));
+    rig.before("equicord:context-menu-patch", &menu).unwrap();
+    rig.click(
+        "context_menu",
+        plugin,
+        "status-presets-keep",
+        json!({"target":"account"}),
+    );
+    assert_eq!(settings_model::value(key).unwrap()[""]["clearAfter"], "TODAY");
+    let Some(Verdict::Replace(rows)) = rig.before("equicord:context-menu-patch", &menu) else {
+        panic!("missing emoji preset")
+    };
+    assert!(rows.contains("🌙"));
+    rig.click(
+        "context_menu",
+        plugin,
+        "status-presets-apply-0",
+        json!({"target":"account"}),
+    );
+    let stored = rig.storage(plugin);
+    assert_eq!(stored["applied"]["emojiName"], "🌙");
+    assert_eq!(stored["applied"]["expiresAtMs"], stored["midnight"]);
+    settings_model::write_quiet(key, None);
 }
 
 #[test]
