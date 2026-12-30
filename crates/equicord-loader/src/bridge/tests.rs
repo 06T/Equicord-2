@@ -12701,8 +12701,24 @@ fn url_highlighter_colors_cached_hosts_and_skips_spoilers_and_code() {
     state::reset();
     gateway::enable_local();
     let key = "plugins.UrlHighlighter.patterns";
-    settings_model::put(key, json!([{"pattern":"*.example.org*","color":"#12ab34"}]));
+    settings_model::put(key, json!([]));
     rig.builtin("UrlHighlighter");
+    for _ in 0..3 {
+        rig.ui_action("UrlHighlighter", "patterns", "add", None);
+    }
+    let editor = rig.render_ui("UrlHighlighter", "patterns").unwrap();
+    assert_valid_ui_node(&editor, "UrlHighlighter.patterns");
+    assert_eq!(editor["children"][1]["children"][0]["value"], "");
+    assert_eq!(editor["children"][1]["children"][1]["value"], "#eb7396");
+    assert_eq!(editor["children"][4]["action"], "add");
+    let plain = json!({"content": "https://example.org"}).to_string();
+    assert!(!matches!(
+        rig.before("MESSAGE_CREATE", &plain),
+        Some(Verdict::Replace(_))
+    ));
+    rig.ui_action("UrlHighlighter", "patterns", "pattern:1", Some(" *.EX?MPLE.org* "));
+    rig.ui_action("UrlHighlighter", "patterns", "color:1", Some("#12AB34"));
+    rig.ui_action("UrlHighlighter", "patterns", "pattern:2", Some("*"));
     let original = "See https://one.example.org/test `https://two.example.org` ||https://three.example.org||";
     let node = rig.message_accessory(
         "UrlHighlighter",
@@ -12725,6 +12741,13 @@ fn url_highlighter_colors_cached_hosts_and_skips_spoilers_and_code() {
         rig.before("MESSAGE_CREATE", &wrapped),
         Some(Verdict::Replace(_))
     ));
+    rig.ui_action("UrlHighlighter", "patterns", "delete:0", None);
+    rig.ui_action("UrlHighlighter", "patterns", "pattern:0", Some(""));
+    rig.ui_action("UrlHighlighter", "patterns", "delete:1", None);
+    assert_eq!(
+        settings_model::value(key),
+        Some(json!([{"pattern":"","color":"#12ab34"}]))
+    );
     rig.disable("UrlHighlighter");
     gateway::disable_local();
     settings_model::remove(key);
@@ -12797,8 +12820,8 @@ fn gateway_enrichment_batch3_tidal_magnet_highlighter_image_link_and_better_invi
     rig.builtin("RichMagnetLinks");
     rig.builtin("ImageLink");
     rig.builtin("UrlHighlighter");
-    rig.ui_action("UrlHighlighter", "patterns", "draftPattern", Some("*github.com*"));
     rig.ui_action("UrlHighlighter", "patterns", "add", None);
+    rig.ui_action("UrlHighlighter", "patterns", "pattern:0", Some("*github.com*"));
     assert_eq!(
         settings_model::value("plugins.UrlHighlighter.patterns").unwrap()[0]["pattern"],
         "*github.com*"
