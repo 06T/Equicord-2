@@ -14642,16 +14642,19 @@ fn image_filename_hides_spoilers_and_keeps_gif_host_links() {
                 {"url":"https://example.org/readme.txt"}
             ],
             "embeds": [
-                {"type":"gifv", "url":"https://tenor.com/view/example"},
-                {"type":"image", "image":{"url":"https://example.org/other%20image.webp"}}
+                {"type":"gifv", "url":"https://tenor.com/view/example","thumbnail":{"url":"https://example.org/frame.jpg"}},
+                {"type":"image", "image":{"url":"https://example.org/other%20image.webp"}},
+                {"type":"rich","url":"https://example.org/post","thumbnail":{"proxy_url":"https://example.org/cover.png"}},
+                {"type":"rich","spoiler":true,"image":{"url":"https://example.org/hidden.png"}}
             ]
         }),
     );
     let rows = node["children"].as_array().unwrap();
-    assert_eq!(rows.len(), 3, "{node}");
+    assert_eq!(rows.len(), 4, "{node}");
     assert_eq!(rows[0]["tooltip"], "test.png");
     assert_eq!(rows[1]["tooltip"], "https://tenor.com/view/example");
     assert_eq!(rows[2]["tooltip"], "other image.webp");
+    assert_eq!(rows[3]["tooltip"], "cover.png");
     rig.disable("ImageFilename");
 }
 
