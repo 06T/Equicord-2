@@ -889,24 +889,44 @@ fn remix_opens_the_selected_attachment_and_exports_the_rotated_crop() {
             r#"
         })({...equicord,
             stores:{...equicord.stores,message:() => ({attachments:["a","b"].map(id => ({
-                id,filename:id+".png",url:"https://cdn.discordapp.com/"+id+".png"
+                id,filename:id+".png",content_type:id==="a"?"video/mp4":"image/png",url:"https://cdn.discordapp.com/"+id+".png"
             }))})},
             images:{
                 decode:async () => [{width:800,height:600}],
                 text:async (width,caption) => ({width,height:60,caption}),
                 canvas:async (width,height,layers) => ({width,height,layers,data:new Uint8Array(width*height*4)}),
                 encodePng:async frame => {
-                    if (frame.width===480) equicord.storage.set("result",{height:frame.height,layers:frame.layers});
+                    if (frame.width===480) {
+                        const pixel = (x,y) => Array.from(frame.data.slice(4*(y*480+x),4*(y*480+x+1)));
+                        equicord.storage.set("result",{
+                            height:frame.height,layers:frame.layers,
+                            brush:[pixel(240,310),pixel(240,329),pixel(240,330)],
+                            filled:[pixel(96,160),pixel(95,160)],
+                            erased:pixel(240,320),
+                            arrow:[pixel(377,514),pixel(377,517)],
+                            cropped:[pixel(389,120),pixel(360,160),pixel(90,120)],
+                        });
+                    }
                     return new Uint8Array([1]);
                 }
             },
             files:{...equicord.files,saveBytes:async name => equicord.storage.set("filename",name)},
             ui:{...equicord.ui,modals:{...equicord.ui.modals,open(opts) {
-                const actions = [["rotate"],["crop","10"],["flip"],["caption","Example"],["save"]];
+                const actions = [
+                    ["tool:draw"],["image-pointer","down,0.75,0.75"],["image-pointer","up,0.75,0.75"],
+                    ["clear"],["image-pointer","down,0.75,0.25"],["image-pointer","up,0.75,0.25"],
+                    ["rotate"],["crop","10"],["flip"],["caption","Example"],
+                    ["tool:draw"],["image-pointer","down,0.5,0.5"],["image-pointer","up,0.5,0.5"],
+                    ["tool:erase"],["brush","3"],["image-pointer","down,0.5,0.5"],["image-pointer","up,0.5,0.5"],
+                    ["tool:shape"],["brush","500"],["fill"],["image-pointer","down,0.2,0.2"],["image-pointer","up,0.3,0.3"],
+                    ["brush","1"],["shape:Arrow"],["image-pointer","down,0.6,0.8"],["image-pointer","up,0.8,0.8"],
+                    ["save"],
+                ];
+                const count = actions.length;
                 return {native:true,close:opts.onClose,previewPng:() => "preview.png",update({body}) {
                     const preview = body.children[0].children[0];
                     if (preview.src !== "preview.png" || body.children.at(-1).children[0].children[0].disabled) return;
-                    if (actions.length === 5) equicord.storage.set("preview",preview);
+                    if (actions.length === count) equicord.storage.set("preview",preview);
                     const action = actions.shift();
                     if (action) Promise.resolve().then(() => opts.onAction(...action));
                 }};
@@ -919,10 +939,20 @@ fn remix_opens_the_selected_attachment_and_exports_the_rotated_crop() {
         ]
         .concat(),
     );
-    rig.before(
-        "equicord:context-menu-patch",
-        r#"{"navId":"message","navIds":["message"],"channelId":"2","messageId":"1","attachmentId":"b","children":[]}"#,
-    );
+    let event = "equicord:context-menu-patch";
+    let mut menu = json!({
+        "navId":"message","navIds":["message"],"channelId":"2","messageId":"1","attachmentId":"a",
+        "children":[[{"native":0,"id":"copy-text","label":"Copy Text"},{"native":1,"label":"Next"}]]
+    });
+    if let Some(Verdict::Replace(rows)) = rig.before(event, &menu.to_string()) {
+        assert!(!rows.contains("vc-remix"));
+    }
+    menu["attachmentId"] = json!("b");
+    let Some(Verdict::Replace(rows)) = rig.before(event, &menu.to_string()) else {
+        panic!("missing remix action")
+    };
+    let index = rows.find("vc-remix").unwrap();
+    assert!(rows.find("Copy Text").unwrap() < index && index < rows.find("Next").unwrap());
     rig.click(
         "context_menu",
         "RemixRevived",
@@ -937,6 +967,13 @@ fn remix_opens_the_selected_attachment_and_exports_the_rotated_crop() {
     assert_eq!(saved["filename"], "remix.png");
     let result = &saved["result"];
     assert_eq!(result["height"], 640);
+    let red = [255, 0, 0, 255];
+    let clear = [0; 4];
+    assert_eq!(result["brush"], json!([red, red, clear]));
+    assert_eq!(result["filled"], json!([red, clear]));
+    assert_eq!(result["erased"], json!(clear));
+    assert_eq!(result["arrow"], json!([red, clear]));
+    assert_eq!(result["cropped"], json!([red, clear, clear]));
     let image = &result["layers"][0];
     assert_eq!(image["rotate"], 90);
     assert_eq!(image["flipX"], true);
