@@ -8359,16 +8359,23 @@ fn fix_images_quality_dearrow_translate_i_remember_you_and_voice_stats() {
     }
     let all = rig.render_ui(plugin, key).unwrap().to_string();
     assert!(all.contains("reply") && !all.contains("forward"), "{all}");
-    rig.ui_action(plugin, key, "filter", Some("ALIce"));
+    rig.ui_action(plugin, key, "filter", Some("ali"));
     let results = rig.render_ui(plugin, key).unwrap();
-    let rows = results["children"][1]["children"][0]["children"].as_array().unwrap();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[1]["children"][1]["name"], "alice");
-    let action = rows[1]["children"][3]["action"].as_str().unwrap();
+    let rows = results["children"][1]["children"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["children"][1]["name"], "alice");
+    assert!(results["children"][2].to_string().contains("Renamed"));
+    let action = rows[0]["children"][3]["action"].as_str().unwrap();
     rig.ui_action(plugin, key, action, None);
     assert_eq!(VIEWED.lock().unwrap().as_deref(), Some("20000000000000000"));
-    rig.ui_action(plugin, key, "filter", Some("unknown"));
-    assert!(rig.render_ui(plugin, key).unwrap().to_string().contains("No matches"));
+    rig.ui_action(plugin, key, "filter", Some("Dan"));
+    let results = rig.render_ui(plugin, key).unwrap();
+    let matches = &results["children"][1]["children"];
+    assert_eq!(matches.as_array().unwrap().len(), 2);
+    assert!(!matches.to_string().contains("(owner)"));
+    assert!(results["children"][2].to_string().contains("(owner)"));
+    rig.ui_action(plugin, key, "filter", Some("ALIce"));
+    assert_eq!(rig.render_ui(plugin, key).unwrap()["children"][1]["children"], json!([]));
     settings_model::set("plugins.IRememberYou.enabled", false);
     rig.engine
         .handle(Task::Setting("plugins.IRememberYou.enabled".to_owned()));
