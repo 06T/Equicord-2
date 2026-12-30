@@ -22504,7 +22504,9 @@ fn edit_users_passes_avatar_preferences_and_both_decoration_formats_to_member_ro
     let images = &data["images"];
     assert_eq!(images["42"]["avatar"], "https://example.test/me.png");
     assert!(images["42"]["decoration"].as_str().unwrap().contains("old%20hash.png"));
-    assert!(images["43"]["avatar"].is_null());
+    assert_eq!(images["43"]["avatar"], "https://example.test/other.png");
+    assert_eq!(images["43"]["preferServer"], true);
+    assert_eq!(images["42"]["preferServer"], false);
     assert!(images["43"]["decoration"].as_str().unwrap().contains("blue.png"));
     assert_eq!(images["44"]["avatar"], "https://cdn.discordapp.com/embed/avatars/0.png");
     assert!(images["45"].is_null());
