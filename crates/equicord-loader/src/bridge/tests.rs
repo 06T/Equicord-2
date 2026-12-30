@@ -32159,13 +32159,44 @@ fn parity_e_and_f_plugins_run_their_core_paths() {
     // FolderNotificationSettings adds Mute Folder for a server inside a folder.
     crate::plugin_api::user_settings::ingest(
         "READY",
-        &json!({ "user_settings": { "guild_folders": [{ "id": 42, "name": "Dev", "guild_ids": ["9001", "9002"] }] } }),
+        &json!({ "user_settings": { "guild_folders": [
+            { "id": 42, "name": "Dev", "guild_ids": ["9001", "9002"] },
+            { "id": -1, "guild_ids": ["9003"] }
+        ] } }),
     );
     crate::api::state::ingest(
         "READY",
         r#"{"user_guild_settings":{"entries":[{"guild_id":"9001","muted":true,"message_notifications":2}]}}"#,
     );
     rig.builtin("FolderNotificationSettings");
+    let plugin = "FolderNotificationSettings";
+    let mute = "vc-folderNotifications-muteFolder";
+    let unmute = "vc-folderNotifications-unmuteFolder";
+    let signed = u64::MAX.to_string();
+    for (folder, can_mute, can_unmute) in [("404", false, false), ("42", true, true), (&*signed, true, false)] {
+        let data = json!({"navId":"folder-context","folderId":folder,"rows":[
+            {"owner":plugin,"target":"folder-context","id":mute},
+            {"owner":plugin,"target":"folder-context","id":unmute}
+        ],"answers":{}});
+        let Some(Verdict::Replace(out)) = rig.before(crate::plugin_api::context_menu::OPEN_EVENT, &data.to_string())
+        else {
+            panic!("missing folder actions")
+        };
+        let answers = serde_json::from_str::<Value>(&out).unwrap();
+        assert_eq!(answers["answers"][plugin][mute].is_object(), can_mute);
+        assert_eq!(answers["answers"][plugin][unmute].is_object(), can_unmute);
+    }
+    rest.lock().unwrap().clear();
+    for folder in ["42", &*signed, &*signed] {
+        rig.click("context_menu", plugin, mute, json!({"target":"folder-context","folderId":folder}));
+        rig.pump();
+    }
+    {
+        let calls = rest.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["path"], "/users/@me/guilds/9003/settings");
+        assert_eq!(calls[0]["body"], json!({"muted":true}));
+    }
     let guild_menu = json!({
         "navId": "guild-context",
         "navIds": ["guild-context"],
