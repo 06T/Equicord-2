@@ -26212,6 +26212,10 @@ fn full_search_context_uses_the_result_ids_and_preserves_native_rows() {
         panic!("missing message actions")
     };
     assert!(!out.contains("vc-full-search-copy-link"));
+    menu["userId"] = json!("37");
+    let _ = rig.before(event, &menu.to_string());
+    rig.click("context_menu", plugin, "vc-full-search-profile", json!({"target":"message"}));
+    assert_eq!(rig.storage(plugin)["profile"], "37");
     menu["userId"] = json!("31");
     menu["children"] = json!([[
         {"native":0,"id":"devmode-copy-id-21","label":"Copier l’identifiant du message"},

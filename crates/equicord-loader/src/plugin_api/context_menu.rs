@@ -1726,6 +1726,7 @@ fn transform_menu_slice(
             None => return None,
         };
         if target == "message"
+            && search.is_none()
             && ctx.message_id != 0
             && CHAT_MSG_AUTHOR_FOR_MSG.load(Ordering::Acquire) == ctx.message_id
         {
@@ -2761,7 +2762,15 @@ fn locate_selection(image: &Image, message: usize) -> Result<usize, String> {
 }
 
 #[cfg(any(test, target_arch = "x86_64"))]
-fn locate_search_menu(image: &Image, entry_size: usize) -> Result<(usize, usize), String> {
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct SearchFields {
+    ids: usize,
+    author: usize,
+    author_id: usize,
+}
+
+#[cfg(any(test, target_arch = "x86_64"))]
+fn locate_search_menu(image: &Image, entry_size: usize) -> Result<(usize, SearchFields), String> {
     let mut candidates = HashSet::new();
     for at in image.locations_in_file(b"discord-desktop-search/src/nav/menus/message_search.rs") {
         for site in image.lea_refs(at) {
@@ -2779,6 +2788,8 @@ fn locate_search_menu(image: &Image, entry_size: usize) -> Result<(usize, usize)
                 continue;
             };
             let mut ids = HashSet::new();
+            let mut author_label = None;
+            let mut author_fields = HashSet::new();
             let mut returns_rows = false;
             flow::walk::<()>(image, start, end, |insn, state| {
                 let target = match insn.op {
@@ -2803,6 +2814,24 @@ fn locate_search_menu(image: &Image, entry_size: usize) -> Result<(usize, usize)
                 {
                     ids.insert(offset as usize);
                 }
+                if insn.at > author && author_label.is_none() && matches!(state.argument(0), Value::Stack(_)) {
+                    author_label = Some(state.argument(0));
+                }
+                if Some(state.argument(1)) == author_label
+                    && matches!(state.argument(0), Value::Stack(_))
+                    && let Value::Loaded {
+                        from:
+                            Holder::Loaded {
+                                from: flow::Root::Argument(1),
+                                offset: ptr,
+                            },
+                        offset,
+                        size: 8,
+                    } = state.argument(4)
+                    && [ptr, offset].iter().all(|v| (0..=0x1000).contains(v) && v % 8 == 0)
+                {
+                    author_fields.insert((ptr as usize, offset as usize));
+                }
                 if insn.at > author
                     && state.argument(0) == Value::Argument(0)
                     && let Some((a, b)) = target.and_then(|t| image.function_bounds(t))
@@ -2826,8 +2855,13 @@ fn locate_search_menu(image: &Image, entry_size: usize) -> Result<(usize, usize)
                 }
                 ControlFlow::Continue(())
             });
-            if returns_rows && ids.len() == 1 {
-                candidates.insert((start, ids.into_iter().next().unwrap()));
+            if returns_rows
+                && ids.len() == 1
+                && author_fields.len() == 1
+                && let Some(ids) = ids.into_iter().next()
+                && let Some((author, author_id)) = author_fields.into_iter().next()
+            {
+                candidates.insert((start, SearchFields { ids, author, author_id }));
             }
         }
     }
@@ -3844,7 +3878,7 @@ type Rows = *mut RawVecMenuEntry;
 #[cfg(target_arch = "x86_64")]
 static SEARCH_TRAMP: AtomicUsize = AtomicUsize::new(0);
 #[cfg(target_arch = "x86_64")]
-static SEARCH_IDS: AtomicUsize = AtomicUsize::new(0);
+static SEARCH_FIELDS: std::sync::OnceLock<SearchFields> = std::sync::OnceLock::new();
 
 #[cfg(target_arch = "x86_64")]
 extern "C-unwind" fn search_menu(
@@ -3856,33 +3890,47 @@ extern "C-unwind" fn search_menu(
     d: usize,
     e: usize,
 ) -> Rows {
-    let offset = SEARCH_IDS.load(Ordering::Acquire);
-    let ids = (offset != 0 && !message.is_null()).then(|| {
-        // SAFETY: the Copy Message ID row reads adjacent channel and message IDs from the second argument.
-        unsafe { message.add(offset).cast::<[u64; 2]>().read_unaligned() }
-    });
+    let enabled = catch_unwind(|| crate::api::settings_model::get_or("plugins.FullSearchContext.enabled", false))
+        .unwrap_or(false);
+    let ids = SEARCH_FIELDS
+        .get()
+        .filter(|_| enabled && !message.is_null())
+        .map(|fields| {
+            // SAFETY: both Copy ID rows read these fields from the live message before the builder consumes it.
+            unsafe {
+                let ids = message.add(fields.ids).cast::<[u64; 2]>().read_unaligned();
+                let author = message.add(fields.author).cast::<*const u8>().read_unaligned();
+                let user = if crate::utils::sys::is_plausible_ptr(author as usize) {
+                    author.add(fields.author_id).cast::<u64>().read_unaligned()
+                } else {
+                    0
+                };
+                (ids, user)
+            }
+        });
     let original: extern "C-unwind" fn(Rows, *const u8, usize, usize, usize, usize, usize) -> Rows =
         // SAFETY: installation checks seven arguments and publishes the trampoline before patching.
         unsafe { core::mem::transmute(SEARCH_TRAMP.load(Ordering::Acquire)) };
     let result = original(out, message, a, b, c, d, e);
-    if let Some([channel_id, message_id]) = ids
+    if let Some(([channel_id, message_id], author_id)) = ids
         && extensions::is_snowflake(channel_id)
         && extensions::is_snowflake(message_id)
         && !out.is_null()
         && result == out
     {
         let _ = catch_unwind(AssertUnwindSafe(|| {
-            if !crate::api::settings_model::get_or("plugins.FullSearchContext.enabled", false) {
-                return;
-            }
-            let cached = crate::api::state::query("message", &channel_id.to_string(), &message_id.to_string());
+            let user_id = if extensions::is_snowflake(author_id) {
+                author_id
+            } else {
+                crate::api::state::query("message", &channel_id.to_string(), &message_id.to_string())["author"]["id"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or_default()
+            };
             let ctx = extensions::LiveUiContext {
                 channel_id,
                 message_id,
-                user_id: cached["author"]["id"]
-                    .as_str()
-                    .and_then(|s| s.parse().ok())
-                    .unwrap_or_default(),
+                user_id,
                 guild_id: crate::api::state::channel_guild_id(channel_id).unwrap_or_default(),
             };
             transform_menu_vec_with_context(out, Some(ctx));
@@ -4571,8 +4619,8 @@ pub fn install(image: &Image) -> String {
         }
         Err(err) => hooked.push(format!("Edit Role off: {err}")),
     }
-    let search = locate_search_menu(image, entry_size).map(|(target, offset)| {
-        SEARCH_IDS.store(offset, Ordering::Release);
+    let search = locate_search_menu(image, entry_size).map(|(target, fields)| {
+        let _ = SEARCH_FIELDS.set(fields);
         target
     });
     if let Ok(at) = message {
@@ -5166,10 +5214,12 @@ mod tests {
             let (grow_one, menu_item_new, entry_size) =
                 locate_rows_x86(&image, message).unwrap_or_else(|err| panic!("{variable}: {err}"));
             pins.address("rows.grow_one", grow_one);
-            let (search, ids) = locate_search_menu(&image, entry_size).unwrap();
+            let (search, fields) = locate_search_menu(&image, entry_size).unwrap();
             assert!(crate::utils::arguments::forwards(&image, search, 7).is_ok());
             pins.address("builders.search", search);
-            pins.pin("search_ids_offset", Offset(ids));
+            pins.pin("search_ids_offset", Offset(fields.ids));
+            pins.pin("search_author_offset", Offset(fields.author));
+            pins.pin("search_author_id_offset", Offset(fields.author_id));
             pins.address("rows.menu_item_new", menu_item_new);
             pins.address(
                 "edit_role_callback",
