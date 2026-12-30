@@ -19165,10 +19165,10 @@ fn ghosted_rechecks_filtered_dms_without_waiting_for_another_message() {
 fn favorite_anything_refreshes_expiring_links_in_batches() {
     let mut rig = Rig::new();
     let urls: Vec<_> = (1..=51)
-        .map(|id| format!("https://cdn.discordapp.com/attachments/1/{id}/file.png?ex=1"))
+        .map(|id| format!("https://cdn.discordapp.com/attachments/1/{id}/file.png"))
         .collect();
-    let mut saved = urls.clone();
-    saved.push(urls[0].clone());
+    let mut saved: Vec<_> = urls.iter().map(|url| format!("{url}?ex=1&hm=old#file")).collect();
+    saved.push(format!("{}?ex=2&hm=different", urls[0]));
     saved.push("https://example.invalid/attachments/1/1/file.png".into());
     saved.push("https://cdn.discordapp.com/attachments/1/52/file.png?ex=ffffffff".into());
     crate::api::datastore::set(None, "FavoriteAnything_items".into(), json!(saved)).unwrap();
@@ -19180,7 +19180,7 @@ fn favorite_anything_refreshes_expiring_links_in_batches() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|url| json!({"original":url,"refreshed":url.as_str().unwrap().replace("ex=1", "ex=ffffffff")}))
+            .map(|url| json!({"original":url,"refreshed":format!("{}?ex=ffffffff", url.as_str().unwrap())}))
             .collect();
         let text = json!({"refreshed_urls":refreshed}).to_string();
         Ok(crate::api::rest::Response {
@@ -19213,21 +19213,27 @@ fn favorite_anything_stars_only_the_selected_forwarded_embed() {
     rig.pump();
     let rest = rig.record_rest();
     let message = json!({"message_snapshots":[{"message":{"embeds":[
+        {"images":[{"url":"https://example.invalid/a.png"},{"url":"https://example.invalid/mosaic.png","proxy_url":"https://example.invalid/preview.png"}]},
+        {"url":"https://example.invalid/watch","video":{"url":"https://example.invalid/b.mp4"},"thumbnail":{"proxy_url":"https://example.invalid/poster.png"}},
+        {"type":"gifv","video":{"url":"https://example.invalid/animated.mp4"}},
+        {"image":{"url":"https://example.invalid/animated.gif?width=10"}},
         {"image":{"url":"https://example.invalid/a.png"}},
-        {"video":{"url":"https://example.invalid/b.mp4"}},
-        {"image":{"url":"https://example.invalid/a.png"}},
-        {"thumbnail":{"url":"file:///ignore"}}
+        {"thumbnail":{"url":"https://example.invalid/ignore.png"}}
     ]}}]});
     let node = rig.message_accessory(plugin, 31, 32, message.clone());
     assert_valid_ui_node(&node, plugin);
-    assert_eq!(node["children"].as_array().unwrap().len(), 2);
-    for selected in [true, false] {
+    assert_eq!(node["children"].as_array().unwrap().len(), 3);
+    for (index, selected, id, src) in [
+        (1, true, "mosaic.png", "preview.png"),
+        (1, false, "mosaic.png", "preview.png"),
+        (2, true, "watch", "poster.png"),
+    ] {
         let row = rig.message_accessory(plugin, 31, 32, message.clone());
         rig.after(
             "equicord:extension-action",
             &json!({
                 "slot":"message_accessory","owner":plugin,"id":plugin,"messageId":"32","channelId":"31",
-                "action":row["children"][1]["action"]
+                "action":row["children"][index]["action"]
             })
             .to_string(),
         );
@@ -19237,7 +19243,8 @@ fn favorite_anything_stars_only_the_selected_forwarded_embed() {
         let items = picker.meta["items"].as_array().unwrap();
         assert_eq!(items.len(), usize::from(selected));
         if selected {
-            assert_eq!(items[0]["id"], "https://example.invalid/b.mp4");
+            assert_eq!(items[0]["id"], format!("https://example.invalid/{id}"));
+            assert_eq!(items[0]["src"], format!("https://example.invalid/{src}"));
         }
     }
     assert!(rest.lock().unwrap().is_empty());
