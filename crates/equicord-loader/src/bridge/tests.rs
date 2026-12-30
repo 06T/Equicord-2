@@ -23706,6 +23706,7 @@ fn batch13_dev_banner_quickswitcher_home_typing_and_client_tweaks() {
         .render_ui("DiscordDevBanner", "format")
         .expect("DiscordDevBanner.format");
     assert_valid_ui_node(&dev_ui, "DiscordDevBanner.format");
+    assert_eq!(dev_ui["children"][3]["multiline"], true);
     let banner = || crate::plugin_api::user_area::dev_banner_text().unwrap_or_default();
     assert_eq!(banner(), "{equicordIcon} Equicord 1.2.3 (012345678)");
     rig.ui_action(
@@ -23740,6 +23741,21 @@ fn batch13_dev_banner_quickswitcher_home_typing_and_client_tweaks() {
         Some("{buildChannel} {buildNumber} ({buildHash}){newline}{clientName} {clientVersion}"),
     );
     assert_eq!(banner(), "Stable 123456 (abc12345)\nDiscord Phoenix v2.0.123456");
+    rig.ui_action(
+        "DiscordDevBanner",
+        "format",
+        "set-format",
+        Some("{equicordPlatform}\n{equibopHash} {equibopPlatform}"),
+    );
+    assert_eq!(banner(), "Standalone\nNot Supported vStandalone");
+    plugins::natives::register("getDebugInfo", |_| Ok(json!({"debugBuild":true})));
+    rig.ui_action(
+        "DiscordDevBanner",
+        "format",
+        "set-format",
+        Some("{equicordPlatform} {clientVersion}"),
+    );
+    assert_eq!(banner(), "Dev Build v0.0.0");
     rig.disable("DiscordDevBanner");
     assert_eq!(crate::plugin_api::user_area::dev_banner_text(), None);
     plugins::natives::register("getDebugInfo", plugins::natives::get_debug_info);
