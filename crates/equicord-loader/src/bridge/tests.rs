@@ -6473,6 +6473,10 @@ fn message_burst_keeps_queued_text_when_an_earlier_edit_arrives() {
             code,
             r#"
             })({...equicord,
+                gateway: {...equicord.gateway, dispatch(event, data) {
+                    const events = equicord.storage.get("removed") ?? [];
+                    equicord.storage.set("removed", [...events, [event, data.channel_id, data.id]]);
+                }},
                 native: {...equicord.native, showToast(text) { equicord.storage.set("toast", text); }},
                 RestAPI: {patch({body}) {
                     edits.push(body.content);
@@ -6490,21 +6494,24 @@ fn message_burst_keeps_queued_text_when_an_earlier_edit_arrives() {
         "MESSAGE_CREATE",
         r#"{"id":"10","channel_id":"1","author":{"id":"100"},"content":"one"}"#,
     );
-    for part in ["two", "three", "four"] {
+    for (part, nonce) in [("two", "11"), ("three", "12"), ("four", "13")] {
         if part == "four" {
             rig.after("MESSAGE_UPDATE", r#"{"id":"10","channel_id":"1","content":"one two"}"#);
         }
-        let message = json!({"channelId":"1","content":part}).to_string();
+        let message = json!({"channelId":"1","content":part,"nonce":nonce}).to_string();
         assert!(matches!(rig.before("equicord:send", &message), Some(Verdict::Drop)));
         rig.pump();
     }
     assert_eq!(rig.storage(plugin)["edits"], json!(["one two"]));
+    assert!(rig.storage(plugin)["removed"].is_null());
     rig.after("test:finish", "{}");
     rig.pump();
     assert_eq!(rig.storage(plugin)["edits"], json!(["one two", "one two three four"]));
+    assert_eq!(rig.storage(plugin)["removed"], json!([["MESSAGE_DELETE", "1", "11"]]));
     rig.after("test:finish", r#"{"fail":true}"#);
     rig.pump();
     assert_eq!(rig.storage(plugin)["toast"], "Could not merge the messages.");
+    assert_eq!(rig.storage(plugin)["removed"], json!([["MESSAGE_DELETE", "1", "11"]]));
     for part in ["five", "six"] {
         let message = json!({"channelId":"1","content":part}).to_string();
         assert!(matches!(rig.before("equicord:send", &message), Some(Verdict::Drop)));
