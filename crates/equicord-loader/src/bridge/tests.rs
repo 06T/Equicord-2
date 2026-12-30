@@ -24640,7 +24640,7 @@ fn limitless_screenshare_validates_and_sorts_presets() {
     ] {
         let initial = rig.render_ui(plugin, component).unwrap();
         rig.ui_action(plugin, component, "input", Some(valid));
-        for value in ["5e2", "0x100", invalid, "-5", "1.5", "9007199254740993", valid] {
+        for value in ["5e2", "0x100", invalid, "-5", "1.5", "4294967296", "9007199254740993", valid] {
             rig.ui_action(plugin, component, "input", Some(value));
             let ui = rig.render_ui(plugin, component).unwrap();
             assert_eq!(
@@ -24650,12 +24650,26 @@ fn limitless_screenshare_validates_and_sorts_presets() {
             rig.ui_action(plugin, component, "add", None);
         }
         let added = rig.render_ui(plugin, component).unwrap();
+        assert_eq!(added["wrap"], true);
         assert_eq!(added["children"][2]["children"][0]["text"], label);
-        rig.ui_action(plugin, component, "del:0", None);
+        let field = if component == "fpsComponent" {
+            "fpss"
+        } else {
+            "resolutions"
+        };
+        let saved = settings_model::value(&format!("plugins.{plugin}.{field}")).unwrap();
+        assert_eq!(saved[2]["value"], valid.parse::<u32>().unwrap());
+        rig.ui_action(plugin, component, "del:5", None);
         assert_eq!(rig.render_ui(plugin, component).unwrap(), added);
+        rig.ui_action(plugin, component, "add", None);
+        assert_eq!(
+            rig.render_ui(plugin, component).unwrap()["children"][3]["children"][0]["text"],
+            label
+        );
         for _ in 0..2 {
-            rig.ui_action(plugin, component, &format!("del:{valid}"), None);
+            rig.ui_action(plugin, component, "del:2", None);
         }
+        rig.ui_action(plugin, component, "input", Some(""));
         assert_eq!(rig.render_ui(plugin, component).unwrap(), initial);
     }
 }
