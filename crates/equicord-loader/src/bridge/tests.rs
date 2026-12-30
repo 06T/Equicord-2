@@ -9570,6 +9570,10 @@ fn voice_message_transcriber_confirms_downloads_and_ignores_unrelated_results() 
         })({
             ...equicord,
             native: {
+                voiceModelCache(action) {
+                    if (action === "clear") equicord.storage.set("deletedModels", true);
+                    return equicord.storage.get("deletedModels") ? 0 : 1572864;
+                },
                 transcribeVoiceMessage(request) {
                     if (!request.download) return { file: "ggml-base.bin", bytes: 147951465 };
                     equicord.storage.set("request", request);
@@ -9597,7 +9601,8 @@ fn voice_message_transcriber_confirms_downloads_and_ignores_unrelated_results() 
     rig.click(POPOVER, plugin, plugin, click.clone());
     assert!(rig.storage(plugin)["asked"].as_str().unwrap().contains("ggml-base.bin"));
     assert!(rig.storage(plugin)["request"].is_null());
-    rig.click(POPOVER, plugin, plugin, click);
+    rig.after("equicord:transcribe-voice", &click.to_string());
+    rig.pump();
     let request = rig.storage(plugin)["request"].clone();
     assert_eq!(request["url"], url);
     assert_eq!(request["download"], "ggml-base.bin");
@@ -9605,11 +9610,37 @@ fn voice_message_transcriber_confirms_downloads_and_ignores_unrelated_results() 
     assert_eq!(request["language"], "es");
     rig.after("equicord:voice-transcript", r#"{"id":"other","text":"unrelated"}"#);
     assert!(rig.storage(plugin)["whisperCache"].is_null());
+    let progress = json!({"id":request["id"],"status":"Processing Audio..."});
+    rig.after("equicord:voice-transcript", &progress.to_string());
+    let node = rig.message_accessory(plugin, channel, message, data.clone());
+    assert_eq!(node["children"][0]["children"][0]["text"], "Processing Audio...");
+    let failed = json!({"id":request["id"],"error":"Could not decode audio"});
+    rig.after("equicord:voice-transcript", &failed.to_string());
+    let node = rig.message_accessory(plugin, channel, message, data.clone());
+    assert_eq!(node["children"][1]["text"], "Could not decode audio");
+    assert_eq!(node["children"][2]["action"], "retry");
+    let retry = json!({
+        "slot":"message_accessory","owner":plugin,"id":plugin,"action":"retry",
+        "messageId":message.to_string(),"channelId":channel.to_string()
+    });
+    rig.after("equicord:extension-action", &retry.to_string());
+    rig.pump();
+    let stale = json!({"id":request["id"],"text":"Outdated"});
+    rig.after("equicord:voice-transcript", &stale.to_string());
+    assert!(rig.storage(plugin)["whisperCache"].is_null());
+    let request = rig.storage(plugin)["request"].clone();
+    assert_ne!(request["id"], stale["id"]);
     let event = json!({"id":request["id"],"text":"Blue umbrella"});
     rig.after("equicord:voice-transcript", &event.to_string());
     let node = rig.message_accessory(plugin, channel, message, data);
-    assert_eq!(node["children"][0]["text"], "Blue umbrella");
+    assert_eq!(node["children"][1]["text"], "Blue umbrella");
+    let button = rig.render_ui(plugin, "deleteModalFiles").unwrap();
+    assert_eq!(button["label"], "Delete all cached files (1.50 MB)");
+    assert_eq!(button["disabled"], false);
     rig.ui_action(plugin, "deleteModalFiles", "clear", None);
+    assert_eq!(rig.render_ui(plugin, "deleteModalFiles").unwrap()["disabled"], true);
+    assert_ne!(rig.storage(plugin)["whisperCache"], json!({}));
+    rig.ui_action(plugin, "clearTranscripts", "clear", None);
     rig.after("equicord:voice-transcript", &event.to_string());
     assert_eq!(rig.storage(plugin)["whisperCache"], json!({}));
     for key in ["embed", "translate", "language"] {
@@ -9633,16 +9664,21 @@ fn voice_message_transcriber_shows_full_cached_history_and_clears_it() {
     settings_model::set("plugins.VoiceMessageTranscriber.embed", true);
     settings_model::set("plugins.VoiceMessageTranscriber.maintainHorizontal", true);
     rig.builtin(plugin);
-    let node = rig.message_accessory(
-        plugin,
-        234567890123456789,
-        123456789012345678,
-        json!({"flags":8192,"attachments":[{"url":"https://example.org/audio.ogg","content_type":"audio/ogg"}]}),
+    let data = json!({
+        "channel_id":"234567890123456789", "id":"123456789012345678", "flags":8192,
+        "attachments":[{"url":"https://example.org/audio.ogg","content_type":"audio/ogg"}]
+    });
+    crate::api::state::ingest("MESSAGE_CREATE", &data.to_string());
+    rig.after(
+        "equicord:transcribe-voice",
+        r#"{"channelId":"234567890123456789","messageId":"123456789012345678"}"#,
     );
+    rig.pump();
+    let node = rig.message_accessory(plugin, 234567890123456789, 123456789012345678, data);
     assert_valid_ui_node(&node, plugin);
     assert_eq!(node["width"], 300);
-    assert_eq!(node["children"][0]["text"], text);
-    rig.ui_action(plugin, "deleteModalFiles", "clear", None);
+    assert_eq!(node["children"][1]["text"], text);
+    rig.ui_action(plugin, "clearTranscripts", "clear", None);
     assert_eq!(rig.storage(plugin)["whisperCache"], json!({}));
     settings_model::remove("plugins.VoiceMessageTranscriber.embed");
     settings_model::remove("plugins.VoiceMessageTranscriber.maintainHorizontal");

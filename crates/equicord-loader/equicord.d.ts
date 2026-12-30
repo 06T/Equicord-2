@@ -870,6 +870,8 @@ declare namespace Equicord {
         showToast?(text: string, kind?: number | "info" | "success" | "warning" | "danger" | "critical"): void;
         speak?(text: string, rate?: number, volume?: number, voice?: string): void;
         requestSpeechVoices?(): void;
+        voiceModelCache?(action: "size" | "clear"): number;
+        hasVoicePlayerButton?(): boolean;
         transcribeVoiceMessage?(request: {
             id: string;
             url: string;

@@ -333,7 +333,9 @@ GIF Collections uses FFmpeg to convert video previews. Add the directory contain
 
 ## Voice message transcription
 
-Add FFmpeg and [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases)'s `whisper-cli` to your PATH and restart Phoenix. Select **Voice Transcript** on an Ogg message. The first use of each model asks before downloading it from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Equicord checks the size and SHA-256 before saving it under `models/whisper` in the Equicord data folder. You can also place the requested file there yourself.
+Add FFmpeg and [whisper.cpp](https://github.com/ggml-org/whisper.cpp/releases)'s `whisper-cli` to your PATH and restart Phoenix. On Windows x64, select **Transcribe Voice Message** beside the voice player. If the player button is unavailable, select **Voice Transcript** from the message popover.
+
+The first use of each model asks before downloading it from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp). Equicord checks the size and SHA-256 before saving it under `models/whisper/cache` in the Equicord data folder. **Delete all cached files** removes these downloads. Models installed directly in `models/whisper`, including downloads from older releases, take precedence and are kept.
 
 Choose a language code or leave it on `auto`. Translation produces English text. GPU mode needs a compatible CLI build. Turn GPU mode off to use a quantized CPU model. Clearing transcripts leaves downloaded models in place.
 
