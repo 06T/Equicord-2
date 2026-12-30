@@ -414,6 +414,7 @@ declare namespace Equicord {
         userProfileBadges?: readonly Equicord.ProfileBadge[];
         /** Shown after names in member lists and the DM list, see equicord.memberListDecorators. */
         renderMemberListDecorator?: Equicord.MemberListDecoratorFactory;
+        renderVoiceUserDecorator?: Equicord.MemberListDecoratorFactory;
         /** Render an icon next to the nickname in a user profile. */
         renderNicknameIcon?: Equicord.NicknameIconFactory;
         /** Context menu patches by navId, see equicord.ui.contextMenus.addPatch. */
@@ -1105,7 +1106,7 @@ declare namespace Equicord {
     }
 
     interface DecoratorProps {
-        type: "guild" | "dm";
+        type: "guild" | "dm" | "voice";
         /** Missing in a group DM's list item. Only has an id when the user is not known yet. */
         user?: any;
         /** only present when this is a DM list item */
@@ -1541,7 +1542,7 @@ declare const equicord: {
     /** Equicord's @api/MemberListDecorators: icons and text after names in member lists and the DM list. */
     readonly memberListDecorators: {
         /** render is asked when a row shows, at most once a second for each row, and its answer shows right after. A promise is ignored. */
-        addMemberListDecorator(identifier: string, render: Equicord.MemberListDecoratorFactory, onlyIn?: "guilds" | "dms"): void;
+        addMemberListDecorator(identifier: string, render: Equicord.MemberListDecoratorFactory, onlyIn?: "guilds" | "dms" | "voice"): void;
         removeMemberListDecorator(identifier: string): void;
         /** Asks again for the rows of a user, or for all of them, when what a decorator reads has changed. */
         refresh(userId?: string): void;

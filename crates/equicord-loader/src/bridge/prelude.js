@@ -154,6 +154,7 @@
         if (decorationAnswers.size > 4096) decorationAnswers.clear();
         const decorators = [];
         for (const [identifier, { render, onlyIn }] of memberDecorators) {
+            if ((row.type === "voice") !== (onlyIn === "voice")) continue;
             if ((onlyIn === "guilds" && dm) || (onlyIn === "dms" && !dm)) continue;
             const items = [guard(`member list decorator ${identifier}`, () => render(props))].flat().filter(item => item && typeof item === "object" && !(item instanceof Promise));
             decorationAnswers.set(decorationKey(row, identifier), items);
@@ -3303,6 +3304,7 @@
             if (typeof plugin.audioProcessor === "function") equicord.audio.addAudioProcessor(manifest.name, plugin.audioProcessor.bind(plugin));
             for (const badge of plugin.userProfileBadges ?? []) guard("userProfileBadges", () => addProfileBadge(badge));
             if (plugin.renderMemberListDecorator) addMemberListDecorator(manifest.name, plugin.renderMemberListDecorator.bind(plugin));
+            if (plugin.renderVoiceUserDecorator) addMemberListDecorator(manifest.name + ":voice", plugin.renderVoiceUserDecorator.bind(plugin), "voice");
             const result = plugin.start?.();
             if (result instanceof Promise) result.catch(error => log.error("start:", error));
             return !!plugin.settingsTab;
