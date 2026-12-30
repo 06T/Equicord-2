@@ -24113,6 +24113,84 @@ fn account_panel_profiles_release_the_user_area_on_disable() {
 }
 
 #[test]
+fn rich_presence_uses_named_assets_without_sharing_private_session_urls() {
+    let mut rig = Rig::new();
+    let (_, code) = BUILTIN
+        .iter()
+        .find(|(_, code)| code.starts_with("// @name RichPresence\n"))
+        .unwrap();
+    let mut saved = Vec::new();
+    for (key, value) in [
+        ("enabled", json!(true)),
+        ("_migrated", json!(true)),
+        ("servicesEnabled", json!(true)),
+        ("abs_enabled", json!(true)),
+        ("abs_serverUrl", json!("https://books.invalid")),
+        ("abs_username", json!("reader")),
+        ("abs_password", json!("mock")),
+        ("px_enabled", json!(true)),
+        ("px_privacyMode", json!(true)),
+        ("px_serverUrl", json!("https://plex.invalid")),
+        ("px_token", json!("mock")),
+        ("px_username", json!("viewer")),
+        ("sfm_enabled", json!(false)),
+        ("jf_enabled", json!(false)),
+        ("gr_enabled", json!(false)),
+        ("nd_enabled", json!(false)),
+        ("tosu_enabled", json!(false)),
+    ] {
+        let path = format!("plugins.RichPresence.{key}");
+        saved.push((settings_model::value(&path), path.clone()));
+        settings_model::put(&path, value);
+    }
+    rig.load(
+        "RichPresence",
+        &[
+            "((equicord, fetch) => {\n",
+            code,
+            r#"
+        })({
+            ...equicord,
+            native: {...equicord.native, setLocalActivity(id, activity) {
+                if (activity) equicord.storage.set(id, activity);
+            }},
+            RestAPI: {
+                async get({url}) {
+                    if (url === "/oauth2/applications/1571314810077843628/assets") return {body:[{name:"plex",id:"11"}]};
+                    if (url === "/oauth2/applications/1381423044907503636/assets") return {body:[{name:"audiobookshelf",id:"22"}]};
+                    throw new Error("Unexpected asset request");
+                },
+                async post() { equicord.storage.set("external", true); }
+            }
+        }, async url => ({ok:true, json:async () => {
+            if (url.endsWith("/login")) return {user:{token:"mock"}};
+            if (url.endsWith("/listening-sessions")) return {sessions:[{updatedAt:Date.now(),mediaMetadata:{title:"Book"}}]};
+            if (url.includes("/status/sessions")) return {MediaContainer:{Metadata:[
+                {User:{title:"viewer"},Player:{state:"playing"},type:"episode",grandparentTitle:"Private",grandparentThumb:"/cover"}
+            ]}};
+            throw new Error("Unexpected service request");
+        }}));
+        "#,
+        ]
+        .concat(),
+    );
+    rig.pump();
+    let result = rig.storage("RichPresence");
+    rig.disable("RichPresence");
+    for (value, path) in saved {
+        settings_model::write_quiet(&path, value);
+    }
+    let plex = &result["RichPresence_Plex"];
+    assert_eq!(plex["assets"], json!({"large_image":"11"}));
+    assert_eq!(plex["details"], "Watching a TV Show");
+    assert_eq!(result["RichPresence_ABS"]["assets"]["large_image"], "22");
+    assert!(result["external"].is_null());
+    for private in ["Private", "mock", ".invalid"] {
+        assert!(!result.to_string().contains(private));
+    }
+}
+
+#[test]
 fn rich_presence_migrates_legacy_settings_without_overwriting_configured_services() {
     let mut rig = Rig::new();
     let inputs = [
