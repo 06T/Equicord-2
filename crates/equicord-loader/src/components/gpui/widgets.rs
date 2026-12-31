@@ -2223,6 +2223,15 @@ impl Gpui {
         Self::rendered_view_id(RENDER_WINDOW.load(Ordering::Relaxed) as *mut c_void)
     }
 
+    pub(crate) fn notify_user_panels(app: *mut c_void) {
+        let panels = USER_PANELS_VIEW.load(Ordering::Relaxed);
+        if panels == 0 {
+            Self::notify_current_view(app);
+        } else {
+            Self::notify_view(app, panels);
+        }
+    }
+
     pub(crate) fn notify_view(app: *mut c_void, view: u64) {
         let Some(&(_, _, _, notify)) = DISMISS.get() else {
             return;

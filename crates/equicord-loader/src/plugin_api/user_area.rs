@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, OnceLock};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
@@ -24,6 +24,8 @@ use serde_json::{Value, json};
 
 use crate::api::{ARC_TAG, settings_model};
 use crate::components::gpui::{self, Div, Gpui};
+use crate::components::settings::tabs::plugins::render_extension_node;
+use crate::plugin_api::extensions::{self, ExtensionEntry};
 #[cfg(target_os = "macos")]
 use crate::utils::fnv::{FNV1A_64_OFFSET, fnv1a_64};
 use crate::utils::image::{Callees, Image};
@@ -1271,8 +1273,35 @@ fn active_music_track() -> Option<ActiveTrack> {
     Some((track, show_player, show_lyrics))
 }
 
+pub(super) fn request_redraw() {
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+    if QUEUED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let queued = super::notifications::on_app(|app| {
+        QUEUED.store(false, Ordering::Release);
+        Gpui::notify_user_panels(app);
+    });
+    if queued.is_ok() {
+        super::notifications::wake();
+    } else {
+        QUEUED.store(false, Ordering::Release);
+    }
+}
+
+fn user_area_panels() -> Vec<ExtensionEntry> {
+    let [panels] = extensions::visible_matching(["user_area"], |entry| entry.meta["panel"].is_object());
+    panels
+}
+
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
-fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrack>, tuck_behind_host: bool) -> Div {
+fn build_panels_overlay(
+    g: &Gpui,
+    banner: Option<&str>,
+    music: Option<ActiveTrack>,
+    panels: &[ExtensionEntry],
+    tuck_behind_host: bool,
+) -> Div {
     // Float flush directly above `user-panels-host` (`bottom: 100%`, same left/right width as
     // Phoenix's panels dock underneath), with DiscordDevBanner at the very top above any music
     // player card and native voice/quest/account panels.
@@ -1282,12 +1311,15 @@ fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrac
         style.px::<1>(style.layout.inset + 24, 0.0); // left: 0
         style.px::<1>(style.layout.inset + 8, 0.0); // right: 0
         style.width(1.0);
+        if !panels.is_empty() {
+            style.px::<1>(style.layout.padding + 16, 6.0);
+        }
         style.put(style.layout.overflow, [0u8; 2]);
         style.flex_shrink(0.0);
     });
     wrapper = g.block_mouse(wrapper);
     let capped = banner.is_some();
-    let tuck_banner = tuck_behind_host && music.is_none() && !volume_panel_visible();
+    let tuck_banner = tuck_behind_host && music.is_none() && panels.is_empty() && !volume_panel_visible();
     if let Some(text) = banner {
         wrapper = g.child(wrapper, build_dev_banner_div(g, text, tuck_banner));
     }
@@ -1300,6 +1332,17 @@ fn build_panels_overlay(g: &Gpui, banner: Option<&str>, music: Option<ActiveTrac
     #[cfg(all(windows, target_arch = "x86_64"))]
     if volume_panel_visible() {
         wrapper = g.child(wrapper, crate::patches::vc_panel_settings::render(g));
+    }
+    for entry in panels {
+        let background = g.theme_color("background-base-low").unwrap_or([0.64, 0.07, 0.15, 1.0]);
+        let content = render_extension_node(g, "user_area", &entry.owner, &entry.id, &entry.meta["panel"]);
+        let card = g.style(g.card(0.0, 8.0, background, true), |style| {
+            style.px::<1>(style.layout.padding + 8, 11.0);
+            style.px::<1>(style.layout.padding + 24, 11.0);
+            style.px::<1>(style.layout.min_size + 8, 42.0);
+            style.put(style.layout.justify_content, 4u8);
+        });
+        wrapper = g.child(wrapper, g.child(card, content));
     }
     wrapper
 }
@@ -1642,11 +1685,14 @@ pub fn attach_user_panels_overlays(orig_any: [u64; 4], app: *mut c_void) {
     }
     let music = active_music_track();
     let banner = active_dev_banner();
-    if music.is_none() && banner.is_none() && !volume_panel_visible() {
+    let panels = user_area_panels();
+    if music.is_none() && banner.is_none() && panels.is_empty() && !volume_panel_visible() {
         return;
     }
     let g = Gpui;
-    let _ = g.append_to_any_div(orig_any, || build_panels_overlay(&g, banner.as_deref(), music, false));
+    let _ = g.append_to_any_div(orig_any, || {
+        build_panels_overlay(&g, banner.as_deref(), music, &panels, false)
+    });
 }
 
 #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
@@ -1724,16 +1770,9 @@ fn user_area_row(g: &Gpui) -> Option<Div> {
     Some(row)
 }
 
-fn user_area_button(g: &Gpui, entry: &crate::plugin_api::extensions::ExtensionEntry) -> Div {
+fn user_area_button(g: &Gpui, entry: &ExtensionEntry) -> Div {
     if entry.meta.get("node").is_some_and(serde_json::Value::is_object) {
-        let (owner, id) = (entry.owner.as_str(), entry.id.as_str());
-        return crate::components::settings::tabs::plugins::render_extension_node(
-            g,
-            "user_area",
-            owner,
-            id,
-            &entry.meta["node"],
-        );
+        return render_extension_node(g, "user_area", &entry.owner, &entry.id, &entry.meta["node"]);
     }
     let Ok(arg) = gpui::interned(&format!("user_area\x1f{}\x1f{}", entry.owner, entry.id)) else {
         return g.div();
@@ -1748,9 +1787,10 @@ fn user_area_button(g: &Gpui, entry: &crate::plugin_api::extensions::ExtensionEn
     let slashed = entry.meta["slash"].as_bool().unwrap_or(false);
     let has_context_menu = entry.meta["contextMenu"].as_bool().unwrap_or(false);
     let disabled = entry.meta["disabled"].as_bool().unwrap_or(false);
+    let preview = entry.meta["tooltipNode"].is_object() && !tooltips_removed();
     let click: fn(&'static str) = if disabled { |_| {} } else { on_user_area_click };
     let btn = if let (Some(icon_path), false) = (icon, show_label) {
-        let tooltip = if tooltips_removed() {
+        let tooltip = if preview || tooltips_removed() {
             String::new()
         } else {
             short_label(entry, 32)
@@ -1792,7 +1832,24 @@ fn user_area_button(g: &Gpui, entry: &crate::plugin_api::extensions::ExtensionEn
     } else {
         btn
     };
-    crate::plugin_api::button_menu::attach(g, btn, entry, crate::plugin_api::button_menu::Placement::Above(32.0))
+    let btn =
+        crate::plugin_api::button_menu::attach(g, btn, entry, crate::plugin_api::button_menu::Placement::Above(32.0));
+    if !preview {
+        return btn;
+    }
+    static HOVERED: AtomicU64 = AtomicU64::new(0);
+    let key = arg.as_ptr() as u64;
+    let btn = g.attach_hover_id(btn, key, &HOVERED, |_, _, app| Gpui::notify_current_view(app));
+    if HOVERED.load(Ordering::Acquire) != key {
+        return btn;
+    }
+    let content = render_extension_node(g, "user_area", &entry.owner, &entry.id, &entry.meta["tooltipNode"]);
+    let tooltip = g.style(g.child(g.menu_panel(220.0), content), |style| {
+        style.put(style.layout.position, 1u8);
+        style.px::<1>(style.layout.inset + 16, 38.0);
+        style.px::<1>(style.layout.inset + 24, 0.0);
+    });
+    g.deferred_overlay(btn, tooltip, None)
 }
 
 extern "C" fn eq_user_area_post(out: *mut [[u64; 4]; 2]) {
@@ -2147,7 +2204,8 @@ extern "C-unwind" fn panels_child_detour(out: *mut Div, host: *mut Div, child: u
 fn attach_overlays(out: *mut Div) {
     let music = pending_overlays(core::ptr::null_mut());
     let banner = active_dev_banner();
-    if music.is_none() && banner.is_none() && !volume_panel_visible() {
+    let panels = user_area_panels();
+    if music.is_none() && banner.is_none() && panels.is_empty() && !volume_panel_visible() {
         return;
     }
     let g = Gpui;
@@ -2156,7 +2214,10 @@ fn attach_overlays(out: *mut Div) {
     let mut host = unsafe { out.read_unaligned() };
     let tuck_behind = gpui::surface_layers::user_panel_children_ready();
     host = g.style(host, |style| style.put(style.layout.overflow, [0u8; 2]));
-    host = g.child(host, build_panels_overlay(&g, banner.as_deref(), music, tuck_behind));
+    host = g.child(
+        host,
+        build_panels_overlay(&g, banner.as_deref(), music, &panels, tuck_behind),
+    );
     if tuck_behind {
         // Paint the overlay before the native panel cards so the banner's bottom skirt fills the
         // rounded corner notches behind the top card without painting over it.

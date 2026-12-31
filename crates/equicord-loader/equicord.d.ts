@@ -1201,6 +1201,10 @@ declare namespace Equicord {
         color?: "default" | "brand" | "danger" | "positive" | "muted" | string;
         /** Force rendering label text alongside the icon in icon-only toolbar slots. */
         showLabel?: boolean;
+        /** userArea: a card above the voice controls. Set to null to remove it. */
+        panel?: UiNode | null;
+        /** userArea: a preview above the button on hover. */
+        tooltipNode?: UiNode;
         /** Force rendering icon-only in text-oriented slots (message_decoration, message_accessory, member_list, profile_section). */
         iconOnly?: boolean;
         /** Context-menu danger styling shorthand (equivalent to color: "danger"). */

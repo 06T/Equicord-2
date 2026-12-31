@@ -9550,7 +9550,7 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
     state::reset();
     state::ingest(
         "READY",
-        r#"{"user":{"id":"100","username":"me"},"users":[{"id":"200","username":"alice"}]}"#,
+        r#"{"user":{"id":"100","username":"me"},"users":[{"id":"200","username":"alice","avatar":"test"}]}"#,
     );
     let plugin = "WhosWatching";
     rig.builtin(plugin);
@@ -9573,7 +9573,42 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
     let friend = r#"{"id":"200","type":1,"nickname":"Al"}"#;
     state::ingest("RELATIONSHIP_UPDATE", friend);
     rig.after("RELATIONSHIP_UPDATE", friend);
-    assert_eq!(panel().unwrap()["tooltip"], "Spectators (2)\nAl\n+1");
+    let entry = panel().unwrap();
+    assert_eq!(entry["tooltip"], "Spectators (2)\nAl\n+1");
+    assert_eq!(entry["icon"], "icons/Eye.svg");
+    assert_eq!(entry["showLabel"], false);
+    assert_valid_ui_node(&entry["panel"], plugin);
+    assert_valid_ui_node(&entry["tooltipNode"], plugin);
+    assert_eq!(entry["panel"]["type"], "row");
+    assert_eq!(entry["panel"]["wrap"], true);
+    let row = &entry["panel"]["children"][1]["children"];
+    let avatar = &row[0]["children"][0];
+    assert_eq!(avatar["action"], "200");
+    assert_eq!(avatar["tooltip"], "Al");
+    assert_eq!(avatar["children"][0]["userId"], "200");
+    assert_eq!(avatar["children"][0]["size"], 24);
+    assert_eq!(
+        avatar["children"][0]["src"],
+        "https://cdn.discordapp.com/avatars/200/test.png?size=256"
+    );
+    assert_eq!(row[1]["children"][0]["text"], "+1");
+    let preview = &entry["tooltipNode"]["children"];
+    assert_eq!(preview[1]["children"][0]["userId"], "200");
+    assert_eq!(preview[1]["children"][0]["src"], avatar["children"][0]["src"]);
+    assert_eq!(preview[1]["children"][1]["text"], "Al");
+    assert_eq!(preview[2]["text"], "+1");
+    let key = "plugins.WhosWatching.showPanel";
+    settings_model::set(key, false);
+    rig.engine.handle(Task::Setting(key.into()));
+    let shortcut = panel().unwrap();
+    assert!(shortcut["panel"].is_null());
+    assert_eq!(shortcut["icon"], entry["icon"]);
+    assert_eq!(shortcut["showLabel"], true);
+    assert_eq!(shortcut["label"], "2");
+    assert_eq!(shortcut["tooltipNode"], entry["tooltipNode"]);
+    settings_model::set(key, true);
+    rig.engine.handle(Task::Setting(key.into()));
+    assert_eq!(panel().unwrap(), entry);
     rig.click("user_area", plugin, "stream-viewers", json!({}));
     let node = crate::components::plugin_modal::OPENED
         .lock()
@@ -9586,9 +9621,57 @@ fn whos_watching_ignores_other_streams_in_the_user_area() {
     assert_eq!(node["children"][2]["text"], "+1");
     rig.after("STREAM_UPDATE", r#"{"stream_key":"guild:g1:v:100","viewer_ids":[]}"#);
     assert_eq!(panel().unwrap()["tooltip"], "No spectators");
+    assert_eq!(panel().unwrap()["panel"]["text"], "No spectators");
+    assert_eq!(panel().unwrap()["tooltipNode"]["text"], "No spectators");
     rig.after("STREAM_DELETE", r#"{"stream_key":"guild:g1:v:100"}"#);
     assert!(panel().is_none());
     rig.disable(plugin);
+    state::reset();
+}
+
+#[test]
+fn whos_watching_limits_the_preview_but_keeps_every_viewer_in_the_list() {
+    use crate::api::state;
+    use crate::components::plugin_modal::OPENED;
+
+    let mut rig = Rig::new();
+    state::reset();
+    let users: Vec<_> = (1..=13)
+        .map(|id| json!({"id":id.to_string(),"username":"nobody"}))
+        .collect();
+    let ready = json!({"user":{"id":"848339671629299742","username":"thororen"},"users":users});
+    state::ingest("READY", &ready.to_string());
+    rig.builtin("WhosWatching");
+    let stream = json!({
+        "stream_key":"guild:1:2:848339671629299742",
+        "viewer_ids":["1","2","3","4","5","6","7","8","9","10","11","12","13","14"]
+    });
+    rig.after("STREAM_CREATE", &stream.to_string());
+    let entry = crate::plugin_api::extensions::visible_for_slot("user_area")
+        .into_iter()
+        .find(|entry| entry.owner == "WhosWatching")
+        .unwrap();
+    let row = &entry.meta["panel"]["children"][1]["children"];
+    let avatars = row[0]["children"].as_array().unwrap();
+    assert_eq!(avatars.len(), 12);
+    assert_eq!(avatars[11]["action"], "12");
+    assert_eq!(
+        avatars[0]["children"][0]["src"],
+        "https://cdn.discordapp.com/embed/avatars/0.png"
+    );
+    assert_eq!(row[1]["children"][0]["text"], "+2");
+    assert_eq!(row[1]["action"], "more");
+    assert_eq!(entry.meta["tooltipNode"]["children"][13]["text"], "+2");
+    rig.click(
+        "user_area",
+        "WhosWatching",
+        "stream-viewers",
+        json!({"action":row[1]["action"]}),
+    );
+    let list = OPENED.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(list["children"][13]["action"], "13");
+    assert_eq!(list["children"][14]["text"], "+1");
+    rig.disable("WhosWatching");
     state::reset();
 }
 

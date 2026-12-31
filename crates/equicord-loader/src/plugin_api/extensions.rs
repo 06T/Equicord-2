@@ -244,6 +244,9 @@ pub fn register(owner: &str, slot: &str, target: &str, id: &str, meta: Value) ->
     if slot == "chat_button" {
         crate::plugin_api::chat_buttons::sync_menu();
     }
+    if slot == "user_area" {
+        super::user_area::request_redraw();
+    }
     if slot == "message_accessory" || row_factory {
         redraw_accessories(accessory_factory || row_factory);
     }
@@ -303,6 +306,9 @@ pub fn unregister(owner: &str, slot: &str, target: &str, id: &str) -> bool {
     if changed && slot == "server_list" {
         crate::components::gpui::redraw_workspace();
     }
+    if changed && slot == "user_area" {
+        super::user_area::request_redraw();
+    }
     if changed && (slot == "message_accessory" || factory_removed) {
         redraw_accessories(factory_removed);
     }
@@ -338,6 +344,9 @@ pub fn update(owner: &str, slot: &str, target: &str, id: &str, patch: Value) -> 
     if slot == "expression_picker" {
         crate::components::expression_picker::redraw();
     }
+    if slot == "user_area" {
+        super::user_area::request_redraw();
+    }
     if slot == "message_accessory" {
         redraw_accessories(false);
     }
@@ -353,12 +362,14 @@ pub fn clear_owner(owner: &str) {
     let mut reg = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
     let before = reg.len();
     let mut accessories_removed = false;
+    let mut user_area_removed = false;
     let mut factory_removed = false;
     reg.retain(|entry| {
         if entry.owner != owner {
             return true;
         }
         accessories_removed |= entry.slot == "message_accessory";
+        user_area_removed |= entry.slot == "user_area";
         factory_removed |= super::message_accessories::is_factory(entry);
         false
     });
@@ -366,6 +377,9 @@ pub fn clear_owner(owner: &str) {
         recompute_active_slots(&reg);
         drop(reg);
         crate::plugin_api::chat_buttons::sync_menu();
+        if user_area_removed {
+            super::user_area::request_redraw();
+        }
         if accessories_removed || factory_removed {
             redraw_accessories(factory_removed);
         }
